@@ -1,5 +1,16 @@
 # Hammerfist C64 → Godot port: status
 
+## Goal
+1. **Version 1:** a faithful, fully playable port, with all sprites, animation
+   and music working, using the original graphics.
+2. **Version 2** (only once v1 works well): improved graphics. The owner wants
+   to direct the style, so ask and propose; don't decide it.
+
+Plan for v1: sprites and animation → player movement and combat → enemies
+and objects (from level.json) → screen transitions and level loading →
+energy, score and status bar → music and sound (rip the SID tunes from the
+game and render them for Godot) → title-to-game flow, game over, high scores.
+
 ## Running it
 - Open Godot 4.7.2, import `game/project.godot`, press F5.
 - Title screen (credits / high scores alternate) → any key → level viewer.
