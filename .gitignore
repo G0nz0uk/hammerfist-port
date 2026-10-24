@@ -4,3 +4,5 @@ dumps/
 *.prg
 *.crt
 *.vsf
+__pycache__/
+unpacked/

@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[node name="root" type="Node2D" unique_id=189559045]
+
+[node name="Head" type="ColorRect" parent="." unique_id=1201168609]
+color = Color(0, 0, 0, 1)
+
+[node name="LeftEye" type="ColorRect" parent="." unique_id=1656657300]
+color = Color(0, 0, 0, 1)
+
+[node name="RightEye" type="ColorRect" parent="." unique_id=679421944]
+color = Color(0, 0, 0, 1)
+
+[node name="Mouth" type="ColorRect" parent="." unique_id=489091899]
+color = Color(0, 0, 0, 1)

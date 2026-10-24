@@ -1,0 +1,132 @@
+Hammerfist level data
+=====================
+
+Table addresses (from code operands):
+  map            $3B2F
+  map_stride     60
+  tile_draw      $C1F5
+  colour0        $3B0F
+  colour1        $3B17
+  colour2        $3B1F
+  gfx_set        $3B27
+  obj_range      $77B0
+  obj_list       $751A
+  ovl_flagbase   $777D
+  ovl_ptrs       $7763
+  zone_range     $7789
+  zones          $72A2
+  box_range      $7756
+  boxes          $6CC6
+  handler_ptrs   $7796
+  trigger_bytes  196
+  triggers       $7302
+  routines       $74FA
+  anims          $6367
+
+Tiles: 409 (4x4 chars), char tables $3D0F..$5506
+
+Pattern search
+--------------
+screen 1 bytes 6C 01 64 01: level4.bin: -
+screen 2 bytes 0E 02 A0 00: level4.bin: -
+
+Object records: 30 bytes each; lowest one a screen uses is $77BD.
+$77C9 = record $77BD + 12 (current position; +7 holds the start position).
+That record belongs to screen index [0] ($3C, 0-based), so on later screens it keeps where that object was left; it is object state, not a screen index.
+
+Screen 0  map $3B2F  colours [0, 11, 12]  gfx set 0  enter $1927  update $1927
+   81  82  83 168 169 171  14  14 168  14
+   82  83  14 168 170  14  14  14  14 168
+   80  14  85  87 173 175 125  14 109  93
+   90  89  98  95 101  97 237 236 241 122
+   88 102  99  96 100 242 240 238 239 240
+  object $77BD flags 80 start [474, 197] now [0, 0] state 0 param 00
+  2 tile overrides, 1 zones, 1 boxes, 1 handlers
+
+Screen 1  map $3B6B  colours [11, 12, 15]  gfx set 0  enter $1927  update $1927
+  168 168 167 124 222 232 235 234 243 387
+  114 123 118 106 174 258 172 156 243 387
+  112 113 120 119 225 257 246 155 243 254
+  103 104 108 107 248 165 166 154 252 256
+  238 239 238 238 239 250 251 240 238 159
+  object $7943 flags 00 start [388, 220] now [0, 0] state 0 param C2
+  object $7961 flags 00 start [314, 385] now [0, 0] state 0 param C4
+  object $797F flags 00 start [517, 199] now [0, 0] state 0 param 03
+  object $77DB flags 00 start [440, 194] now [0, 0] state 0 param 00
+  object $77F9 flags 00 start [440, 194] now [0, 0] state 0 param 00
+  4 tile overrides, 2 zones, 0 boxes, 2 handlers
+
+Screen 2  map $3BA7  colours [0, 9, 8]  gfx set 1  enter $1927  update $1927
+  268 269 260   4  38   4 260   4 260   4
+  270   0  51  51  51  51  51  51  51  51
+  224 266 267 296 279 262 271 265 267 267
+   28 160 163   8 282   6 158 163 141 142
+   17 162  15   1   7   2  15  15 140 140
+  object $7817 flags 00 start [412, 64] now [0, 0] state 0 param C9
+  object $7853 flags 00 start [420, 202] now [0, 0] state 0 param C5
+  object $7A8D flags 00 start [426, 425] now [0, 0] state 0 param C6
+  object $799D flags 00 start [608, 202] now [0, 0] state 0 param CA
+  10 tile overrides, 4 zones, 1 boxes, 5 handlers
+
+Screen 3  map $3BE3  colours [0, 9, 8]  gfx set 1  enter $1927  update $7D0E
+    4 260   4 260 148 260   4  38  52 228
+   51  51  51  51  51  51  51  51 233 226
+  267 271 265 271 265 271 265 267 231 227
+  163 149 152 373 158 168   3 163 157 261
+   15  46  47  15  15  16  16  15 259 229
+  object $79BB flags 00 start [304, 133] now [0, 0] state 0 param CC
+  object $7A51 flags 00 start [397, 145] now [0, 0] state 0 param CD
+  object $7871 flags 00 start [453, 204] now [0, 0] state 0 param CB
+  object $7A6F flags 00 start [569, 84] now [0, 0] state 0 param 00
+  8 tile overrides, 2 zones, 1 boxes, 3 handlers
+
+Screen 4  map $3C1F  colours [0, 11, 14]  gfx set 1  enter $1927  update $1927
+  392 168 190 147 193  53  53  53  53 212
+   14  14 144 191 192 264 378  44 213 230
+  194 131 132 145 146 133 210 211 221 204
+  198 200 390 217 217 390 208 207 223  70
+  218 281 391 216 216 391 209 206 203 219
+  object $7835 flags 00 start [397, 145] now [0, 0] state 0 param 00
+  object $788F flags 00 start [403, 449] now [0, 0] state 0 param 0E
+  object $78AD flags 00 start [539, 129] now [0, 0] state 0 param 4F
+  object $7B05 flags 0C start [412, 393] now [0, 0] state 0 param 00
+  25 tile overrides, 2 zones, 3 boxes, 9 handlers
+
+Screen 5  map $3C5B  colours [0, 11, 12]  gfx set 0  enter $1927  update $1927
+   49  26 277 275 276 253  42  27  24  11
+   33  27 116  27  24  41  39  48  21  36
+   34 121 117 121  31  24  12 201 199  35
+   32 215  29  42  29  40  30  50 110 385
+   20 196  20  18  20  19 408 407 407  37
+  object $79F7 flags 00 start [516, 115] now [0, 0] state 0 param D2
+  object $79D9 flags 00 start [460, 218] now [0, 0] state 0 param D3
+  object $78CB flags 00 start [349, 127] now [0, 0] state 0 param D4
+  object $7A15 flags 00 start [496, 163] now [0, 0] state 0 param D0
+  13 tile overrides, 2 zones, 0 boxes, 0 handlers
+
+Screen 6  map $3C97  colours [0, 9, 12]  gfx set 0  enter $1927  update $1927
+   74  73  74  73  77  79  74  73  74  73
+   65  58  62  62  77  78  62  62  61  68
+   66  57  77  77  77  77  77  77  60  69
+   67  56  76  76  76  76  76 388  59  72
+   73  74  73  74  73  74  73  74  73  74
+  object $7B23 flags 00 start [374, 152] now [0, 0] state 0 param D8
+  object $7A33 flags 00 start [487, 421] now [0, 0] state 0 param D8
+  object $78E9 flags 00 start [422, 158] now [0, 0] state 0 param 56
+  object $7AAB flags 0C start [426, 169] now [0, 0] state 0 param D8
+  4 tile overrides, 2 zones, 1 boxes, 4 handlers
+
+Screen 7  map $3CD3  colours [0, 9, 8]  gfx set 1  enter $1927  update $7D3F
+  284  25 352 336 337 338 339 353  10 288
+  294  14 346 328 329 330 331 346  14 285
+  290 278 346 332 333 334 335 346 295 283
+  327  14 348 321 322 323 324 350  14 298
+  319 293 349 340 289 292 340 351 297 291
+  object $7907 flags 00 start [474, 452] now [0, 0] state 0 param 19
+  object $7925 flags 00 start [384, 196] now [0, 0] state 0 param 19
+  object $7AC9 flags 0C start [426, 425] now [0, 0] state 0 param DA
+  object $7AE7 flags 0C start [426, 169] now [0, 0] state 0 param DB
+  38 tile overrides, 1 zones, 4 boxes, 20 handlers
+
+Object records that differ between dumps
+----------------------------------------
