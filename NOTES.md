@@ -20,7 +20,8 @@ game and render them for Godot) → title-to-game flow, game over, high scores.
   ammo), F5 power punch (right counter), F3 fists; or crouch and tap fire twice.
   Three taps of fire (or Enter) face the screen: then fire + up goes through a
   door, fire + down uses a panel/terminal, left/right turns away.
-  F1 = collision lines, Esc = title.
+  F1 = sound (music / effects / off, like the C64), F2 = collision lines,
+  F9 = unlimited energy (dev), Esc = title.
 - Level 1's first goal: with the gun, shoot upwards (fire + up) under each of
   the three capsules on screen 0; the right-hand door then opens.
 - Viewer: Left/Right or left click = screen, Up/Down or right click = level,
@@ -36,6 +37,8 @@ game and render them for Godot) → title-to-game flow, game over, high scores.
 .venv\Scripts\python export_title.py             # dumps/title.bin -> game/title/*.png
 ```
 `unpacked/` is not in git (regenerate it); `dumps/` and the D64 are not in git either.
+Sound: `.venv\Scripts\python export_sound.py` (renders the game's own players with
+VICE's vsid, in real time, about 3 minutes; game/sound/level1/).
 Sprites: `.venv\Scripts\python export_sprites.py unpacked/levelN.bin levelN`
 (also writes game/sprites/levelN/memory.bin: the level's 64KB image, which the
 Godot actor and level code reads tables from by address).
