@@ -2,6 +2,9 @@
 connection (VICE's text monitor serves a single client and stalls on a closed one).
 
 Usage:  python tools/vice_run.py <input.json> <out.json> [--actors] [--keep]
+            [--entrance=N] [--poke=addr:val,addr:val]   (hex; e.g. --poke=45:01)
+--entrance moves the player to entrance N (another screen) with the game's own
+screen change before recording; --poke writes memory first.
 input:  [[frames, joy], ...], joy a $DC00 byte (255 idle, 251 left, 247 right, 239 fire,
         238 fire+up, ...).
 out:    one record per frame: the player's zero-page state, plus the actor table with
@@ -133,9 +136,39 @@ def record(mon, script, with_actors):
     return log
 
 
+MAIN_LOOP = 0x6580                       # top of the main loop (level 1)
+CHANGE_SCREEN = 0xAFF1                   # A = entrance number
+STUB = 0x02D0                            # free RAM for a little helper
+
+
+def setup(mon, entrance, pokes):
+    """Stop at the top of the main loop, poke, and change screen with the game's own
+    routine: LDA #entrance / JSR $AFF1 / JMP main loop."""
+    mon.pause()
+    mon.cmd("bank ram")
+    for a, v in pokes:
+        mon.cmd(f"> {a:04x} {v:02x}")
+    if entrance is None:
+        mon.resume()
+        return
+    mon.cmd("del")
+    mon.cmd(f"break {MAIN_LOOP:04x}")
+    mon.go()
+    stub = [0xA9, entrance, 0x20, CHANGE_SCREEN & 0xFF, CHANGE_SCREEN >> 8,
+            0x4C, MAIN_LOOP & 0xFF, MAIN_LOOP >> 8]
+    mon.cmd(f"> {STUB:04x} " + " ".join(f"{b:02x}" for b in stub))
+    mon.cmd("del")
+    mon.cmd(f"r pc = {STUB:04x}")
+    mon.resume()
+    time.sleep(1)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    opts = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "=" in a)
     script, out = json.load(open(args[0])), args[1]
+    entrance = int(opts["entrance"]) if "entrance" in opts else None
+    pokes = [tuple(int(x, 16) for x in p.split(":")) for p in opts.get("poke", "").split(",") if p]
     vice = subprocess.Popen([str(VICE), "-remotemonitor", "-remotemonitoraddress",
                              f"ip4://127.0.0.1:{PORT}", "-autostart",
                              str(ROOT / "roms/HAMMFIST.D64")])
@@ -143,6 +176,8 @@ def main():
         mon = connect()
         mon.resume()
         into_play(mon)
+        if entrance is not None or pokes:
+            setup(mon, entrance, pokes)
         json.dump(record(mon, script, "--actors" in sys.argv), open(out, "w"))
     finally:
         if "--keep" not in sys.argv:
