@@ -8,7 +8,10 @@ extends Node2D
 ## Wall lists are read live from the memory image so doors and triggers change collision.
 ## The node draws the door characters (rows 5-24 of the C64 screen).
 
+signal level_complete
+
 const WALL_KINDS := ["left", "right", "floors", "ceilings"]
+const END_DELAY := 150          # frames of the end sequence before the next level loads
 const SPEED_DOORS := 5          # doors move every 5 frames ($B5E4)
 
 var mem: Memory
@@ -24,6 +27,7 @@ var _overlay := {}              # cell -> Sprite2D for characters drawn over the
 var _chars := {}                # cell -> [char, colour] drawn by doors
 var _textures := {}
 var _door_clock := 0
+var _ending := 0                # $13DC: the level's end sequence is running
 var _map: TileMapLayer
 
 
@@ -235,6 +239,16 @@ func _on_update() -> void:
 				open_door(0)
 			else:
 				close_door(0)
+		"$7FD5":
+			# screen 7: the last door stays open; switch 8 ends the level ($A19A)
+			if door_open(4) and not switch_on(8):
+				mem.put(0x1280 + first_door + 4, 0)
+			if switch_on(8) and _ending == 0:
+				_ending = 1
+	if _ending:
+		_ending += 1
+		if _ending == END_DELAY:
+			level_complete.emit()
 
 
 # --- breakable objects and progress ---
@@ -244,13 +258,56 @@ func _on_update() -> void:
 func hit_entry(address: int, code: int) -> bool:
 	for h in level.screen(screen).handlers:
 		if Memory.addr(h.key[0]) == address or Memory.addr(h.key[1]) == address:
-			match Memory.addr(h.handler):
-				t.handler_breakable:
-					return _breakable(int(h.arg), code)
+			var arg := int(h.arg)
+			match _handler_kind(Memory.addr(h.handler)):
+				"breakable":
+					return _breakable(arg, code)
+				"kick_door":
+					# $AD1D: punching or kicking it opens the door; shots bounce off
+					if code & 0x80 == 0:
+						open_door(arg)
+						door_timer(arg)
+					return false
+				"open_door":
+					open_door(arg)                   # $97BB
+					door_timer(arg)
+					return false
+				"strong_door":
+					return _strong_door(arg, code)
 				_:
 					push_warning("screen handler %s not ported" % h.handler)
 					return false
 	return false
+
+
+## Which of the shared handler routines an address is (their code is the same in every
+## level, at different addresses).
+func _handler_kind(a: int) -> String:
+	if a == t.handler_breakable:
+		return "breakable"
+	var b := mem.bytes
+	if b[a] == 0xA6 and b[a + 1] == 0xBA and b[a + 2] == 0x10:       # LDX $BA / BPL
+		return "kick_door"
+	if b[a] == 0x18 and b[a + 1] == 0x65 and b[a + 2] == 0x99:       # CLC / ADC $99
+		return "open_door"
+	if b[a] == 0xAE and b[a + 1] == 0x32 and b[a + 2] == 0xBC:       # LDX $BC32
+		return "strong_door"
+	return ""
+
+
+## $9771: blows add up in $BC32 until 128, then the door bursts open.
+func _strong_door(arg: int, code: int) -> bool:
+	var hits := mem.byte(0xBC32)
+	if hits < 0x80:
+		if code & 0x80:
+			return false
+		mem.put(0xBC32, hits + (code & 0x3F))
+		player.show_effect(0x0E, 0x208, 0xAB)
+		return true
+	var x := first_door + arg
+	mem.put(0x1240 + x, mem.byte(0x1260 + x) | 0x20)
+	player.show_effect(1, 0x208, 0xAB)
+	return true
 
 
 ## $B1C2

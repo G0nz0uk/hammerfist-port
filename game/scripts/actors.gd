@@ -120,12 +120,14 @@ func _spawn() -> void:
 		var a := Actor.new(self, free, slot, rec)
 		if a.deaths >= mem.byte(rec + 27):
 			slot.delay = 0xFF
+			a.view.free()
 			continue
 		actors[free] = a
 		slot.actor = free
 		if not _run_init(a):
 			actors[free] = null
 			slot.actor = -1
+			a.view.free()
 			continue
 		a.flags &= ~0x08
 		order.append(free)

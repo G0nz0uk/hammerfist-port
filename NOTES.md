@@ -16,7 +16,13 @@ game and render them for Godot) → title-to-game flow, game over, high scores.
 - Title screen (credits / high scores alternate) → any key → play level 1;
   V on the title opens the level viewer instead.
 - Playing: arrows/WASD + Space/Ctrl/Z, or a joypad (d-pad/stick, A/X = fire).
-  Up without fire swaps Hammerfist/Metalisis. F1 = collision lines, Esc = title.
+  Up without fire swaps Hammerfist/Metalisis. Weapons: F7 gun (left counter is
+  ammo), F5 power punch (right counter), F3 fists; or crouch and tap fire twice.
+  Three taps of fire (or Enter) face the screen: then fire + up goes through a
+  door, fire + down uses a panel/terminal, left/right turns away.
+  F1 = collision lines, Esc = title.
+- Level 1's first goal: with the gun, shoot upwards (fire + up) under each of
+  the three capsules on screen 0; the right-hand door then opens.
 - Viewer: Left/Right or left click = screen, Up/Down or right click = level,
   Enter = play from this screen, P = player pose viewer,
   Tab = all 8 screens of the level, Esc = title.
@@ -30,7 +36,9 @@ game and render them for Godot) → title-to-game flow, game over, high scores.
 .venv\Scripts\python export_title.py             # dumps/title.bin -> game/title/*.png
 ```
 `unpacked/` is not in git (regenerate it); `dumps/` and the D64 are not in git either.
-Sprites: `.venv\Scripts\python export_sprites.py unpacked/levelN.bin levelN`.
+Sprites: `.venv\Scripts\python export_sprites.py unpacked/levelN.bin levelN`
+(also writes game/sprites/levelN/memory.bin: the level's 64KB image, which the
+Godot actor and level code reads tables from by address).
 
 ## What is known
 - Level order: boot file (level 1) → 01 → 02 → 03. Each level's "NOW LOADING"
@@ -91,7 +99,43 @@ Sprites: `.venv\Scripts\python export_sprites.py unpacked/levelN.bin levelN`.
 - Not yet: being hit (action 7), the bounce after a handspring hits a wall
   (shortened), interactions (9-14), triple fire tap ($55), energy loss.
 
-## Next: enemy / object animation
+## Enemies and objects (level 1 done: scripts/actors.gd)
+- 4 actors at once ($12DE-$1340 tables), spawned from the screen's object
+  records (30 bytes, in memory): +1 init routine, +3 AI routine (every frame),
+  +5 hitbox (top, bottom, left, right, width), +7 start x/y/facing, +$0B
+  current position, +$0F sprites|explosion size, +$10/$12 x limits, +$14/$15 y
+  limits, +$16 animation list, +$18 hit points ($FF unhurtable), +$19 item
+  left behind, +$1A knock-back time, +$1B max deaths, +$1C deaths, +$1D
+  respawn delay (x8 frames). Respawns come in through the entrance in the
+  object list's parameter (door modes 0-2, dropping from the top mode 3).
+- Shared routines ported: $AD9D animate, $B05A move/bounce, $ABA6 hitbox,
+  $AB0F/$AC42 draw, $A4F1 knock-back, $9E55 explode then pickup, $A5F0 hits.
+  Level 1 AIs: spark spawners ($7D42/$7D49), mover ($7DBD), soldier ($9566),
+  path follower ($84AD), falling crates ($A20E), thrown shots (init $97C2).
+- Levels 2-4 use other AI routines (listed by running the game: unknown ones
+  fall back to "mover" and print a warning for their init).
+
+## Level progress (scripts/level_state.gd)
+- $69C1 level start: clears $0100 (destroyed groups), $1200 (switches),
+  $1240-$129F (doors), $BC30-33 (flags), resets breakables and records, writes
+  each trigger's start value.
+- Attacks and shots that hit a wall/floor/ceiling entry look it up in the
+  screen's handler list (level.json "handlers"): $B1C2 breakable (tables
+  $75A2 / $752A: hit points, required switch, score, progress), $AD1D kick a
+  door open, $97BB hit opens door, $9771 strong door ($BC32 to 128).
+- Progress: $0194 per screen; triggers ($7C7C, 7 bytes) write a value to an
+  address when it passes their threshold (e.g. screen 0 at 21: wall flag off,
+  switch 31 on, $BC30 = $FF so the door can open).
+- Doors: table $6AAF (8 bytes: screen, type, char, colour, screen address,
+  right/left wall entry offsets); drawn as characters, one row per 5 frames,
+  their wall lines shrink as they open; auto-close after 150 frames; reopen if
+  someone is in the doorway. Level 1's screen routines ($7F40..$7FD5) ported.
+- Shots ($7D-$84) and the sparkle where something is struck ($80, $9923).
+- Not yet: the energy machine ($13D4), messages ($13C0/$13C7), the soldier
+  ducking shots ($961E), enemies opening doors ($C0 states use a timer), the
+  level end sequence (a short pause, then the next level).
+
+## Next: levels 2-4 (their AI, init and screen routines), sound and music
 - Actor table $130A-$1340, 4 actors (X=0..3): $130A/$130E x, $1312 y,
   $1322/$1326 animation list pointer, $132A index into it, $132E bit 7 mirror.
 - The list pointer is bytes $16-$17 of the 30-byte level object record (set
@@ -113,7 +157,9 @@ Sprites: `.venv\Scripts\python export_sprites.py unpacked/levelN.bin levelN`.
   $6635, $676D and $AD4A to `LDA $02F2`, then write $FF (idle) / $EF (fire).
 - `screenshot "path" 2` saves a PNG. The fire press on the title is sometimes
   missed; press again.
-- tools/vice_mon.py sends monitor commands; tools/vice_trace.py breaks on the
-  frame tick and logs the player variables every frame for a scripted input.
+- tools/vice_run.py starts VICE, gets level 1 into play and records player
+  (and with --actors the actor table) every frame for a scripted input, over a
+  single monitor connection (VICE's monitor stalls if a client reconnects).
+  tools/vice_mon.py sends one-off monitor commands.
 - Godot side of the same test: `game.tscn -- --input=<json> --trace=<out>
   --start=x,y,facing,char,phase --screen=N [--shots=<dir>] [--debug]`.

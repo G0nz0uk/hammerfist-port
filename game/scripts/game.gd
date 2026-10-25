@@ -32,6 +32,7 @@ func _ready() -> void:
 	player.sprites = C64Sprites.load_level(name)
 	player.exit_zone.connect(_on_exit)
 	player.out_of_energy.connect(_on_out_of_energy)
+	state.level_complete.connect(_next_level)
 	var mem := Memory.load_level(name)
 	state.setup(level, mem, player, actors, map)
 	actors.setup(level, mem, player.sprites, player)
@@ -171,15 +172,19 @@ func _enter_screen(n: int) -> void:
 func _go_to_entrance(n: int) -> void:
 	var e: Dictionary = level.data.entrances[n]
 	if int(e.screen) >= level.screen_count():
-		# the level's last exit ($AFF1 entrance $25): on to the next file, as "NOW LOADING" does
-		if start_level + 1 < LevelData.names().size():
-			start_level += 1
-			start_screen = -1
-			get_tree().reload_current_scene.call_deferred()
+		_next_level()                          # the level's last exit ($AFF1 entrance $25)
 		return
 	_enter_screen(int(e.screen))
 	player.x = int(e.x)
 	player.y = int(e.y)
+
+
+## On to the next file, as "NOW LOADING" does.
+func _next_level() -> void:
+	if start_level + 1 < LevelData.names().size():
+		start_level += 1
+		start_screen = -1
+		get_tree().reload_current_scene.call_deferred()
 
 
 func _on_exit(entrance: int) -> void:
