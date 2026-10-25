@@ -54,7 +54,7 @@ func _refresh() -> void:
 	cursor.position = GRID_ORIGIN + CELL * Vector2(i % COLS, i / COLS)
 	cursor.size = CELL
 	var p: Dictionary = sprites.player_poses()[selected]
-	var who := "Hammerfist" if selected <= 30 else "Metalisis"
+	var who := "Metalisis" if int(p.top_colour) == 5 else "Hammerfist"   # green hair
 	label.text = "pose %d (%s)  dx %d dy %d  top %s legs %s%s\nLeft/Right pose  Up/Down page  F flip  H flash  Esc back" % [
 		selected, who, int(p.dx), int(p.dy), _frames(p.top), _frames(p.legs),
 		"  +effect" if p.effect != null else ""]

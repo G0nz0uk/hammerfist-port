@@ -17,6 +17,8 @@ Table addresses (from code operands):
   zones          $6A00
   box_range      $6D76
   boxes          $653B
+  walls          $659F $65FB $666F $66FB
+  entrances      $6547
   handler_ptrs   $6DB6
   trigger_bytes  63
   triggers       $6A72

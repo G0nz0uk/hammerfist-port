@@ -30,6 +30,7 @@ ROOT = Path(__file__).parent
 SCREENS = 8          # code checks CPX #$08 on $3C
 MAP_COLS, MAP_ROWS = 10, 5
 RECORD_SIZE = 30
+WALL_KINDS = ("left", "right", "floors", "ceilings")
 
 
 def load(path):
@@ -103,6 +104,16 @@ def locate(mem):
     a = find_one(mem, "A4 3C B9 ?? ?? 85 2D B9 ?? ?? A8 C4 2D B0 ?? BD 08 03")
     t["box_range"] = word(mem, a + 8)
     t["boxes"] = word(mem, find_next(mem, "D9 ?? ?? 90 ??", a) + 1)
+
+    # four lists of 4-byte entries, one run per screen ending in $FF:
+    # walls hit moving left / right (x, y0, y1, flags) and floors / ceilings
+    # (x0, y, x1, flags); x in half pixels from 256, flags & $3F = $1200 switch
+    a = find_one(mem, "A2 ?? A0 ?? 20 00 14 86 85 84 86")
+    t["walls"] = [mem[a + 1 + 11 * i] | mem[a + 3 + 11 * i] << 8 for i in range(4)]
+
+    # LDA entrance+1,Y / ASL / STA $5C / STA $61 (screen change, entry = zone type)
+    a = find_one(mem, "B9 ?? ?? 0A 85 5C 85 61")
+    t["entrances"] = word(mem, a + 1) - 1
 
     a = find_one(mem, "A5 3C 0A AA BD ?? ?? 85 1A")
     t["handler_ptrs"] = word(mem, a + 5)
@@ -226,6 +237,18 @@ def extract_screen(mem, t, s, tile_count):
                          "handler": h(word(mem, p + 4)), "arg": mem[p + 6]})
         p += 7
 
+    walls = {}
+    for kind, start in zip(WALL_KINDS, t["walls"]):
+        p = start
+        for _ in range(s):
+            while mem[p] != 0xFF:
+                p += 4
+            p += 1
+        walls[kind] = []
+        while mem[p] != 0xFF:
+            walls[kind].append(list(mem[p:p + 4]))
+            p += 4
+
     return {
         "screen": s,
         "map_address": h(base),
@@ -239,7 +262,16 @@ def extract_screen(mem, t, s, tile_count):
         "zones": zones,
         "boxes": boxes,
         "handlers": handlers,
+        "walls": walls,
     }
+
+
+def extract_entrances(mem, t, screens):
+    """Where exit zones lead: zone type (bit 7 clear) = entrance number.
+    Entry: screen, x / 2 (x = 2 * v + 256), y, unknown."""
+    count = 1 + max(z["type"] for sc in screens for z in sc["zones"] if z["type"] < 0x80)
+    return [{"screen": mem[a], "x": mem[a + 1] * 2 + 256, "y": mem[a + 2], "extra": mem[a + 3]}
+            for a in range(t["entrances"], t["entrances"] + 4 * count, 4)]
 
 
 def extract_triggers(mem, t):
@@ -306,7 +338,8 @@ def record_changes(dumps, records):
 def text_report(level, tiles_info, patterns, changes):
     out = ["Hammerfist level data", "=" * 21, ""]
     out += ["Table addresses (from code operands):"]
-    out += [f"  {k:14} {h(v) if v > 0xFF else v}" for k, v in level["tables"].items()]
+    fmt = lambda v: " ".join(map(fmt, v)) if isinstance(v, list) else h(v) if v > 0xFF else str(v)
+    out += [f"  {k:14} {fmt(v)}" for k, v in level["tables"].items()]
     out += ["", f"Tiles: {tiles_info['count']} (4x4 chars), "
             f"char tables {tiles_info['char_tables'][0]}..{tiles_info['char_tables'][-1]}", ""]
     out += ["Pattern search", "-" * 14] + patterns + [""]
@@ -360,6 +393,7 @@ def main():
         "source": ref_name,
         "tables": t,
         "screens": screens,
+        "entrances": extract_entrances(mem, t, screens),
         "triggers": extract_triggers(mem, t),
         "anims": extract_anims(mem, t),
     }

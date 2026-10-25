@@ -8,7 +8,10 @@ extends Node2D
 
 const FRAME_H := 21
 
-var sprites: C64Sprites
+var sprites: C64Sprites:
+	set(v):
+		sprites = v
+		_update()
 var pose := 0:
 	set(v):
 		pose = v
@@ -21,6 +24,11 @@ var facing_left := false:
 var outline_colour := 0:
 	set(v):
 		outline_colour = v
+		_update()
+## Fill both halves with colour 7 too (middle of a character change).
+var flash_fill := false:
+	set(v):
+		flash_fill = v
 		_update()
 
 var _parts: Array[Sprite2D] = []   # effect, top fill, top outline, legs fill, legs outline
@@ -46,8 +54,8 @@ func _update() -> void:
 	else:
 		var at := origin + Vector2(dir * int(effect.dx), int(effect.dy))
 		_place(_parts[0], sprites.texture("b", int(effect.frame), int(effect.colour)), at)
-	_set_pair(1, p.top, int(p.top_colour), origin)
-	_set_pair(3, p.legs, int(p.legs_colour), origin + Vector2(0, FRAME_H))
+	_set_pair(1, p.top, 7 if flash_fill else int(p.top_colour), origin)
+	_set_pair(3, p.legs, 7 if flash_fill else int(p.legs_colour), origin + Vector2(0, FRAME_H))
 
 
 func _set_pair(i: int, frames, colour: int, at: Vector2) -> void:

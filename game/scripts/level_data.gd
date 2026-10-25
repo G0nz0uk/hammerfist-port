@@ -1,0 +1,59 @@
+class_name LevelData
+extends RefCounted
+## One extracted level (level.json + tile atlases) and how to draw its screens.
+
+const LEVELS_DIR := "res://levels/"
+const TILE_SIZE := Vector2i(32, 32)
+
+var name: String
+var data: Dictionary
+var tile_sets: Array[TileSet] = []
+
+
+static func names() -> Array:
+	return JSON.parse_string(FileAccess.get_file_as_string(LEVELS_DIR + "index.json"))
+
+
+static func load_level(level_name: String) -> LevelData:
+	var l := LevelData.new()
+	l.name = level_name
+	var dir := LEVELS_DIR + level_name + "/"
+	l.data = JSON.parse_string(FileAccess.get_file_as_string(dir + "level.json"))
+	for i in l.data.palettes.size():
+		l.tile_sets.append(l._make_tile_set(load(dir + "tiles_%d.png" % i)))
+	return l
+
+
+func screen(n: int) -> Dictionary:
+	return data.screens[n]
+
+
+func screen_count() -> int:
+	return data.screens.size()
+
+
+func _make_tile_set(texture: Texture2D) -> TileSet:
+	var source := TileSetAtlasSource.new()
+	source.texture = texture
+	source.texture_region_size = TILE_SIZE
+	for n in int(data.tile_count):
+		source.create_tile(_atlas_coords(n))
+	var tile_set := TileSet.new()
+	tile_set.tile_size = TILE_SIZE
+	tile_set.add_source(source, 0)
+	return tile_set
+
+
+func _atlas_coords(n: int) -> Vector2i:
+	var cols := int(data.atlas_columns)
+	return Vector2i(n % cols, n / cols)
+
+
+## Draws screen `n` into a TileMapLayer.
+func fill(layer: TileMapLayer, n: int) -> void:
+	var s := screen(n)
+	layer.tile_set = tile_sets[int(s.palette)]
+	layer.clear()
+	for row in s.tiles.size():
+		for col in s.tiles[row].size():
+			layer.set_cell(Vector2i(col, row), 0, _atlas_coords(int(s.tiles[row][col])))

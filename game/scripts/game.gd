@@ -1,0 +1,191 @@
+class_name Game
+extends Node2D
+## Plays a level: the screen's tile map, the status bar and the player, ticked at 50 Hz
+## like the C64. Keyboard: arrows or WASD to move, Space / Ctrl / Z for fire.
+## Joypad: d-pad or left stick, A / X for fire. Up (no fire) swaps Hammerfist and Metalisis.
+## F1 shows the collision lines, Esc goes back to the title screen.
+
+const TITLE_SCENE := "res://title.tscn"
+const STICK_DEAD_ZONE := 0.5
+
+## Where the level viewer asked to start (Enter on a screen there).
+static var start_level := 0
+static var start_screen := -1
+
+var level: LevelData
+var screen := 0
+var debug_lines := false
+
+@onready var map: TileMapLayer = $Map
+@onready var player: Player = $Player
+@onready var label: Label = $Label
+@onready var lines: Node2D = $Lines
+
+
+func _ready() -> void:
+	Engine.physics_ticks_per_second = 50
+	var name: String = LevelData.names()[start_level]
+	level = LevelData.load_level(name)
+	player.sprites = C64Sprites.load_level(name)
+	player.exit_zone.connect(_on_exit)
+	lines.draw.connect(_draw_lines)
+	if start_screen >= 0:
+		_enter_screen(start_screen)
+		player.x = 400
+		player.y = 100
+	else:
+		_go_to_entrance(0)
+
+
+	_parse_test_args()
+
+
+## Test mode: `-- --input=<json [[frames, joy], ...]> --trace=<out.json> --start=x,y,facing,char,phase
+## --shots=<dir>` replays joystick input, logs the player every frame and quits at the end.
+var _script: Array = []
+var _trace_path := ""
+var _shots := ""
+var _trace: Array = []
+var _frame := 0
+
+
+func _parse_test_args() -> void:
+	for arg in OS.get_cmdline_user_args():
+		var kv: PackedStringArray = arg.trim_prefix("--").split("=", true, 1)
+		match kv[0]:
+			"input":
+				_script = JSON.parse_string(FileAccess.get_file_as_string(kv[1]))
+			"trace":
+				_trace_path = kv[1]
+			"shots":
+				_shots = kv[1]
+				DirAccess.make_dir_recursive_absolute(_shots)
+			"start":
+				var v := Array(kv[1].split(",")).map(func(s): return int(s))
+				player.x = v[0]
+				player.y = v[1]
+				player.facing = v[2]
+				player.character = v[3]
+				player.phase = v[4]
+			"screen":
+				_enter_screen(int(kv[1]))
+			"debug":
+				debug_lines = true
+
+
+func _scripted_joystick() -> int:
+	var f := _frame
+	for entry in _script:
+		if f < int(entry[0]):
+			return int(entry[1])
+		f -= int(entry[0])
+	return -1
+
+
+func _physics_process(_delta: float) -> void:
+	var j := _joystick()
+	if not _script.is_empty():
+		j = _scripted_joystick()
+		if j < 0:
+			if _trace_path:
+				FileAccess.open(_trace_path, FileAccess.WRITE).store_string(JSON.stringify(_trace))
+			get_tree().quit()
+			return
+	player.tick(j)
+	if not _script.is_empty():
+		_trace.append({"f": _frame, "in": j, "x": player.x, "y": player.y, "pose": player.view.pose,
+			"act": player.action, "st": player.step, "face": player.facing, "ph": player.phase,
+			"char": player.character, "morph": player.morph, "dly": player.delay})
+		if _shots and _frame % 10 == 0:
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
+	_frame += 1
+	label.text = "x %d y %d  pose %d  %s" % [player.x, player.y, player.view.pose,
+		"Hammerfist" if player.character == Player.HAMMERFIST else "Metalisis"]
+	label.visible = debug_lines
+
+
+## Current input as a $DC00 joystick byte (bits clear while pressed).
+func _joystick() -> int:
+	var j := 0xFF
+	var stick := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down", STICK_DEAD_ZONE)
+	var any_pad := Input.get_connected_joypads().size() > 0
+	if Input.is_action_pressed("ui_up") or _key(KEY_W) or stick.y < -STICK_DEAD_ZONE:
+		j &= ~Player.UP
+	if Input.is_action_pressed("ui_down") or _key(KEY_S) or stick.y > STICK_DEAD_ZONE:
+		j &= ~Player.DOWN
+	if Input.is_action_pressed("ui_left") or _key(KEY_A) or stick.x < -STICK_DEAD_ZONE:
+		j &= ~Player.JLEFT
+	if Input.is_action_pressed("ui_right") or _key(KEY_D) or stick.x > STICK_DEAD_ZONE:
+		j &= ~Player.JRIGHT
+	var fire := _key(KEY_SPACE) or _key(KEY_CTRL) or _key(KEY_Z)
+	if any_pad:
+		for pad in Input.get_connected_joypads():
+			fire = fire or Input.is_joy_button_pressed(pad, JOY_BUTTON_A) \
+					or Input.is_joy_button_pressed(pad, JOY_BUTTON_X)
+			var ax := Input.get_joy_axis(pad, JOY_AXIS_LEFT_X)
+			var ay := Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y)
+			if ax < -STICK_DEAD_ZONE: j &= ~Player.JLEFT
+			if ax > STICK_DEAD_ZONE: j &= ~Player.JRIGHT
+			if ay < -STICK_DEAD_ZONE: j &= ~Player.UP
+			if ay > STICK_DEAD_ZONE: j &= ~Player.DOWN
+	if fire:
+		j &= ~Player.FIRE
+	return j
+
+
+func _key(k: Key) -> bool:
+	return Input.is_physical_key_pressed(k)
+
+
+func _enter_screen(n: int) -> void:
+	screen = n
+	level.fill(map, n)
+	player.screen = level.screen(n)
+	lines.queue_redraw()
+
+
+func _go_to_entrance(n: int) -> void:
+	var e: Dictionary = level.data.entrances[n]
+	if int(e.screen) >= level.screen_count():
+		# the level's last exit ($AFF1 entrance $25): on to the next file, as "NOW LOADING" does
+		if start_level + 1 < LevelData.names().size():
+			start_level += 1
+			start_screen = -1
+			get_tree().reload_current_scene.call_deferred()
+		return
+	_enter_screen(int(e.screen))
+	player.x = int(e.x)
+	player.y = int(e.y)
+
+
+func _on_exit(entrance: int) -> void:
+	_go_to_entrance(entrance)
+
+
+## Collision lines in screen pixels: walls red/orange, floors green, ceilings blue, exits yellow.
+func _draw_lines() -> void:
+	if not debug_lines:
+		return
+	var s := level.screen(screen)
+	var px := func(hx: int) -> float: return hx * 2 - 24
+	var py := func(ry: int) -> float: return ry - 51
+	for w in s.walls.left:
+		lines.draw_line(Vector2(px.call(w[0]), py.call(w[1])), Vector2(px.call(w[0]), py.call(w[2])), Color.RED)
+	for w in s.walls.right:
+		lines.draw_line(Vector2(px.call(w[0]), py.call(w[1])), Vector2(px.call(w[0]), py.call(w[2])), Color.ORANGE)
+	for f in s.walls.floors:
+		lines.draw_line(Vector2(px.call(f[0]), py.call(f[1])), Vector2(px.call(f[2]), py.call(f[1])), Color.GREEN)
+	for c in s.walls.ceilings:
+		lines.draw_line(Vector2(px.call(c[0]), py.call(c[1])), Vector2(px.call(c[2]), py.call(c[1])), Color.CYAN)
+	for z in s.zones:
+		var r := Rect2(px.call(z.x[0]), py.call(z.y[0]), (z.x[1] - z.x[0]) * 2, z.y[1] - z.y[0])
+		lines.draw_rect(r, Color.YELLOW if int(z.type) < 0x80 else Color.MAGENTA, false)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_tree().change_scene_to_file(TITLE_SCENE)
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_F1:
+		debug_lines = not debug_lines
+		lines.queue_redraw()

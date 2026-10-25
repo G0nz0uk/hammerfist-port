@@ -23,8 +23,9 @@ seam slot), so a character is 24x42.
 Player poses: word table at $1C48 (core code, shared by all levels). Record:
   dx, dy, top hires, top multi, top colour, legs hires, legs multi,
   legs colour | $80 (effect sprite follows: dx, dy, frame, attribute)
-dx is subtracted instead of added when facing left. Poses 0-30 are
-Hammerfist, 31-59 Metalisis.
+dx is subtracted instead of added when facing left. 84 poses for both
+characters (Metalisis has top colour 5); 0-30 and 31-59 are the main sets,
+60-83 idle stances, the electrocuted poses and extra kicks.
 
 Writes game/sprites/<name>/sprites.json and a preview PNG to extracted/<name>/.
 """
@@ -40,7 +41,7 @@ from export_godot import PALETTE
 ROOT = Path(__file__).parent
 CORE = [(0x1000, 0x2A00), (0x2C00, 0x3400)]   # resident from the boot file
 PLAYER_TABLE = 0x1C48
-PLAYER_POSES = 60
+PLAYER_POSES = 84
 TABLE_B_COUNT = 126
 MC0, MC1 = 8, 0    # $D025/$D026, set once at start-up ($1831)
 
