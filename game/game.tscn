@@ -26,6 +26,12 @@ script = ExtResource("4")
 
 [node name="Lines" type="Node2D" parent="."]
 
+[node name="DevLabel" type="Label" parent="."]
+offset_left = 4.0
+offset_top = 188.0
+theme_override_colors/font_color = Color(1, 0.4, 0.4, 1)
+theme_override_font_sizes/font_size = 8
+
 [node name="Label" type="Label" parent="."]
 visible = false
 offset_left = 4.0

@@ -125,6 +125,8 @@ var power := 40                # $18 (right counter)
 var danger := 0                # $10: the meter under the eyes
 var special := 0               # $19
 var score := 0                 # $0B-$0D, kept as a plain number
+## Dev option (F9 in the game): energy never goes down.
+static var unlimited_energy := false
 var weapon := 0                # $5B: 0 fists, 1 gun (ammo), 2 power punch (power)
 ## The shot, or the sparkle where something was struck: they share $7D-$84.
 var shot_x := 0                # $7D/$7E
@@ -810,6 +812,8 @@ func _touch_enemy() -> bool:
 
 ## $9724
 func _hurt(amount: int) -> void:
+	if unlimited_energy:
+		return
 	energy[character] = maxi(0, energy[character] - amount)
 
 

@@ -3,7 +3,8 @@ extends Node2D
 ## Plays a level: the screen's tile map, the status bar and the player, ticked at 50 Hz
 ## like the C64. Keyboard: arrows or WASD to move, Space / Ctrl / Z for fire.
 ## Joypad: d-pad or left stick, A / X for fire. Up (no fire) swaps Hammerfist and Metalisis.
-## F1 shows the collision lines, Esc goes back to the title screen.
+## F1 shows the collision lines, F9 toggles unlimited energy (dev), Esc goes back to the
+## title screen.
 
 const TITLE_SCENE := "res://title.tscn"
 const STICK_DEAD_ZONE := 0.5
@@ -21,6 +22,7 @@ var debug_lines := false
 @onready var actors: Actors = $Actors
 @onready var status: StatusBar = $Status
 @onready var state: LevelState = $LevelState
+@onready var dev_label: Label = $DevLabel
 @onready var label: Label = $Label
 @onready var lines: Node2D = $Lines
 
@@ -52,6 +54,7 @@ func _ready() -> void:
 		player.riding = true                   # $69C7: beamed in at the level start
 
 
+	_show_dev_flags()
 	_parse_test_args()
 
 
@@ -200,6 +203,11 @@ func _next_level() -> void:
 		get_tree().reload_current_scene.call_deferred()
 
 
+## A small corner note while a dev option is on.
+func _show_dev_flags() -> void:
+	dev_label.text = "UNLIMITED ENERGY" if Player.unlimited_energy else ""
+
+
 func _on_exit(entrance: int) -> void:
 	var keep := player.action
 	var keep_step := player.step
@@ -240,6 +248,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F1:
 		debug_lines = not debug_lines
 		lines.queue_redraw()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_F9:
+		Player.unlimited_energy = not Player.unlimited_energy
+		_show_dev_flags()
 	elif event is InputEventKey and event.pressed:
 		# the C64 keys ($98A6): F3 fists, F7 gun, F5 power punch
 		match event.keycode:

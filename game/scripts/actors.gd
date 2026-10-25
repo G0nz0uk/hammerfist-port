@@ -594,7 +594,7 @@ func _soldier(a: Actor) -> void:
 		draw_actor(a)
 		return
 	var dx := player_dx(a)                   # difference of box sums: twice the centre gap
-	var dist := mini(absi(dx) >> 3, 0xFF)
+	var dist := mini(absi(dx) >> 2, 0xFF)    # $957B: two shifts, so half the centre gap
 	var away := ((1 if dx < 0 else 0) ^ a.facing) != 0
 	if a.state == 0 and _sees_shot(a):
 		set_anim(a, mem.word(0x960E + (a.state & 0x3F) * 2))
