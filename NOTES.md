@@ -3,8 +3,12 @@
 ## Goal
 1. **Version 1:** a faithful, fully playable port, with all sprites, animation
    and music working, using the original graphics.
-2. **Version 2** (only once v1 works well): improved graphics. The owner wants
-   to direct the style, so ask and propose; don't decide it.
+2. **Version 2** (only once v1 works well): improved graphics, in two stages:
+   first a higher-resolution version of the original graphics, then more
+   detail and colours. The owner wants to direct the style, so ask and
+   propose; don't decide it. Groundwork: export every sprite, tile, status bar
+   and title graphic to editable PNGs that the game uses when present, and
+   render at a higher resolution while gameplay stays in C64 coordinates.
 
 Plan for v1: sprites and animation → player movement and combat → enemies
 and objects (from level.json) → screen transitions and level loading →
