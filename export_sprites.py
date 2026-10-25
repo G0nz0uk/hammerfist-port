@@ -52,7 +52,8 @@ from PIL import Image, ImageDraw
 from export_godot import PALETTE
 
 ROOT = Path(__file__).parent
-CORE = [(0x1000, 0x2A00), (0x2C00, 0x3400)]   # resident from the boot file
+CORE = [(0x0400, 0x0590), (0x1000, 0x2A00), (0x2C00, 0x3400)]   # resident from the boot file
+# ($0400-$058F: the status bar rows and their colours at $04C8)
 PLAYER_TABLE = 0x1C48
 PLAYER_POSES = 84
 TABLE_B_COUNT = 126

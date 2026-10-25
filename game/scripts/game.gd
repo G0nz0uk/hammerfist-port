@@ -19,6 +19,7 @@ var debug_lines := false
 @onready var map: TileMapLayer = $Map
 @onready var player: Player = $Player
 @onready var actors: Actors = $Actors
+@onready var status: StatusBar = $Status
 @onready var label: Label = $Label
 @onready var lines: Node2D = $Lines
 
@@ -30,7 +31,9 @@ func _ready() -> void:
 	player.sprites = C64Sprites.load_level(name)
 	player.exit_zone.connect(_on_exit)
 	player.out_of_energy.connect(_on_out_of_energy)
-	actors.setup(level, Memory.load_level(name), player.sprites, player)
+	var mem := Memory.load_level(name)
+	actors.setup(level, mem, player.sprites, player)
+	status.setup(mem, player)
 	player.actors = actors
 	player.switches = actors.switches
 	lines.draw.connect(_draw_lines)
@@ -98,6 +101,7 @@ func _physics_process(_delta: float) -> void:
 			return
 	player.tick(j)
 	actors.tick()
+	status.tick()
 	if not _script.is_empty():
 		_trace.append({"f": _frame, "in": j, "x": player.x, "y": player.y, "pose": player.view.pose,
 			"act": player.action, "st": player.step, "face": player.facing, "ph": player.phase,

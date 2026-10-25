@@ -686,6 +686,9 @@ func _player_overlap(box: Rect2i, damage: int, contact: bool) -> int:
 		hits += 1
 		last_hit_from_left = a.left + a.right < box.position.x + box.end.x
 		_hurt(a, damage, box)
+		# $A7EF: twice the damage in points while the enemy still counts
+		if mem.byte(a.rec + 27) & 0x7F >= a.deaths:
+			player.add_score(2 * damage)
 	return hits
 
 
@@ -824,7 +827,7 @@ func _pickup(a: Actor) -> void:
 
 ## $A65C: what a pickup gives.
 func _collect(a: Actor) -> void:
-	player.collect(a.item)
+	player.collect(a.item, 50 if mem.byte(a.rec + 27) & 0x7F >= a.deaths else 1)
 	a.state = 0xFF
 
 

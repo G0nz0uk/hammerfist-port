@@ -96,9 +96,11 @@ var actors: Actors
 var riding := false            # $93: on a lift or carried
 var hit_dir := 0               # $BD: knock-back direction (bit 0), bit 1 picks the pose set
 var hit_steps := 0             # $BE: knock-back steps still to go
-var ammo := 0                  # $17
-var power := 0                 # $18
-var score := 0
+var ammo := 40                 # $17 (left counter)
+var power := 40                # $18 (right counter)
+var danger := 0                # $10: the meter under the eyes
+var special := 0               # $19
+var score := 0                 # $0B-$0D, kept as a plain number
 var joy := 0xFF                # $4E
 
 var _last_joy := 0xFF
@@ -476,6 +478,7 @@ func _touch_enemy() -> bool:
 	if actors.player_contact(probe_box(_probe)):
 		hit_dir = (randi() & 2) | (1 if actors.last_hit_from_left else 0)
 		hit_steps = 2
+		add_score(-10)                 # $17B0
 		return true
 	return false
 
@@ -490,6 +493,12 @@ func knocked(direction: int, damage: int) -> void:
 	hit_dir = direction
 	hit_steps = 2
 	_hurt(damage)
+	add_score(-10)
+
+
+## $178D / $17B0 (BCD there, capped at 0 and 999999).
+func add_score(points: int) -> void:
+	score = clampi(score + points, 0, 999999)
 
 
 func can_be_hit() -> bool:
@@ -544,8 +553,8 @@ func _knocked_back() -> void:
 
 
 ## $A65C: what a pickup gives.
-func collect(item: int) -> void:
-	score += 1
+func collect(item: int, points: int = 1) -> void:
+	add_score(points)
 	var other := character ^ 1
 	match item:
 		0:
