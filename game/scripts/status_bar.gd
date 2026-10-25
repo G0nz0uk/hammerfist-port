@@ -24,6 +24,17 @@ var portrait := [0, 0]           # $B1 / $B2: bit 7 = can't swap to; low bits fl
 var shown_score := 0             # $11-$13
 var meter := -1                  # $16
 var clock := 0
+## Messages in the eyes box ($A1BC): $13C0 counts down every 10 frames, the message
+## ($13C1, an offset into the table at $86DC in level 1) shows on odd counts, the eyes on
+## even ones. Each entry: colour, then 3 rows of 8 screen codes.
+const MESSAGE_CELLS := [0x10, 0x38, 0x60]
+const SECURITY_BREACHED := 0x19
+const SECURITY_ACTIVE := 0x32
+const MASTER_ACTIVE := 0x4B
+var message_count := 0           # $13C0
+var message := 0                 # $13C1
+var _message_time := 0           # $13BD
+var _messages := 0
 var _routine := 0
 var _cells: Array[Sprite2D] = []
 var _textures := {}
@@ -35,6 +46,9 @@ func setup(memory: Memory, the_player: Player) -> void:
 	screen = mem.bytes.slice(SCREEN, SCREEN + COLS * ROWS)
 	colours = mem.bytes.slice(COLOURS, COLOURS + COLS * ROWS)
 	_routine = _find(SIGNATURE) - 2
+	# $A1E3: LDA table,X / STA $2D, then rows from table+1, +9, +$11
+	_messages = _find([0xBD, -1, -1, 0x85, 0x2D, 0xA0, 0x00, 0xA5, 0x2D, 0x99, 0x10, 0xD8])
+	_messages = mem.word(_messages + 1)
 	shown_energy = [player.energy[0], player.energy[1]]
 	for i in COLS * ROWS:
 		var s := Sprite2D.new()
@@ -54,7 +68,7 @@ func _find(pattern: Array) -> int:
 	while at >= 0:
 		var ok := true
 		for k in pattern.size():
-			if b[at + k] != pattern[k]:
+			if pattern[k] >= 0 and b[at + k] != pattern[k]:
 				ok = false
 				break
 		if ok:
@@ -75,6 +89,24 @@ func tick() -> void:
 	_counters()
 	_meter()
 	_colour_cycles()
+	_message()
+
+
+func show_message(which: int, count: int) -> void:
+	message = which
+	message_count = count
+
+
+func _message() -> void:
+	if message_count == 0 or clock - _message_time < 10:
+		return
+	_message_time = clock
+	message_count -= 1
+	var x := message if message_count & 1 else 0
+	var colour := mem.byte(_messages + x)
+	for i in 8:
+		for r in 3:
+			_put(MESSAGE_CELLS[r] + i, mem.byte(_messages + 1 + r * 8 + x + i), colour)
 
 
 func _put(cell: int, code: int, colour: int = -1) -> void:

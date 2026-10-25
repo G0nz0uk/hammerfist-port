@@ -364,15 +364,21 @@ func _place(a: Actor) -> bool:
 			return true
 		a.state = 0xC4
 		return true
+	# $8141: open door `mode` of the screen and wait in it; it shuts again after a while
+	var door := state.first_door + mode
+	if mem.byte(0x1240 + door):
+		return false
+	mem.put(0x1240 + door, 0x40)
+	var t := (clock - 0x64) & 0xFF
+	mem.put(0x1280 + door, t if t else 0xFF)
 	a.state = 0xC0 | mode
-	a.timer = 25                                   # door opening (doors are not ported yet)
 	return true
 
 
 ## $96D3: wait for the door, then step out ($970E puts the feet back on the floor).
 func _through_door(a: Actor) -> void:
-	a.timer -= 1
-	if a.timer > 0:
+	var door := state.first_door + (a.state & 3)
+	if mem.byte(0x1240 + door) & 0x1F != mem.byte(0x1260 + door):
 		a.view.visible = false
 		return
 	var e := int(level.data.tables.entrances) + (int(a.slot.param) & 0x3F) * 4
@@ -590,6 +596,11 @@ func _soldier(a: Actor) -> void:
 	var dx := player_dx(a)                   # difference of box sums: twice the centre gap
 	var dist := mini(absi(dx) >> 3, 0xFF)
 	var away := ((1 if dx < 0 else 0) ^ a.facing) != 0
+	if a.state == 0 and _sees_shot(a):
+		set_anim(a, mem.word(0x960E + (a.state & 0x3F) * 2))
+		_soldier_move(a)
+		draw_actor(a)
+		return
 	if a.state == 0:
 		if dist >= 0x64:
 			move(a)
@@ -610,6 +621,31 @@ func _soldier(a: Actor) -> void:
 		return
 	_soldier_move(a)
 	draw_actor(a)
+
+
+## $961E: a shot coming at the soldier across the floor makes him duck ($42) or jump
+## ($43) when it is 24-56 pixels away.
+func _sees_shot(a: Actor) -> bool:
+	if player.shot_y == 0 or player.shot_effect or player.shot_dir >= 4:
+		return false
+	var d := player.shot_x - a.x
+	var from_left := d < 0
+	d = mini(absi(d), 0xFF)
+	if (0 if from_left else 1) ^ (player.shot_dir & 1) == 0:
+		return false                       # flying away from him
+	if d < 0x18 or d >= 0x38:
+		return false
+	var dy := a.y + 0x15 - player.shot_y
+	if dy < 0:
+		if dy < -0x15:
+			return false
+		a.state = 0x43
+	elif dy < 0x23:
+		a.state = 0x42
+	else:
+		return false
+	a.counter = 0
+	return true
 
 
 func _soldier_move(a: Actor) -> void:

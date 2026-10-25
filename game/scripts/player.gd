@@ -137,6 +137,8 @@ var facing_screen := 0         # $55: 1 just turned, 2 facing into the screen
 var in_doorway := 0            # $56: came out of a door, facing out
 var _fire_taps := 0            # $13A7: fire tapped three times turns to face the screen
 var _door_param := 0           # $9B: the zone the door action started on
+var charging := false          # $13D4: at the energy machine
+var status: StatusBar
 var joy := 0xFF                # $4E
 
 var _last_joy := 0xFF
@@ -180,8 +182,8 @@ func _update(input: int) -> void:
 	if not quick and _clock - _last_update < delay:
 		return
 	joy = input
-	if morph == 4:
-		character ^= 1
+	if morph == 4 and action != Act.USE:
+		character ^= 1                     # $88B8 (not at the energy machine)
 	if action != Act.NONE:
 		# $88CC: walking into an enemy interrupts anything but the flip
 		if action != Act.FLIP and action != Act.HIT and _touch_enemy():
@@ -924,6 +926,8 @@ func _use() -> void:
 		if not z.is_empty() and int(z.param) & 0x80 == 0:
 			var p := int(z.param)
 			if p >= 0x40:
+				if status:
+					status.show_message(StatusBar.SECURITY_ACTIVE, 9)
 				add_score(-10)                       # an electric terminal: thrown back
 				hit_dir = facing
 				hit_steps = 2
@@ -936,6 +940,13 @@ func _use() -> void:
 			show_effect(7, x, y - 4)
 			step = 6
 			return
+	if step == 2 and charging:
+		if joy & (UP | JLEFT | JRIGHT) != UP | JLEFT | JRIGHT:
+			edges &= ~UP
+			charging = false
+		else:
+			_charge()
+			return                               # holds on this step while charging
 	step += 2
 	if step == 6 or step >= 12:
 		action = Act.NONE
@@ -985,6 +996,25 @@ func _through_door(back: bool) -> void:
 				step -= 2
 	elif step == 0x12 or step == 0x1E:
 		view.visible = true
+
+
+## $9135: the energy machine: both characters gain energy (and the score pays for it);
+## charge the active one past full and it burns out, swapping to the other.
+func _charge() -> void:
+	if morph < 1:
+		morph = 4
+	add_score(-2)
+	var other := character ^ 1
+	if energy[other] < 0x21:
+		energy[other] += 2
+	var e: int = energy[character] + 2
+	if e >= 0xE1:
+		show_effect(1, x, y + 8)
+		character ^= 1
+		energy[other ^ 1] = 0
+		charging = false
+		return
+	energy[character] = e
 
 
 func _floor_flags() -> int:

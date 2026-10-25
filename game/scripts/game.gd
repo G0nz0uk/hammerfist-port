@@ -38,6 +38,8 @@ func _ready() -> void:
 	actors.setup(level, mem, player.sprites, player)
 	actors.state = state
 	status.setup(mem, player)
+	state.status = status
+	player.status = status
 	player.actors = actors
 	player.state = state
 	lines.draw.connect(_draw_lines)

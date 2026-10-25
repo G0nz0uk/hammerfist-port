@@ -28,6 +28,7 @@ var _chars := {}                # cell -> [char, colour] drawn by doors
 var _textures := {}
 var _door_clock := 0
 var _ending := 0                # $13DC: the level's end sequence is running
+var status: StatusBar
 ## Tile animations ($C4BA / $C524): up to 24 cells per screen cycle through tiles.
 ## groups ($02C0, per object group): $E0 while the group is intact, 0 once destroyed;
 ## an animation linked with bit 6 runs only while its group has bits 6-7 set, one linked
@@ -431,6 +432,8 @@ func add_progress(amount: int) -> void:
 		var at := mem.byte(e + 1)
 		if now >= at and old < at:
 			mem.put(mem.word(e + 2), mem.byte(e + 5))
+			if mem.byte(e + 6) < 0x80 and status:
+				status.show_message(StatusBar.SECURITY_BREACHED, 0x29)     # $B145
 	refresh_walls()
 
 
@@ -460,7 +463,8 @@ func use_panel(px: int, py: int) -> bool:
 		if int(p.screen) != screen or hx < p.x[0] or hx >= p.x[1] or py < p.y[0] or py >= p.y[1]:
 			continue
 		if int(p.action) & 0x80:
-			return false                       # the energy machine ($13D4): not ported yet
+			player.charging = true              # $A904: the energy machine
+			return false
 		if destroy_group(int(p.action)):
 			add_progress(int(p.param))
 			if screen == 0:
