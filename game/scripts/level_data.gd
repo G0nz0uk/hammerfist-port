@@ -9,6 +9,11 @@ var name: String
 var data: Dictionary
 var tiles: Array = []               # tiles.json: chars and colours of each 4x4 tile
 var tile_sets: Array[TileSet] = []
+## routines.json (tools/match_routines.py): this level's routines that are level 1's code
+## moved elsewhere (address -> level 1 address), and where level 1's tables and routines
+## are in this level (level 1 address -> address). Empty for level 1.
+var routines := {}
+var addresses := {}
 var _charsets := {}
 
 
@@ -22,9 +27,25 @@ static func load_level(level_name: String) -> LevelData:
 	var dir := LEVELS_DIR + level_name + "/"
 	l.data = JSON.parse_string(FileAccess.get_file_as_string(dir + "level.json"))
 	l.tiles = JSON.parse_string(FileAccess.get_file_as_string(dir + "tiles.json")).tiles
+	if FileAccess.file_exists(dir + "routines.json"):
+		var r: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(dir + "routines.json"))
+		for k in r.routines:
+			l.routines[Memory.addr(k)] = Memory.addr(r.routines[k])
+		for k in r.addresses:
+			l.addresses[Memory.addr(k)] = Memory.addr(r.addresses[k])
 	for i in l.data.palettes.size():
 		l.tile_sets.append(l._make_tile_set(load(dir + "tiles_%d.png" % i)))
 	return l
+
+
+## Where level 1's address `a` (a table or routine) is in this level.
+func at(a: int) -> int:
+	return addresses.get(a, a)
+
+
+## The level 1 routine that routine `a` of this level is (or `a` itself).
+func level1_routine(a: int) -> int:
+	return routines.get(a, a)
 
 
 func screen(n: int) -> Dictionary:

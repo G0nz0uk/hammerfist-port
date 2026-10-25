@@ -158,6 +158,20 @@ Godot actor and level code reads tables from by address).
   level end sequence (a short pause, then the next level).
 
 ## Next: levels 2-4 (their AI, init and screen routines), sound and music
+Status (2026-10-25): levels 2-4 load and play; their doors and lifts work.
+- `tools/match_routines.py N --write` matches level N's actor routines to level
+  1's by their code (absolute operands masked) and walks matched code side by
+  side to map level 1's tables and routines to level N's addresses
+  (game/levels/levelN/routines.json). The Godot code uses level 1 addresses
+  everywhere and goes through `level.at()` / `level.level1_routine()`. Speed
+  setups (JSR place / LDA # / PHA / LDA # into STA $1366,X) are read from the
+  code in every level.
+- Level 2 still to port: init $750C $8C1E $8C28 $8C34 $8C49 $98E2 $99B5 $99D0
+  $9A9E $9AA8 (mostly flag tests around speed setups; flags $B2EB-$B2ED like
+  level 1's $BC30) and AI $752C $7560 $8B80 $9882 $99C0 $9AB2; its screen
+  routines and the end monster (screen 8: destroying its parts does nothing yet).
+  Screens 5-8 are underwater: check whether the player moves differently there.
+- Object groups live at $02C0 in the memory image (actor code reads them).
 - Actor table $130A-$1340, 4 actors (X=0..3): $130A/$130E x, $1312 y,
   $1322/$1326 animation list pointer, $132A index into it, $132E bit 7 mirror.
 - The list pointer is bytes $16-$17 of the 30-byte level object record (set

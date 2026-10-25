@@ -10,12 +10,8 @@ const MAX_ACTORS := 4
 const MAX_SLOTS := 8
 const SPRITE_BUDGET := 5     # hardware sprites 0-4 are the actors'
 
-## Addresses the shared routines use in each level (explosions, pickups).
-const TABLES := {
-	"level1": {"explode": [0xAAD3, 0xAB03, 0xAAC1, 0xAAB8], "pickup_anim": 0xAAF4,
-		"pickup_box": 0xA557, "item_colours": [0xA547, 0xA54F],
-		"pickup_pose": [0xAA43, 0xAA47, 0xAA4B, 0xAA4F, 0xAA3F]},
-}
+## Other levels run the same routines from other addresses: level.at() finds level 1's
+## tables there, and AIs are dispatched by the level 1 routine they are.
 
 var mem: Memory
 var sprites: C64Sprites
@@ -38,7 +34,11 @@ func setup(level_data: LevelData, mem_image: Memory, sprite_data: C64Sprites,
 	mem = mem_image
 	sprites = sprite_data
 	player = the_player
-	tables = TABLES.get(level.name, TABLES.level1)
+	var pose := level.at(0xAA3F)
+	tables = {"explode": [level.at(0xAAD3), level.at(0xAB03), level.at(0xAAC1),
+			level.at(0xAAB8)], "pickup_anim": level.at(0xAAF4), "pickup_box": level.at(0xA557),
+		"item_colours": [level.at(0xA547), level.at(0xA54F)],
+		"pickup_pose": [pose + 4, pose + 8, pose + 12, pose + 16, pose]}
 	actors.resize(MAX_ACTORS)
 
 
@@ -272,7 +272,12 @@ func player_dx(a: Actor) -> int:
 # --- AI dispatch: level 1 routines by address ---
 
 func _run_init(a: Actor) -> bool:
-	match a.init_routine:
+	var sp := _speed_setup(a.init_routine)
+	if not sp.is_empty():
+		if sp[0] and not _place(a) and sp[1]:
+			return false
+		return _speed(a, sp[2], sp[3])
+	match level.level1_routine(a.init_routine):
 		0x7E50:
 			if not _place(a):
 				return false
@@ -294,15 +299,46 @@ func _run_init(a: Actor) -> bool:
 				return false
 			return _place(a) and _speed(a, 2, 0)
 		_:
-			var speeds := {0x94EA: [6, 1], 0x94F1: [2, 2], 0x94FD: [4, 1], 0x9509: [2, 1],
-				0x9515: [1, 0], 0x951E: [2, 0], 0x9527: [3, 0], 0x9530: [6, 0], 0x9539: [4, 0]}
-			if speeds.has(a.init_routine):
-				var s: Array = speeds[a.init_routine]
-				if not _place(a) and a.init_routine != 0x94EA:
-					return false
-				return _speed(a, s[0], s[1])
 			push_warning("actor init $%04X not ported" % a.init_routine)
 			return false
+
+
+## The speed setups ($94E3-$9539 and the like in every level): an optional JSR $80AC
+## (place; BCS: give up if it fails), LDA #vx / PHA / LDA #vy, branching into the shared
+## STA $1366,X. Returns [place, must place, vx, vy], or [] for any other routine.
+var _speed_setups := {}
+
+func _speed_setup(r: int) -> Array:
+	if _speed_setups.has(r):
+		return _speed_setups[r]
+	var out := []
+	var a := r
+	var place := false
+	var must := false
+	if mem.byte(a) == 0x20 and mem.word(a + 1) == level.at(0x80AC):
+		place = true
+		a += 3
+		if mem.byte(a) == 0xB0:
+			must = true
+			a += 2
+	var acc := -1
+	var pushed := -1
+	for i in 12:
+		var op := mem.byte(a)
+		if op == 0xA9:
+			acc = mem.byte(a + 1)
+			a += 2
+		elif op == 0x48:
+			pushed = acc
+			a += 1
+		elif op == 0xD0:
+			a += 2 + mem.sbyte(a + 1)
+		else:
+			if op == 0x9D and mem.word(a + 1) == 0x1366 and pushed >= 0:
+				out = [place, must, pushed, acc]
+			break
+	_speed_setups[r] = out
+	return out
 
 
 func _speed(a: Actor, vx: int, vy: int) -> bool:
@@ -313,7 +349,7 @@ func _speed(a: Actor, vx: int, vy: int) -> bool:
 
 
 func _run_ai(a: Actor) -> void:
-	match a.ai_routine:
+	match level.level1_routine(a.ai_routine):
 		0x7D42:
 			_spark_spawner(a, 0x7B72)
 		0x7D49:
@@ -474,7 +510,7 @@ func _faller(a: Actor, speed: int) -> void:
 		if hit:
 			a.y = oy
 			for e in range(0, 0x88, 0x11):
-				var t := 0x6BAA + e
+				var t: int = state.t.lifts + e
 				if mem.word(t + 10) == hit.address:
 					mem.put(t + 7, mem.byte(t + 7) & 0xFE)
 			a.item = 0
@@ -505,7 +541,7 @@ func _crate_init(a: Actor, col: int) -> bool:
 	if col < 0:
 		return false
 	var shelf := mem.byte(0x8792 + col)
-	if mem.byte(0x6BAA + shelf) < 0x1C:
+	if mem.byte(state.t.lifts + shelf) < 0x1C:
 		return false
 	a.y = (rand() & 0x0F) + 0x36
 	a.x = mem.byte(0x879A + col) + 0x37 + 256
@@ -608,7 +644,7 @@ func _soldier(a: Actor) -> void:
 	var dist := mini(absi(dx) >> 2, 0xFF)    # $957B: two shifts, so half the centre gap
 	var away := ((1 if dx < 0 else 0) ^ a.facing) != 0
 	if a.state == 0 and _sees_shot(a):
-		set_anim(a, mem.word(0x960E + (a.state & 0x3F) * 2))
+		set_anim(a, mem.word(level.at(0x960E) + (a.state & 0x3F) * 2))
 		_soldier_move(a)
 		draw_actor(a)
 		return
@@ -621,13 +657,13 @@ func _soldier(a: Actor) -> void:
 		else:
 			a.state = 0x40 | (rand() & 1)
 			a.counter = 0
-			set_anim(a, mem.word(0x960E + (a.state & 0x3F) * 2))
+			set_anim(a, mem.word(level.at(0x960E) + (a.state & 0x3F) * 2))
 			_soldier_move(a)
 		draw_actor(a)
 		return
 	if a.anim_i == 0:
 		a.state = 0
-		set_anim(a, 0x7B24)
+		set_anim(a, level.at(0x7B24))
 		draw_actor(a)
 		return
 	_soldier_move(a)
@@ -670,16 +706,16 @@ func _soldier_move(a: Actor) -> void:
 			if step == 1:
 				enemy_attack(a, 1)
 		2:
-			a.hitbox = mem.word(0x96BF + step * 2)
+			a.hitbox = mem.word(level.at(0x96BF) + step * 2)
 		3:
-			a.hitbox = mem.word(0x96BF + 8 + step * 2)
+			a.hitbox = mem.word(level.at(0x96BF) + 8 + step * 2)
 
 
 # --- combat ---
 
 ## $A485: an enemy's punch or kick: attack box (table $A4E7) against the player.
 func enemy_attack(a: Actor, which: int) -> void:
-	var t := 0xA4E7 + which * 5
+	var t := level.at(0xA4E7) + which * 5
 	var saved := a.hitbox
 	a.hitbox = mem.word(t)
 	a.update_box()

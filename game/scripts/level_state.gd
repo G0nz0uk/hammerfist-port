@@ -35,7 +35,6 @@ var status: StatusBar
 ## with bit 7 waits for its group to be non-zero before it starts, and steps flagged $40
 ## write their position back into the group.
 const MAX_ANIMS := 24
-var groups := PackedByteArray()
 var _anims: Array[Dictionary] = []
 var _map: TileMapLayer
 
@@ -181,13 +180,12 @@ func refresh_walls() -> void:
 
 ## A group of the screen's objects is destroyed ($A836): its override tiles go in.
 ## Returns how many of its tiles were not destroyed before.
-func destroy_group(group: int) -> int:
+func destroy_group(g: int) -> int:
 	var s := level.screen(screen)
 	var fresh := 0
-	if groups.size() > group:
-		groups[group & 0x3F] = 0
+	set_group(g, 0)
 	for o in s.tile_overrides:
-		if _group_of(o) == group:
+		if _group_of(o) == g:
 			if mem.byte(0x0100 + int(o.flag)) == 0:
 				fresh += 1
 			mem.put(0x0100 + int(o.flag), 0xFF)
@@ -246,7 +244,7 @@ func _on_enter() -> void:
 			if mem.byte(0x0140) & mem.byte(0x0141) == 0:
 				_door_state(1, _door_state(1) & 0xDF)
 		"$7F53":
-			groups[1] = 0xE0 if door_open(4) and not switch_on(8) else 0
+			set_group(1, 0xE0 if door_open(4) and not switch_on(8) else 0)
 
 
 func _on_update() -> void:
@@ -282,7 +280,7 @@ func _on_update() -> void:
 			# screen 7: the last door stays open; switch 8 ends the level ($A19A)
 			if door_open(4) and not switch_on(8):
 				mem.put(0x1280 + first_door + 4, 0)
-				groups[1] = 0xE0
+				set_group(1, 0xE0)
 			if switch_on(8) and _ending == 0:
 				_ending = 1
 	if _ending:
@@ -296,12 +294,21 @@ func _on_update() -> void:
 # --- tile animations ---
 
 ## $A0AF: every group starts intact, except those already destroyed.
+## The groups live at $02C0 in the memory image, where the actor code reads them too.
+func group(i: int) -> int:
+	return mem.byte(0x02C0 + (i & 0x3F))
+
+
+func set_group(i: int, v: int) -> void:
+	mem.put(0x02C0 + (i & 0x3F), v)
+
+
 func _groups_enter() -> void:
-	groups.resize(64)
-	groups.fill(0xE0)
+	for i in 64:
+		set_group(i, 0xE0)
 	for o in level.screen(screen).tile_overrides:
 		if mem.byte(0x0100 + int(o.flag)):
-			groups[_group_of(o) & 0x3F] = 0
+			set_group(_group_of(o) & 0x3F, 0)
 
 
 func _anims_enter() -> void:
@@ -315,12 +322,12 @@ func _anims_enter() -> void:
 func _anims_tick() -> void:
 	for a in _anims:
 		var link: int = a.link
-		if link & 0x40 and groups[link & 0x3F] & 0xC0 == 0:
+		if link & 0x40 and group(link & 0x3F) & 0xC0 == 0:
 			continue                                    # its group is gone or paused
 		var steps: Array = a.steps
 		var hold: int
 		if a.cur < 0:
-			if link & 0x80 and groups[link & 0x3F] == 0:
+			if link & 0x80 and group(link & 0x3F) == 0:
 				continue                                # waiting to be set off
 			a.cur = 0
 			hold = (clock - a.timer) & 0xFF
@@ -343,14 +350,14 @@ func _anims_tick() -> void:
 		_map.set_cell(Vector2i(cell / 5, cell % 5), 0, level.atlas_coords(int(step.tile)))
 		a.timer = (a.timer + hold) & 0xFFFFFFF
 		if step.flag40 and link:
-			groups[link & 0x3F] = (a.cur + 1) | (groups[link & 0x3F] & 0xE0)
+			set_group(link & 0x3F, (a.cur + 1) | (group(link & 0x3F) & 0xE0))
 
 
 ## $C5AA: on to the next step; after the last one the cycle starts again (or waits).
 func _anim_next(a: Dictionary) -> bool:
 	if a.steps[a.cur].last:
 		var link: int = a.link
-		if link & 0x80 and groups[link & 0x3F] == 0:
+		if link & 0x80 and group(link & 0x3F) == 0:
 			a.cur = -1
 			return false
 		a.cur = 0
