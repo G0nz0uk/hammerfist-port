@@ -1,13 +1,15 @@
 extends Node2D
 ## Shows the screens of an extracted level as TileMapLayers.
 ## Left / Right (or left click) switch screens, Up / Down (or right click) switch levels,
-## Tab shows all screens of the level at once, Esc goes back to the title screen.
+## Tab shows all screens of the level at once, P opens the player pose viewer,
+## Esc goes back to the title screen.
 ## Run with `-- --screenshot=<dir>` to save every screen of every level and quit.
 
 const LEVELS_DIR := "res://levels/"
 const TILE_SIZE := Vector2i(32, 32)
 const OVERVIEW_COLS := 4
 const TITLE_SCENE := "res://title.tscn"
+const POSE_SCENE := "res://pose_viewer.tscn"
 
 var level_names: Array
 var level_index := 0
@@ -96,6 +98,8 @@ func _toggle_overview() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_tree().change_scene_to_file(TITLE_SCENE)
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_P:
+		get_tree().change_scene_to_file(POSE_SCENE)
 	elif event.is_action_pressed("ui_focus_next"):
 		_toggle_overview()
 	elif event.is_action_pressed("ui_right"):
