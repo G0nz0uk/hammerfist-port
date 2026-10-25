@@ -27,7 +27,7 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			await _save_screenshots(arg.trim_prefix("--screenshot="))
-			get_tree().quit()
+			get_tree().quit() 
 
 
 func load_level(n: int) -> void:

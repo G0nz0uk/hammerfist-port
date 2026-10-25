@@ -7,10 +7,11 @@ extends Node2D
 ## Comments with $xxxx name the routine or variable each part mirrors.
 
 signal exit_zone(entrance: int)
+signal out_of_energy
 
 enum { HAMMERFIST, METALISIS }
 enum { LEFT, RIGHT }
-enum Act { NONE, CROUCH, KICK, PUNCH, UPPERCUT, LOW_PUNCH, FLIP }
+enum Act { NONE, CROUCH, KICK, PUNCH, UPPERCUT, LOW_PUNCH, FLIP, HIT }
 
 const UP := 1
 const DOWN := 2
@@ -20,7 +21,9 @@ const FIRE := 16
 
 ## Walk cycle, index phase | char << 3 (| $10 stepping back) ($8A9B, $8ACB, $8AEB).
 const WALK_POSES := [3, 4, 3, 2, 1, 0, 1, 2, 0x23, 0x24, 0x23, 0x22, 0x21, 0x20, 0x21, 0x22,
-	0x1A, 0x1A, 0x1A, 0x1B, 0x1C, 0x1C, 0x1C, 0x1B, 0x33, 0x33, 0x33, 0x32, 0x31, 0x31, 0x31, 0x32]
+	0x1A, 0x1A, 0x1A, 0x1B, 0x1C, 0x1C, 0x1C, 0x1B, 0x33, 0x33, 0x33, 0x32, 0x31, 0x31, 0x31, 0x32,
+	0x19, 0x19, 0x19, 0x18, 0x17, 0x17, 0x17, 0x18, 0x2E, 0x2E, 0x2E, 0x2F, 0x30, 0x30, 0x30, 0x2F]
+## Rows $10-$2F are the knocked-back poses: $10 when hit from the front, $20 from behind.
 const WALK_STEP := [4, 4, 2, 6, 4, 5, 2, 6, 4, 6, 8, 4, 8, 5, 6, 8,
 	4, 4, 2, 6, 4, 5, 2, 6, 2, 4, 4, 2, 4, 3, 4, 3]
 const WALK_DELAY := [4, 5]
@@ -89,6 +92,13 @@ var fall_start := 0            # $76
 var energy := [0xC0, 0xC0]     # $0E / $0F, 0-$E0
 var switches := {}             # $1200: level switches; a set switch disables flagged walls
 var edges := 0                 # $4D presses since last used (bit set = newly pressed)
+var actors: Actors
+var riding := false            # $93: on a lift or carried
+var hit_dir := 0               # $BD: knock-back direction (bit 0), bit 1 picks the pose set
+var hit_steps := 0             # $BE: knock-back steps still to go
+var ammo := 0                  # $17
+var power := 0                 # $18
+var score := 0
 var joy := 0xFF                # $4E
 
 var _last_joy := 0xFF
@@ -127,6 +137,16 @@ func _update(input: int) -> void:
 	if morph == 4:
 		character ^= 1
 	if action != Act.NONE:
+		# $88CC: walking into an enemy interrupts anything but the flip
+		if action != Act.FLIP and action != Act.HIT and _touch_enemy():
+			_hurt(12)
+			_start(Act.HIT)
+		_run_action()
+		return
+	_check_energy()
+	if _touch_enemy():
+		_hurt(12)
+		_start(Act.HIT)
 		_run_action()
 		return
 	if turning:
@@ -134,6 +154,10 @@ func _update(input: int) -> void:
 		return
 	if _on_floor() == false or falling:
 		_fall()
+		return
+	if hit_steps:
+		_start(Act.HIT)              # an enemy's punch landed ($8946)
+		_run_action()
 		return
 	if (joy & 0x0F) != 0x0F:
 		_direction()
@@ -324,9 +348,12 @@ func _walk() -> void:
 		phase = (phase - 1) & 7
 		i = phase | character << 3
 	i &= 0x0F
+	var d: int = WALK_DELAY[i >> 3]
+	if action == Act.HIT:
+		i |= 0x10 if hit_dir & 2 else 0x20
 	if stepping_back:
 		stepping_back -= 1
-	_show(WALK_POSES[i], WALK_DELAY[i >> 3])
+	_show(WALK_POSES[i], d)
 
 
 ## $AE3C / $AE6B: drop 12 lines per update until a floor is within reach.
@@ -368,6 +395,8 @@ func _run_action() -> void:
 			_crouch()
 		Act.FLIP:
 			_flip()
+		Act.HIT:
+			_knocked_back()
 		_:
 			_sequence()
 
@@ -387,6 +416,7 @@ func _crouch() -> void:
 
 func _sequence() -> void:
 	var seq: Array = SEQUENCES[action]
+	_attack_step()
 	var i := step + (1 if phase & 4 else 0)
 	_show(seq[0][i], seq[1][i])
 	step += 2
@@ -405,6 +435,9 @@ func _flip() -> void:
 	var blocked := _move_to(target.x, target.y)
 	var i := step + (1 if phase & 4 else 0)
 	_show(FLIP_POSES[i], FLIP_DELAYS[i])
+	# the handsprings' feet hurt what they land on, and she bounces off it ($A5C2)
+	if (step == 2 or step == 4) and actors and actors.player_attack(probe_box(_probe), 6):
+		blocked = true
 	if blocked and step in [2, 4, 8, 10, 18, 20]:
 		# bounce back off the wall to where this handspring started ($9E25, action 13)
 		var back: Vector2i = _history[maxi(0, _history.size() - 2)]
@@ -416,6 +449,134 @@ func _flip() -> void:
 	step += 2
 	if step == 18 or step == 30:
 		action = Act.NONE
+
+
+## Attack boxes are tested on these steps of each move (probe, damage):
+## kick $8D69 steps 4 and 6, punch $8DF5 steps 2 and 4, uppercut $8F02 step 2,
+## low punch $8FB6 step 6. (Breakable walls the probes can also hit are not ported yet.)
+const ATTACKS := {
+	Act.KICK: {4: [0x0F, 4], 6: [0x0F, 4]},
+	Act.PUNCH: {2: [0x0D, 4], 4: [0x0D, 4]},
+	Act.UPPERCUT: {2: [0x11, 4]},
+	Act.LOW_PUNCH: {6: [0x13, 4]},
+}
+
+
+func _attack_step() -> void:
+	if actors == null or not ATTACKS.get(action, {}).has(step):
+		return
+	var a: Array = ATTACKS[action][step]
+	actors.player_attack(probe_box(a[0]), a[1])
+
+
+## $A564: is the player's body touching an enemy?
+func _touch_enemy() -> bool:
+	if actors == null:
+		return false
+	if actors.player_contact(probe_box(_probe)):
+		hit_dir = (randi() & 2) | (1 if actors.last_hit_from_left else 0)
+		hit_steps = 2
+		return true
+	return false
+
+
+## $9724
+func _hurt(amount: int) -> void:
+	energy[character] = maxi(0, energy[character] - amount)
+
+
+## Hit by an enemy's attack ($A485, $B1B6).
+func knocked(direction: int, damage: int) -> void:
+	hit_dir = direction
+	hit_steps = 2
+	_hurt(damage)
+
+
+func can_be_hit() -> bool:
+	return true          # not while on a ladder or lift (actions 10/11, not ported yet)
+
+
+## $8A79: out of energy: swap to the other character if they can carry on.
+func _check_energy() -> void:
+	if morph or energy[character]:
+		return
+	if energy[character ^ 1] < 0x20:
+		out_of_energy.emit()
+		return
+	morph = 6
+	hold = true
+
+
+## $945F: stagger back (or forwards) a couple of steps with the hit poses.
+func _knocked_back() -> void:
+	_probe = 0
+	standing = false
+	turning = false
+	_check_energy()
+	if not _on_floor():
+		action = Act.NONE
+		_fall()
+		return
+	if phase & 1 == 0 and hit_steps == 0:
+		backwards = false
+		action = Act.NONE
+		standing = true
+		return
+	if hit_steps < 2 and joy & (UP | FIRE) != UP | FIRE:
+		hit_steps = 0
+	backwards = (hit_dir ^ facing) & 1 == 1
+	var p := phase & 3
+	var count := false
+	if not backwards:
+		if p == 0:
+			phase ^= 2
+		count = p == 0 or p == 2
+	else:
+		if p == 2:
+			phase ^= 2
+		count = p == 0 or p == 2
+	if count and hit_steps:
+		hit_steps -= 1
+	if backwards:
+		_walk()
+	else:
+		_advance()
+
+
+## $A65C: what a pickup gives.
+func collect(item: int) -> void:
+	score += 1
+	var other := character ^ 1
+	match item:
+		0:
+			_hurt(0x14)
+		1:
+			energy[character] = mini(energy[character] + 6, 0xE0)
+		2:
+			energy[other] = mini(energy[other] + 6, 0xE0)
+		3:
+			energy[character] = mini(energy[character] + 6, 0xE0)
+			energy[other] = mini(energy[other] + 6, 0xE0)
+		4:
+			energy[character] = mini(energy[character] + 18, 0xE0)
+		5:
+			ammo = mini(ammo + 6, 99)
+		6:
+			power = mini(power + 10, 99)
+
+
+## The collision probe `probe` at the player's position, in full x coordinates
+## (left/top inclusive, right/bottom inclusive as the C64 compares them).
+func probe_box(probe: int) -> Rect2i:
+	var saved := _probe
+	_probe = probe
+	var b := _box(x, y)
+	_probe = saved
+	return Rect2i(b.position.x * 2 + 256, b.position.y, b.size.x * 2, b.size.y)
+
+
+func current_probe() -> int:
+	return _probe
 
 
 ## Pose number of the player table and the delay before the next update ($8D40).

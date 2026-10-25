@@ -1,0 +1,1013 @@
+class_name Actors
+extends Node2D
+## Enemies and objects, rebuilt from the C64 actor code (level 1 addresses in comments).
+## Up to 4 actors at once ($12DE-$1340, one byte per actor per field), spawned from the
+## screen's object records, which live in the level's memory image. Each record names an
+## init routine (bytes 1-2), an AI routine run every frame (bytes 3-4), a hitbox (5-6) and an
+## animation list ($16-$17). Coordinates are the same as the player's.
+
+const MAX_ACTORS := 4
+const MAX_SLOTS := 8
+const SPRITE_BUDGET := 5     # hardware sprites 0-4 are the actors'
+
+## Addresses the shared routines use in each level (explosions, pickups).
+const TABLES := {
+	"level1": {"explode": [0xAAD3, 0xAB03, 0xAAC1, 0xAAB8], "pickup_anim": 0xAAF4,
+		"pickup_box": 0xA557, "item_colours": [0xA547, 0xA54F],
+		"pickup_pose": [0xAA43, 0xAA47, 0xAA4B, 0xAA4F, 0xAA3F]},
+}
+
+var mem: Memory
+var sprites: C64Sprites
+var level: LevelData
+var player: Player
+var tables: Dictionary
+var screen := 0
+var actors: Array[Actor] = []        # index = actor number, null when free
+var order: Array[int] = []           # $12D9: draw order, first = frontmost
+var slots: Array[Dictionary] = []    # $12A0: the screen's objects waiting to (re)spawn
+var clock := 0                       # $3A/$3B
+var switches := {}                   # $1200
+var last_hit_from_left := false      # $B5: the last actor the player ran into was on the left
+
+
+func setup(level_data: LevelData, mem_image: Memory, sprite_data: C64Sprites,
+		the_player: Player) -> void:
+	level = level_data
+	mem = mem_image
+	sprites = sprite_data
+	player = the_player
+	tables = TABLES.get(level.name, TABLES.level1)
+	actors.resize(MAX_ACTORS)
+	# level start: every object begins at its start position (record bytes 7-10 -> 11-14)
+	for sc in level.data.screens:
+		for o in sc.objects:
+			var rec := Memory.addr(o.address)
+			for k in 3:
+				mem.put(rec + 11 + k, mem.byte(rec + 7 + k))
+			mem.put(rec + 14, mem.byte(rec + 10) & 3)
+
+
+## Screen entry ($A0F3): forget the actors, queue the screen's objects.
+func enter_screen(n: int) -> void:
+	screen = n
+	for a in actors:
+		if a:
+			a.free_view()
+	actors.fill(null)
+	order.clear()
+	slots.clear()
+	for o in level.screen(n).objects:
+		if slots.size() == MAX_SLOTS:
+			break
+		var rec := Memory.addr(o.address)
+		var slot := {"actor": -1, "rec": rec, "delay": mem.byte(rec + 0x1D),
+			"param": int(o.param), "time": clock}
+		if mem.byte(rec) & 0x08 == 0:
+			slot.time -= 0x8000     # not a respawn: due at once
+		slots.append(slot)
+
+
+## One 50 Hz frame: spawn, then run every actor ($87D3, $8377).
+func tick() -> void:
+	clock += 1
+	_spawn()
+	for i in order.duplicate():
+		var a := actors[i]
+		if a == null:
+			continue
+		if a.state == 0xFF:
+			_remove(a)
+			continue
+		if a.state >= 0xF0:
+			_dying(a)
+		elif a.state >= 0xC0 and a.state < 0xC4:
+			_through_door(a)
+		elif a.state == 0xC4:
+			_drop_in(a)
+		else:
+			if a.flags & 0x20 and not _knocked_back(a):
+				continue
+			_run_ai(a)
+		if a.state == 0xFF:
+			_remove(a)
+
+
+# --- spawning ($87D3, $A38F, $A920) ---
+
+func _used_sprites() -> int:
+	var n := 0
+	for a in actors:
+		if a:
+			n += a.size & 0x0F
+	return n
+
+
+func _spawn() -> void:
+	var used := _used_sprites()
+	if used >= 4:
+		return
+	var free := actors.find(null)
+	if free < 0:
+		return
+	for slot in slots:
+		if slot.actor >= 0 or slot.delay == 0xFF:
+			continue
+		if slot.delay != 0 and mini((clock - slot.time) >> 3, 0xFF) < slot.delay:
+			continue
+		var rec: int = slot.rec
+		if (mem.byte(rec + 15) & 0x0F) + used >= SPRITE_BUDGET:
+			continue
+		if mem.byte(rec) & 9 == 9:
+			slot.delay = 0xFF
+			continue
+		var a := Actor.new(self, free, slot, rec)
+		if a.deaths >= mem.byte(rec + 27):
+			slot.delay = 0xFF
+			continue
+		actors[free] = a
+		slot.actor = free
+		if not _run_init(a):
+			actors[free] = null
+			slot.actor = -1
+			continue
+		a.flags &= ~0x08
+		order.append(free)
+		add_child(a.view)
+		_sort_views()
+		return
+
+
+func _remove(a: Actor) -> void:
+	a.write_back()
+	a.slot.actor = -1
+	actors[a.index] = null
+	order.erase(a.index)
+	a.free_view()
+
+
+func _sort_views() -> void:
+	# lower hardware sprite numbers are in front, so the first in the order draws last
+	for k in range(order.size() - 1, -1, -1):
+		move_child(actors[order[k]].view, -1)
+
+
+# --- shared routines ---
+
+func rand() -> int:
+	return randi() & 0xFF                 # $C0D3 mixes the CIA timer into a table walk
+
+
+## $AD9D: advance the animation. Returns 0 when not yet due, 1 when it moved on,
+## 2 when it moved on and wrapped back to the first entry.
+func animate(a: Actor) -> int:
+	var e := a.anim + a.anim_i
+	var length := mem.byte(e + 2) & 0x7F
+	var elapsed := (clock - a.anim_time) & 0xFF
+	if elapsed < length:
+		return 0
+	a.anim_time = clock - (elapsed - length)
+	var next := a.anim_i + 3
+	if mem.byte(e + 2) & 0x80:
+		next = 0
+	a.anim_i = next
+	return 2 if next == 0 else 1
+
+
+## $A993
+func set_anim(a: Actor, list: int) -> void:
+	a.anim = list
+	a.anim_i = 0
+	a.anim_time = clock
+
+
+## $B05A: move by the velocity, bouncing off walls, floors and the record's limits.
+func move(a: Actor) -> void:
+	var ox := a.x
+	var oy := a.y
+	a.y = (a.y + a.vy) & 0xFF
+	a.x += a.vx
+	a.update_box()
+	var walls: Dictionary = level.screen(screen).walls
+	if a.vx > 0:
+		if _hits_wall(a, walls.right) or a.x > a.xmax:
+			a.x = ox
+			a.update_box()
+			reverse_x(a)
+	elif a.vx < 0:
+		if _hits_wall(a, walls.left) or a.x < a.xmin:
+			a.x = ox
+			a.update_box()
+			reverse_x(a)
+	if a.vy > 0:
+		if _hits_line(a, walls.floors) or a.y >= a.ymax:
+			a.y = oy
+			a.update_box()
+			reverse_y(a)
+	elif a.vy < 0:
+		if _hits_line(a, walls.ceilings) or a.y < a.ymin:
+			a.y = oy
+			a.update_box()
+			reverse_y(a)
+
+
+## $AA0B: turn round horizontally (the facing follows the direction of travel).
+func reverse_x(a: Actor) -> void:
+	a.vx = -a.vx
+	a.facing = 0 if a.vx < 0 else 1
+
+
+## $A9FF
+func reverse_y(a: Actor) -> void:
+	a.vy = -a.vy
+
+
+func _solid(flags: int) -> bool:
+	return flags & 0x3F == 0 or not switches.get(flags & 0x3F, false)
+
+
+## $1431 with the actor's box ($9865): a wall line inside the box's width.
+func _hits_wall(a: Actor, list: Array) -> bool:
+	var l := a.half_left()
+	var r := a.half_right()
+	for w in list:
+		if l < w[0] and w[0] <= r and a.bottom >= w[1] and a.top < w[2] and _solid(w[3]):
+			return true
+	return false
+
+
+## $1483: a floor or ceiling line inside the box.
+func _hits_line(a: Actor, list: Array) -> bool:
+	var l := a.half_left()
+	var r := a.half_right()
+	for f in list:
+		if r >= f[0] and l < f[2] and a.bottom >= f[1] and a.top < f[1] and _solid(f[3]):
+			return true
+	return false
+
+
+## Player box in full x coordinates ($7E69 + $AE25): Rect2i(left, top, w, h) as the
+## C64 compares it (right and bottom inclusive).
+func player_box(probe: int) -> Rect2i:
+	return player.probe_box(probe)
+
+
+func _overlaps(a: Actor, b: Rect2i) -> bool:
+	return b.end.y >= a.top and b.position.y < a.bottom and b.end.x >= a.left \
+			and b.position.x < a.right
+
+
+## $9732: does the actor's box overlap the player?
+func touches_player(a: Actor) -> bool:
+	a.update_box()
+	return _overlaps(a, player_box(player.current_probe()))
+
+
+## $7DC8 / $B5C7: horizontal distance from the player's box centre to the actor's,
+## positive when the player is to the left.
+func player_dx(a: Actor) -> int:
+	a.update_box()
+	var b := player_box(player.current_probe())
+	return (a.left + a.right) - (b.position.x + b.end.x)
+
+
+# --- AI dispatch: level 1 routines by address ---
+
+func _run_init(a: Actor) -> bool:
+	match a.init_routine:
+		0x7E50:
+			if not _place(a):
+				return false
+			a.state = 0x81                       # sparks first, then the drone/tank
+			return true
+		0x8435:
+			return _path_init(a)
+		0x8744:
+			return _crate_init(a, _player_column())
+		0x875C:
+			return _crate_init(a, rand() & 7)
+		0x94E3:
+			_speed(a, 3, 2)
+			return true
+		0x97C2:
+			return _thrown_init(a)
+		0x9559:
+			if mem.byte(0x02C3) & mem.byte(0x02C4) & 0x80:
+				return false
+			return _place(a) and _speed(a, 2, 0)
+		_:
+			var speeds := {0x94EA: [6, 1], 0x94F1: [2, 2], 0x94FD: [4, 1], 0x9509: [2, 1],
+				0x9515: [1, 0], 0x951E: [2, 0], 0x9527: [3, 0], 0x9530: [6, 0], 0x9539: [4, 0]}
+			if speeds.has(a.init_routine):
+				var s: Array = speeds[a.init_routine]
+				if not _place(a) and a.init_routine != 0x94EA:
+					return false
+				return _speed(a, s[0], s[1])
+			push_warning("actor init $%04X not ported" % a.init_routine)
+			return false
+
+
+func _speed(a: Actor, vx: int, vy: int) -> bool:
+	a.vy = vy
+	a.vx = vx if a.facing & 1 else -vx
+	a.update_box()
+	return true
+
+
+func _run_ai(a: Actor) -> void:
+	match a.ai_routine:
+		0x7D42:
+			_spark_spawner(a, 0x7B72)
+		0x7D49:
+			_spark_spawner(a, 0x7BA2)
+		0x7DBD:
+			_mover(a)
+		0x7DAE:
+			if a.hp < 4:
+				_faller(a, 4)
+			else:
+				_mover(a)
+		0x9566:
+			_soldier(a)
+		0x84AD:
+			_path(a)
+		0xA20E:
+			_faller(a, 2)
+		_:
+			_mover(a)
+
+
+## $80AC: where a (re)spawning actor appears. First time: its start position, unless the
+## player is standing on it. Respawns come in through the entrance in the slot's parameter
+## (bits 0-5), from a door (modes 0-2) or dropping from the top (mode 3).
+func _place(a: Actor) -> bool:
+	if a.flags & 0x08 == 0:
+		if not touches_player(a):
+			return true
+		if a.x != a.start_x or a.y != a.start_y:
+			a.reset_to_start()
+			if not touches_player(a):
+				return true
+	var param: int = a.slot.param
+	if param == 0:
+		a.slot.delay = 0xFF
+		a.flags &= ~0x08
+		return false
+	var e: Dictionary = level.data.entrances[param & 0x3F]
+	var adjust := mem.byte(int(level.data.tables.entrances) + 3 + (param & 0x3F) * 4)
+	a.y = (int(e.y) - adjust) & 0xFF
+	a.x = int(e.x)
+	a.facing = 1 if a.x < 512 else 0
+	if touches_player(a):
+		return false
+	var mode := param >> 6
+	if mode == 3:
+		if a.y >= 0x31:
+			return true
+		a.state = 0xC4
+		return true
+	a.state = 0xC0 | mode
+	a.timer = 25                                   # door opening (doors are not ported yet)
+	return true
+
+
+## $96D3: wait for the door, then step out ($970E puts the feet back on the floor).
+func _through_door(a: Actor) -> void:
+	a.timer -= 1
+	if a.timer > 0:
+		a.view.visible = false
+		return
+	var e := int(level.data.tables.entrances) + (int(a.slot.param) & 0x3F) * 4
+	a.y = (a.y + mem.byte(e + 3)) & 0xFF
+	a.state = 0
+	a.anim_time = clock
+	a.view.visible = true
+	draw_actor(a)
+
+
+## $AB62: drop in from the top of the screen, 8 lines a frame, until on a floor.
+func _drop_in(a: Actor) -> void:
+	var walls: Dictionary = level.screen(screen).walls
+	for i in 8:
+		a.y += 1
+		a.update_box()
+		if _hits_line(a, walls.floors) or a.y >= a.ymax:
+			a.y -= 1
+			a.state = 0
+			break
+	a.update_box()
+	draw_actor(a)
+
+
+## $7D4D: sparkle until the sequence ends, then become a drone or tank heading for
+## the player at a random 1-2 pixel speed per axis.
+func _spark_spawner(a: Actor, body_anim: int) -> void:
+	if a.state & 0x80:
+		if animate(a) == 2:
+			a.state = 1
+			a.update_box()
+			set_anim(a, body_anim)
+			while true:
+				a.vx = (rand() & 1) + 1
+				a.vy = (rand() & 1) + 1
+				if a.vx + a.vy != 4:
+					break
+			if a.y >= player.y:
+				reverse_y(a)
+			if a.x >= player.x:
+				reverse_x(a)
+			move(a)
+		draw_actor(a)
+		return
+	if animate(a) != 0:
+		if not player.riding and a.flags & 0x02 == 0:
+			_steer(a)
+		move(a)
+	draw_actor(a)
+
+
+## $7DFA: every 20 frames, turn towards the player if within reach.
+func _steer(a: Actor) -> void:
+	a.counter += 1
+	if a.counter < 20:
+		return
+	a.counter = 0
+	var dy := player.y - a.y
+	if dy >= 50 or dy < -50:
+		return
+	var dx := player.x - a.x
+	if dx >= 0x50 or dx < -0x50:
+		return
+	if (dx < 0) != (a.vx < 0):
+		reverse_x(a)
+	if a.vy != 0 and (dy < 0) != (a.vy < 0):
+		reverse_y(a)
+
+
+## $7DBD: animate and keep moving.
+func _mover(a: Actor) -> void:
+	if animate(a) != 0:
+		move(a)
+	draw_actor(a)
+
+
+## $A215: fall `speed` lines per animation step until a floor; then it is gone
+## (a crate dropped from the shelves; clears the shelf's flag in $6BAA).
+func _faller(a: Actor, speed: int) -> void:
+	if a.state == 0:
+		a.state = 1
+	if animate(a) != 0:
+		var oy := a.y
+		a.y += speed
+		a.update_box()
+		var hit := _floor_hit(a)
+		if hit:
+			a.y = oy
+			for e in range(0, 0x88, 0x11):
+				var t := 0x6BAA + e
+				if mem.word(t + 10) == hit.address:
+					mem.put(t + 7, mem.byte(t + 7) & 0xFE)
+			a.item = 0
+			die(a)
+			return
+	draw_actor(a)
+
+
+## The floor line under the actor and its address in the level's floor list.
+func _floor_hit(a: Actor) -> Dictionary:
+	var l := a.half_left()
+	var r := a.half_right()
+	var address := int(level.data.tables.walls[2])
+	for s in screen:
+		address += 4 * level.screen(s).walls.floors.size() + 1
+	var list: Array = level.screen(screen).walls.floors
+	for k in list.size():
+		var f: Array = list[k]
+		if r >= f[0] and l < f[2] and a.bottom >= f[1] and a.top < f[1] and _solid(f[3]):
+			return {"index": k, "address": address + 4 * k}
+	return {}
+
+
+func _player_column() -> int:
+	var hx := ((player.x - 256) >> 1) - 0x14
+	if hx < 0 or hx >> 4 >= 8:
+		return -1
+	return hx >> 4
+
+
+## $875F: a crate drops from the shelf above column `col` if that shelf still has one.
+func _crate_init(a: Actor, col: int) -> bool:
+	if col < 0:
+		return false
+	var shelf := mem.byte(0x8792 + col)
+	if mem.byte(0x6BAA + shelf) < 0x1C:
+		return false
+	a.y = (rand() & 0x0F) + 0x36
+	a.x = mem.byte(0x879A + col) + 0x37 + 256
+	a.update_box()
+	return true
+
+
+## $97C2: now and then the actor in the screen's first slot throws something.
+func _thrown_init(a: Actor) -> bool:
+	if rand() >= 0x10:
+		return false
+	var thrower := -1
+	if not slots.is_empty():
+		thrower = slots[0].actor
+	if thrower < 0 or actors[thrower] == null or actors[thrower].y >= 0x90:
+		return false
+	var t := actors[thrower]
+	a.facing = t.facing ^ 1
+	_speed(a, 3, 2)
+	a.x = t.x
+	a.y = t.y
+	a.update_box()
+	return true
+
+
+## $8435: the record's list holds alternatives (first whose switch is clear): start
+## position, speeds, path and animation.
+func _path_init(a: Actor) -> bool:
+	var p := mem.word(a.rec + 0x16)
+	while mem.byte(p) != 0xFF:
+		if not switches.get(mem.byte(p), false):
+			a.x = mem.byte(p + 1) * 2 + 256
+			a.y = mem.byte(p + 2)
+			a.path_vx = mem.byte(p + 3)
+			a.path_vy = mem.byte(p + 4)
+			a.path = mem.word(p + 5)
+			if a.path & 0xFF00 == 0:
+				return false
+			set_anim(a, mem.word(p + 7))
+			a.facing = mem.byte(a.rec + 10) & 3
+			a.path_i = 0
+			a.path_n = 0
+			a.update_box()
+			return true
+		p += 9
+	return false
+
+
+## $84AD: follow the path: pairs of (frames, direction bits: 1-2 vertical, 4-8 horizontal,
+## 2/8 negative); $FF ends (the object dies), $FE loops.
+func _path(a: Actor) -> void:
+	if animate(a) != 0:
+		while true:
+			var b := mem.byte(a.path + a.path_i)
+			if b == 0xFF:
+				a.item = 0xFF
+				die(a)
+				return
+			if b == 0xFE:
+				a.path_i = 0
+				continue
+			if a.path_n >= b:
+				a.path_i += 2
+				a.path_n = 0
+				continue
+			break
+		a.path_n += 1
+		var dirs := mem.byte(a.path + a.path_i + 1)
+		if dirs == 0:
+			draw_actor(a)
+			return
+		var vy := 0
+		if dirs & 3:
+			vy = -a.path_vy if dirs & 3 >= 2 else a.path_vy
+		var vx := 0
+		if (dirs >> 2) & 3:
+			vx = -a.path_vx if (dirs >> 2) & 3 >= 2 else a.path_vx
+		a.vx = vx
+		a.vy = vy
+		var ox := a.x
+		var oy := a.y
+		move(a)
+		if a.x == ox and a.y == oy:
+			a.path_n = 0xFF
+	draw_actor(a)
+
+
+## $9566: the soldier. Walks the floor; close to the player it punches or kicks, and it
+## ducks or blocks when the player's shot comes at it.
+func _soldier(a: Actor) -> void:
+	if animate(a) == 0:
+		draw_actor(a)
+		return
+	var dx := player_dx(a)                   # difference of box sums: twice the centre gap
+	var dist := mini(absi(dx) >> 3, 0xFF)
+	var away := ((1 if dx < 0 else 0) ^ a.facing) != 0
+	if a.state == 0:
+		if dist >= 0x64:
+			move(a)
+		elif dist >= 0x0C or away or absi(a.y - player.y) >= 0x1E:
+			_steer(a)
+			move(a)
+		else:
+			a.state = 0x40 | (rand() & 1)
+			a.counter = 0
+			set_anim(a, mem.word(0x960E + (a.state & 0x3F) * 2))
+			_soldier_move(a)
+		draw_actor(a)
+		return
+	if a.anim_i == 0:
+		a.state = 0
+		set_anim(a, 0x7B24)
+		draw_actor(a)
+		return
+	_soldier_move(a)
+	draw_actor(a)
+
+
+func _soldier_move(a: Actor) -> void:
+	var step := a.counter
+	a.counter += 1
+	match a.state & 0x3F:
+		0:
+			if step == 1:
+				enemy_attack(a, 0)
+		1:
+			if step == 1:
+				enemy_attack(a, 1)
+		2:
+			a.hitbox = mem.word(0x96BF + step * 2)
+		3:
+			a.hitbox = mem.word(0x96BF + 8 + step * 2)
+
+
+# --- combat ---
+
+## $A485: an enemy's punch or kick: attack box (table $A4E7) against the player.
+func enemy_attack(a: Actor, which: int) -> void:
+	var t := 0xA4E7 + which * 5
+	var saved := a.hitbox
+	a.hitbox = mem.word(t)
+	a.update_box()
+	var hit := _overlaps(a, player_box(player.current_probe()))
+	a.hitbox = saved
+	a.update_box()
+	if hit and player.can_be_hit():
+		player.knocked(a.facing & 1 | mem.byte(t + 2), 12)
+
+
+## Checks the player's attack box against every actor ($A5F0 with $B4 = 0).
+## Returns the number of actors hit.
+func player_attack(box: Rect2i, damage: int) -> int:
+	return _player_overlap(box, damage, false)
+
+
+## The player walking into actors ($A564): returns true when something hurt.
+func player_contact(box: Rect2i) -> bool:
+	return _player_overlap(box, 1, true) > 0
+
+
+func _player_overlap(box: Rect2i, damage: int, contact: bool) -> int:
+	var hits := 0
+	for a in actors:
+		if a == null:
+			continue
+		if a.state & 0x80 and a.state != 0xC4:
+			if a.state != 0xFC:
+				continue
+			if (a.item >= 8) == contact:
+				continue
+		a.update_box()
+		if not _overlaps(a, box):
+			continue
+		if a.state == 0xFC:
+			if a.item >= 8:
+				a.item -= 8              # punching a crate releases what is inside
+				a.counter = 12
+				a.hit_time = 3
+				hits += 1
+			else:
+				_collect(a)
+			continue
+		hits += 1
+		last_hit_from_left = a.left + a.right < box.position.x + box.end.x
+		_hurt(a, damage, box)
+	return hits
+
+
+## $A72D
+func _hurt(a: Actor, damage: int, box: Rect2i) -> void:
+	var from_left := (box.position.x + box.end.x) < (a.left + a.right)
+	a.hit_count += 1 if damage >= 2 else -1
+	if a.hp != 0xFF:
+		if a.hp < damage:
+			a.hp = 0
+			die(a)
+			return
+		a.hp -= damage
+	if a.flags & 0x20 == 0:
+		a.saved_vx = a.vx
+		a.saved_vy = a.vy
+	a.knock_time = a.knock_length
+	a.flags = (a.flags & 0xCF) | 0x20 | (0x10 if from_left else 0)
+	a.hit_time = 3
+
+
+## $A4F1: pushed away for a while after a hit, then back to the old speed.
+## Returns true when the AI should still run this frame.
+func _knocked_back(a: Actor) -> bool:
+	if a.knock_time & 0x0F == 0:
+		a.vx = a.saved_vx
+		a.vy = a.saved_vy
+		a.flags &= 0xCF
+		return true
+	a.knock_time -= 1
+	var push := a.knock_time
+	if push >= 0x10:
+		push >>= 4
+	push = mini(push, 6)
+	a.vx = push if a.flags & 0x10 else -push
+	a.vy = 0
+	move(a)
+	draw_actor(a)
+	return false
+
+
+## $9802: start dying; the slot can respawn the actor later.
+func die(a: Actor) -> void:
+	a.state = 0xF0
+	a.flags |= 0x08
+	a.deaths = mini(a.deaths + 1, 0x7F)
+	a.slot.time = clock
+	a.write_back()
+
+
+## $9E55: explode (size from the record), then leave a pickup unless the item says not.
+func _dying(a: Actor) -> void:
+	var explode: Array = tables.explode
+	match a.state:
+		0xF0:
+			match a.size & 0xF0:
+				0x00:
+					a.size = 1
+					a.state = 0xF4
+					set_anim(a, explode[0])
+				0x10:
+					a.size = 1
+					a.state = 0xF5
+					set_anim(a, explode[1])
+				0x20:
+					a.size = 2
+					a.state = 0xF6
+					set_anim(a, explode[2])
+				_:
+					a.size = 2
+					a.state = 0xF7
+					set_anim(a, explode[3])
+			draw_actor(a)
+		0xF4:
+			if animate(a) == 2:
+				if a.item & 0x80:
+					a.state = 0xFF
+					return
+				_become_pickup(a)
+			draw_actor(a)
+		0xF5, 0xF6, 0xF7:
+			# the big explosions finish with the small one, moved to their middle
+			if animate(a) == 2:
+				if a.state == 0xF5:
+					a.y += 11
+				elif a.state == 0xF6:
+					a.x += 12
+				else:
+					a.y += 11
+					a.x += 12
+				a.size = 1
+				a.state = 0xF4
+				set_anim(a, explode[0])
+			draw_actor(a)
+		0xFC:
+			_pickup(a)
+
+
+func _become_pickup(a: Actor) -> void:
+	if a.item != 0 and a.hit_count < 0:
+		a.item += 8
+	a.size = 1
+	a.state = 0xFC
+	a.counter = 12
+	a.hitbox = tables.pickup_box
+	a.fall = (rand() & 1) + 2
+	set_anim(a, tables.pickup_anim)
+
+
+## $9F59: a pickup falls to the floor and flickers for a while, then goes.
+func _pickup(a: Actor) -> void:
+	if animate(a) != 0:
+		var oy := a.y
+		a.y += a.fall
+		a.update_box()
+		if _hits_line(a, level.screen(screen).walls.floors):
+			a.y = oy
+		if a.counter != 1 and a.anim_i >= 6:
+			a.anim_i = 0
+		if a.anim_i == 0:
+			a.counter -= 1
+			if a.counter == 0:
+				a.state = 0xFF
+				return
+	# $9FEE: the pickup pose takes the item's colours and icon frame
+	var item := a.item - 8 if a.item >= 8 else a.item
+	var colour := mem.byte(tables.item_colours[0] + item)
+	var pose: Array = tables.pickup_pose
+	mem.put(pose[0], colour)
+	for k in range(1, 4):
+		mem.put(pose[k], colour & 0xEF)
+	mem.put(pose[4], mem.byte(tables.item_colours[1] + item))
+	a.facing &= 0xFE
+	draw_actor(a)
+
+
+## $A65C: what a pickup gives.
+func _collect(a: Actor) -> void:
+	player.collect(a.item)
+	a.state = 0xFF
+
+
+# --- drawing ($AB0F, $AC42) ---
+
+func draw_actor(a: Actor) -> void:
+	a.update_box()
+	var pose := mem.word(a.anim + a.anim_i)
+	var mirror := a.facing & 1 == 1 and a.flags & 0x80 == 0
+	var width := mem.byte(pose)
+	var p := pose + 1
+	var n := 0
+	while mem.byte(p) != 0xFF and n < 6:
+		var frame := mem.byte(p)
+		var attr := mem.byte(p + 1)
+		p += 2
+		var dx := 0
+		var dy := 0
+		if attr & 0x40 == 0:
+			dx = mem.sbyte(p)
+			dy = mem.byte(p + 1)
+			p += 2
+		var below := -1
+		if attr & 0x80:
+			below = mem.byte(p)
+			p += 1
+		if mirror:
+			dx = (width - dx) & 0xFF
+			if dx >= 0x80:
+				dx -= 256
+		var colour := attr & 0x0F
+		if a.hit_time > 0:
+			colour = 1
+		var at := Vector2(a.x + dx - 280, ((a.y + dy) & 0xFF) - 51)
+		a.show_piece(n * 2, sprites.texture("a", frame, colour), at, mirror)
+		a.show_piece(n * 2 + 1, sprites.texture("a", below, colour) if below >= 0 else null,
+			at + Vector2(0, 21), mirror)
+		n += 1
+	a.hide_pieces(n * 2)
+	if a.hit_time > 0:
+		a.hit_time -= 1
+
+
+## One actor: the C64's per-actor table entries as fields.
+class Actor:
+	var system: Actors
+	var mem: Memory
+	var index: int
+	var slot: Dictionary
+	var rec: int                 # address of the object record
+	var flags: int               # $132E: 2 no steering, 8 respawn, $10/$20 knock-back, $80 never mirror
+	var init_routine: int        # record bytes 1-2
+	var ai_routine: int          # $12E2/$12E6
+	var hitbox: int              # $1302/$1306: top, bottom, left, right, width
+	var x: int                   # $130A/$130E
+	var y: int                   # $1312
+	var facing: int              # $1316 bit 0: 1 = right (graphics are mirrored)
+	var start_x: int
+	var start_y: int
+	var state := 0               # $131A
+	var anim := 0                # $1322/$1326
+	var anim_i := 0              # $132A
+	var anim_time := 0           # $131E
+	var size: int                # $1336: low nibble sprites used, high nibble explosion size
+	var xmin: int                # $136A/$136E
+	var xmax: int                # $1372/$1376
+	var ymin: int                # $137A
+	var ymax: int                # $137E
+	var hp: int                  # $133A ($FF: cannot be hurt)
+	var item: int                # $133E: what it leaves (bit 7: nothing)
+	var knock_length: int        # $1342
+	var max_deaths: int          # $1386
+	var deaths: int              # $138A
+	var vx := 0                  # $1362
+	var vy := 0                  # $1366
+	var saved_vx := 0            # $134A
+	var saved_vy := 0            # $134E
+	var knock_time := 0          # $1346
+	var hit_count := 0           # $138E
+	var counter := 0             # $135A
+	var timer := 0
+	var fall := 0                # $1352 for pickups
+	var hit_time := 0            # $135E: flashes white after a hit
+	var path := 0                # $139A/$139E
+	var path_i := 0              # $1352
+	var path_n := 0              # $1356
+	var path_vx := 0             # $1392
+	var path_vy := 0             # $1396
+	var top := 0                 # $12EA
+	var bottom := 0              # $12EE
+	var left := 0                # $12F2/$12F6
+	var right := 0               # $12FA/$12FE
+	var view := Node2D.new()
+	var _pieces: Array[Sprite2D] = []
+
+	## $A920: copy the record into the actor.
+	func _init(owner: Actors, i: int, s: Dictionary, r: int) -> void:
+		system = owner
+		mem = owner.mem
+		index = i
+		slot = s
+		rec = r
+		flags = mem.byte(r)
+		if flags & 0x40:
+			reset_to_start()
+		init_routine = mem.word(r + 1)
+		ai_routine = mem.word(r + 3)
+		hitbox = mem.word(r + 5)
+		start_x = mem.word(r + 7)
+		start_y = mem.byte(r + 9)
+		x = mem.word(r + 11)
+		y = mem.byte(r + 13)
+		facing = mem.byte(r + 14)
+		size = mem.byte(r + 15)
+		xmin = mem.word(r + 16)
+		xmax = mem.word(r + 18)
+		ymin = mem.byte(r + 20)
+		ymax = mem.byte(r + 21)
+		hp = mem.byte(r + 24)
+		item = mem.byte(r + 25)
+		knock_length = mem.byte(r + 26)
+		max_deaths = mem.byte(r + 27) & 0x7F
+		deaths = mem.byte(r + 28)
+		anim = mem.word(r + 0x16)
+		anim_time = owner.clock
+
+	## $1517
+	func reset_to_start() -> void:
+		mem.put(rec + 11, mem.byte(rec + 7))
+		mem.put(rec + 12, mem.byte(rec + 8))
+		mem.put(rec + 13, mem.byte(rec + 9))
+		mem.put(rec + 14, mem.byte(rec + 10) & 3)
+		x = mem.word(rec + 11)
+		y = mem.byte(rec + 13)
+		facing = mem.byte(rec + 14)
+
+	## $A9C8: position and deaths go back into the record.
+	func write_back() -> void:
+		mem.put(rec, flags & 0xCF)
+		mem.put(rec + 11, x & 0xFF)
+		mem.put(rec + 12, x >> 8)
+		mem.put(rec + 13, y)
+		mem.put(rec + 14, facing)
+		mem.put(rec + 28, deaths)
+
+	## $ABA6
+	func update_box() -> void:
+		var h := hitbox
+		top = clampi(y + mem.sbyte(h), 0, 255)
+		bottom = clampi(y + mem.sbyte(h + 1), 0, 255)
+		var mirror := facing & 1 == 1 and flags & 0x80 == 0
+		var l := mem.sbyte(h + 2)
+		var r := mem.sbyte(h + 3)
+		if mirror:
+			var w := mem.byte(h + 4)
+			var nl := w - r
+			r = w - l
+			l = nl
+		left = x + l
+		right = x + r
+
+	func half_left() -> int:
+		return clampi((left - 256) >> 1, 0, 255)
+
+	func half_right() -> int:
+		return clampi((right - 256) >> 1, 0, 255)
+
+	func show_piece(i: int, tex: Texture2D, at: Vector2, mirror: bool) -> void:
+		while _pieces.size() <= i:
+			var s := Sprite2D.new()
+			s.centered = false
+			view.add_child(s)
+			_pieces.append(s)
+		var s := _pieces[i]
+		s.texture = tex
+		s.visible = tex != null
+		s.position = at
+		s.flip_h = mirror
+
+	func hide_pieces(from: int) -> void:
+		for k in range(from, _pieces.size()):
+			_pieces[k].visible = false
+
+	func free_view() -> void:
+		if is_instance_valid(view):
+			view.queue_free()

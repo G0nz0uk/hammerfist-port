@@ -18,6 +18,7 @@ var debug_lines := false
 
 @onready var map: TileMapLayer = $Map
 @onready var player: Player = $Player
+@onready var actors: Actors = $Actors
 @onready var label: Label = $Label
 @onready var lines: Node2D = $Lines
 
@@ -28,6 +29,10 @@ func _ready() -> void:
 	level = LevelData.load_level(name)
 	player.sprites = C64Sprites.load_level(name)
 	player.exit_zone.connect(_on_exit)
+	player.out_of_energy.connect(_on_out_of_energy)
+	actors.setup(level, Memory.load_level(name), player.sprites, player)
+	player.actors = actors
+	player.switches = actors.switches
 	lines.draw.connect(_draw_lines)
 	if start_screen >= 0:
 		_enter_screen(start_screen)
@@ -92,6 +97,7 @@ func _physics_process(_delta: float) -> void:
 			get_tree().quit()
 			return
 	player.tick(j)
+	actors.tick()
 	if not _script.is_empty():
 		_trace.append({"f": _frame, "in": j, "x": player.x, "y": player.y, "pose": player.view.pose,
 			"act": player.action, "st": player.step, "face": player.facing, "ph": player.phase,
@@ -142,6 +148,7 @@ func _enter_screen(n: int) -> void:
 	screen = n
 	level.fill(map, n)
 	player.screen = level.screen(n)
+	actors.enter_screen(n)
 	lines.queue_redraw()
 
 
@@ -161,6 +168,12 @@ func _go_to_entrance(n: int) -> void:
 
 func _on_exit(entrance: int) -> void:
 	_go_to_entrance(entrance)
+
+
+## Both characters are spent: start the level again (game over comes with the status bar).
+func _on_out_of_energy() -> void:
+	start_screen = -1
+	get_tree().reload_current_scene.call_deferred()
 
 
 ## Collision lines in screen pixels: walls red/orange, floors green, ceilings blue, exits yellow.
