@@ -86,6 +86,9 @@ func _parse_test_args() -> void:
 				player.weapon = int(kv[1])
 			"no-actors":
 				actors.enabled = false
+			"poke":
+				var av: PackedStringArray = kv[1].split(",")
+				actors.mem.put(av[0].hex_to_int(), av[1].hex_to_int())
 
 
 func _scripted_joystick() -> int:
@@ -180,7 +183,11 @@ func _go_to_entrance(n: int) -> void:
 
 
 func _on_exit(entrance: int) -> void:
+	var keep := player.action
+	var keep_step := player.step
 	_go_to_entrance(entrance)
+	player.action = keep                   # a door keeps playing its walk-out
+	player.step = keep_step
 
 
 ## Both characters are spent: start the level again (game over comes with the status bar).
@@ -224,3 +231,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				player.weapon = 1
 			KEY_F5:
 				player.weapon = 2
+			KEY_SPACE:
+				pass                       # Space is also fire here; facing the screen: 3 taps
+			KEY_ENTER, KEY_KP_ENTER:
+				player.face_screen()

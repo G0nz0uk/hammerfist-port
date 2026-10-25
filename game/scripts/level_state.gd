@@ -146,12 +146,17 @@ func refresh_walls() -> void:
 
 
 ## A group of the screen's objects is destroyed ($A836): its override tiles go in.
-func destroy_group(group: int) -> void:
+## Returns how many of its tiles were not destroyed before.
+func destroy_group(group: int) -> int:
 	var s := level.screen(screen)
+	var fresh := 0
 	for o in s.tile_overrides:
 		if _group_of(o) == group:
+			if mem.byte(0x0100 + int(o.flag)) == 0:
+				fresh += 1
 			mem.put(0x0100 + int(o.flag), 0xFF)
 	draw_overrides()
+	return fresh
 
 
 func _group_of(o: Dictionary) -> int:
@@ -205,7 +210,7 @@ func _on_update() -> void:
 	if level.name != "level1":
 		return
 	var hx := (player.x - 256) >> 1
-	var busy := false               # actions 10/11 (going through a door) are not ported yet
+	var busy := player.action == Player.Act.ENTER or player.action == Player.Act.LEAVE
 	match level.screen(screen).on_update:
 		"$7F70":
 			# screen 0: the door on the right opens once the capsules are gone ($BC30)
@@ -290,7 +295,63 @@ func add_progress(amount: int) -> void:
 	refresh_walls()
 
 
+# --- zones and panels ---
+
+## The zone at the player's position ($AF7E): with `doors` the ones with type bit 7 set
+## (doors, terminals), otherwise the exits. `leave` matches the door zones but means the
+## exit they lead to.
+func zone_at(px: int, py: int, doors: bool, leave: bool = false) -> Dictionary:
+	var hx := (px - 256) >> 1
+	if px < 256:
+		hx = 0
+	for z in level.screen(screen).zones:
+		var door := int(z.type) & 0x80 != 0
+		if door != (doors or leave):
+			continue
+		if hx >= z.x[0] and hx < z.x[1] and py >= z.y[0] and py < z.y[1]:
+			return z
+	return {}
+
+
+## $A8B1: a panel under the player (level.json "triggers"): it destroys its group,
+## which counts towards the screen's progress. Returns true if a panel was used.
+func use_panel(px: int, py: int) -> bool:
+	var hx := (px - 256) >> 1
+	for p in level.data.triggers:
+		if int(p.screen) != screen or hx < p.x[0] or hx >= p.x[1] or py < p.y[0] or py >= p.y[1]:
+			continue
+		if int(p.action) & 0x80:
+			return false                       # the energy machine ($13D4): not ported yet
+		if destroy_group(int(p.action)):
+			add_progress(int(p.param))
+			if screen == 0:
+				mem.put(0x1240, mem.byte(0x1240) | 0x20)
+			return true
+		return false
+	return false
+
+
+## $90C2: a terminal opens its door (and keeps it open for a while).
+func terminal_door(param: int) -> void:
+	var d := param & 0x3F
+	if first_door + d == 0x13 and mem.byte(0x0140) & mem.byte(0x0141) == 0:
+		return
+	door_timer(d)
+	open_door(d)
+
+
 # --- doors ---
+
+func door_state(i: int) -> int:
+	return _door_state(i)
+
+
+func door_open(i: int) -> bool:
+	return _door_state(i) & 0x1F == mem.byte(0x1260 + first_door + i)
+
+
+func door_timer(i: int) -> void:
+	mem.put(0x1280 + first_door + i, clock & 0xFF if clock & 0xFF else 0xFF)
 
 func _door_state(i: int, v: int = -1) -> int:
 	var a := 0x1240 + first_door + i

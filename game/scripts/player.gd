@@ -11,7 +11,7 @@ signal out_of_energy
 
 enum { HAMMERFIST, METALISIS }
 enum { LEFT, RIGHT }
-enum Act { NONE, CROUCH, KICK, PUNCH, UPPERCUT, LOW_PUNCH, FLIP, HIT }
+enum Act { NONE, CROUCH, KICK, PUNCH, UPPERCUT, LOW_PUNCH, FLIP, HIT, USE, ENTER, LEAVE }
 
 const UP := 1
 const DOWN := 2
@@ -24,6 +24,22 @@ const WALK_POSES := [3, 4, 3, 2, 1, 0, 1, 2, 0x23, 0x24, 0x23, 0x22, 0x21, 0x20,
 	0x1A, 0x1A, 0x1A, 0x1B, 0x1C, 0x1C, 0x1C, 0x1B, 0x33, 0x33, 0x33, 0x32, 0x31, 0x31, 0x31, 0x32,
 	0x19, 0x19, 0x19, 0x18, 0x17, 0x17, 0x17, 0x18, 0x2E, 0x2E, 0x2E, 0x2F, 0x30, 0x30, 0x30, 0x2F]
 ## Rows $10-$2F are the knocked-back poses: $10 when hit from the front, $20 from behind.
+## Using a panel ($906A): poses and delays by step + character.
+const USE_POSES := [0x50, 0x51, 0x1D, 0x38, 0x13, 0x34, 0x50, 0x51, 0x1D, 0x38, 0x13, 0x34]
+const USE_DELAYS := [5, 5, 5, 5, 5, 5, 8, 8, 3, 3, 5, 5]
+## Going through a door ($91C3, +$20 for coming back out): by step + character.
+const DOOR_POSES := [
+	0x14, 0x35, 0x40, 0x44, 0x14, 0x35, 0x13, 0x34, 0x41, 0x45, 0x48, 0x49, 0x48, 0x49, 0x4A,
+	0x4B, 0x43, 0x47, 0x15, 0x36, 0x14, 0x35, 0x4C, 0x4D, 0x4C, 0x4D, 0x4E, 0x4F, 0x16, 0x37,
+	0x15, 0x36, 0x16, 0x37, 0x42, 0x46, 0x16, 0x37, 0x15, 0x36, 0x43, 0x47, 0x4A, 0x4B, 0x4A,
+	0x4B, 0x48, 0x49, 0x41, 0x45, 0x13, 0x34, 0x16, 0x37, 0x4E, 0x4F, 0x4E, 0x4F, 0x4C, 0x4D,
+	0x14, 0x35, 0x13, 0x34]
+const DOOR_DELAYS := [
+	0x08, 0x08, 0x0F, 0x0F, 0x08, 0x08, 0x05, 0x05, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08,
+	0x08, 0x08, 0x08, 0x05, 0x05, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08,
+	0x05, 0x05, 0x08, 0x08, 0x0F, 0x0F, 0x08, 0x08, 0x05, 0x05, 0x08, 0x08, 0x08, 0x08, 0x08,
+	0x08, 0x08, 0x08, 0x08, 0x08, 0x05, 0x05, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08,
+	0x08, 0x08, 0x05, 0x05]
 const WALK_STEP := [4, 4, 2, 6, 4, 5, 2, 6, 4, 6, 8, 4, 8, 5, 6, 8,
 	4, 4, 2, 6, 4, 5, 2, 6, 2, 4, 4, 2, 4, 3, 4, 3]
 const WALK_DELAY := [4, 5]
@@ -117,6 +133,10 @@ var shot_dir := 0              # $84: bit 0 right, bit 1 falling, 4/5 going up
 var shot_effect := 0           # $80: step of the sparkle sequence, 0 = a moving shot
 var _shot_time := 0            # $13B6
 var _crouch_taps := 0          # $13A8
+var facing_screen := 0         # $55: 1 just turned, 2 facing into the screen
+var in_doorway := 0            # $56: came out of a door, facing out
+var _fire_taps := 0            # $13A7: fire tapped three times turns to face the screen
+var _door_param := 0           # $9B: the zone the door action started on
 var joy := 0xFF                # $4E
 
 var _last_joy := 0xFF
@@ -185,9 +205,17 @@ func _update(input: int) -> void:
 		_start(Act.HIT)              # an enemy's punch landed ($8946)
 		_run_action()
 		return
+	if (facing_screen or in_doorway) and hit_steps == 0:
+		_facing_screen()
+		return
 	if (joy & 0x0F) != 0x0F:
+		_fire_taps = 0
 		_direction()
 		return
+	if joy & FIRE == 0 and edges & FIRE:
+		_fire_taps += 1
+		if _fire_taps >= 3:
+			facing_screen = 1          # $8975
 	edges &= ~FIRE
 	if phase & 1 == 0:
 		_stand()
@@ -426,6 +454,10 @@ func _run_action() -> void:
 			_flip()
 		Act.HIT:
 			_knocked_back()
+		Act.USE:
+			_use()
+		Act.ENTER, Act.LEAVE:
+			_through_door(action == Act.LEAVE)
 		_:
 			_sequence()
 
@@ -812,6 +844,158 @@ func _knocked_back() -> void:
 		_advance()
 
 
+## Space on the keyboard ($98EF) turns to face the screen, like three taps of fire.
+func face_screen() -> void:
+	if not riding and facing_screen == 0:
+		facing_screen = 1
+
+
+## $855C: facing the screen. Fire + up goes through a door, fire + down uses what is
+## there, fire + left / right attacks, left / right walks away.
+func _facing_screen() -> void:
+	hold = true
+	standing = true
+	phase &= ~4
+	_fire_taps = 0
+	if phase & 1:
+		_finish_step()
+		return
+	if facing_screen == 1:
+		facing_screen = 2
+		_face_pose()
+		return
+	if joy & FIRE:
+		_check_morph()
+		if joy & JLEFT == 0:
+			_leave_screen(LEFT)
+			_steer()
+		elif joy & JRIGHT == 0:
+			_leave_screen(RIGHT)
+			_steer()
+		else:
+			_face_pose()
+		return
+	if morph:
+		_face_pose()
+		return
+	var sides := (~joy) & edges & (JLEFT | JRIGHT)
+	if sides:
+		_leave_screen(LEFT if sides & JLEFT else RIGHT)
+		_fire()
+		return
+	if joy & UP == 0 and edges & UP:
+		edges &= ~UP
+		_start(Act.LEAVE if in_doorway else Act.ENTER)
+		_through_door(action == Act.LEAVE)
+		return
+	if in_doorway == 0 and joy & DOWN == 0 and edges & DOWN:
+		edges &= ~DOWN
+		_start(Act.USE)
+		_use()
+		return
+	_face_pose()
+
+
+func _face_pose() -> void:
+	hold = false
+	var poses := TURN_POSES[0] if facing_screen else TURN_POSES[1]
+	_show(poses[character], 5)
+
+
+## Turning away from the screen shuts the door the player was standing at ($A175).
+func _leave_screen(dir: int) -> void:
+	facing = dir
+	if state:
+		var z := state.zone_at(x, y, true)
+		if not z.is_empty() and int(z.param) & 0x80 == 0:
+			state.close_door(int(z.param) & 0x3F)
+	facing_screen = 0
+	in_doorway = 0
+
+
+## $906A: fire + down facing the screen: a terminal opens its door (or shocks), a panel
+## switches something over.
+func _use() -> void:
+	hold = true
+	var i := step + character
+	_show(USE_POSES[i], USE_DELAYS[i])
+	if step == 0 and state:
+		var z := state.zone_at(x, y, true)
+		if not z.is_empty() and int(z.param) & 0x80 == 0:
+			var p := int(z.param)
+			if p >= 0x40:
+				add_score(-10)                       # an electric terminal: thrown back
+				hit_dir = facing
+				hit_steps = 2
+				action = Act.NONE
+				facing_screen = 0
+				return
+			state.terminal_door(p)
+		elif state.use_panel(x, y):
+			add_score(150)
+			show_effect(7, x, y - 4)
+			step = 6
+			return
+	step += 2
+	if step == 6 or step >= 12:
+		action = Act.NONE
+
+
+## $91C3 / $91BF: walk into the doorway, the door shuts behind, the zone takes the player
+## to the next screen's door, which opens to let them out.
+func _through_door(back: bool) -> void:
+	hold = true
+	var off := 0x20 if back else 0
+	if step == 0:
+		var z: Dictionary = state.zone_at(x, y, true) if state else {}
+		if z.is_empty():
+			if _floor_flags() & 0x80:
+				action = Act.NONE
+				return
+		else:
+			_door_param = int(z.param)
+			if _door_param & 0x80 or state.door_open(_door_param & 0x3F):
+				step = 0x14 if screen.screen >= 3 and screen.screen < 7 else 8
+	var i := step + off + character
+	_show(DOOR_POSES[i], DOOR_DELAYS[i])
+	step += 2
+	if step == 8 or step == 0x14 or step == 0x20:
+		action = Act.NONE
+		return
+	if step == 0x0E or step == 0x1A:
+		view.visible = false
+		if _door_param & 0x80 == 0 and state.door_state(_door_param & 0x3F) & 0xDF:
+			state.close_door(_door_param & 0x3F)
+			step -= 2
+			return
+		var z := state.zone_at(x, y, false, true)
+		if not z.is_empty():
+			var t := facing_screen
+			facing_screen = in_doorway
+			in_doorway = t
+			exit_zone.emit(int(z.type) & 0x3F)
+	elif step == 0x10 or step == 0x1C:
+		view.visible = false
+		var z := state.zone_at(x, y, true)
+		if not z.is_empty() and int(z.param) & 0x80 == 0:
+			var d := int(z.param) & 0x3F
+			if not state.door_open(d):
+				state.open_door(d)
+				state.door_timer(d)
+				step -= 2
+	elif step == 0x12 or step == 0x1E:
+		view.visible = true
+
+
+func _floor_flags() -> int:
+	var b := _box(x, y)
+	var feet := y + PROBE_BOTTOM[0] + 1
+	for f in screen.walls.floors:
+		if b.end.x >= f[0] and b.position.x < f[2] and f[1] == feet:
+			return f[3]
+	return 0
+
+
 ## $A65C: what a pickup gives.
 func collect(item: int, points: int = 1) -> void:
 	add_score(points)
@@ -947,8 +1131,10 @@ func _on_floor() -> bool:
 
 
 ## Exit zones: type < $80 is the entrance to go to ($AF7E with A = 0).
-## Only checked near the edges of the screen ($AF36).
+## Only checked near the edges of the screen ($AF36); doors go through _through_door.
 func _check_exits() -> void:
+	if action == Act.ENTER or action == Act.LEAVE:
+		return
 	if x >= 264 and x < 594 and y >= 44 and y < 212:
 		return
 	var hx := (x - 256) >> 1
