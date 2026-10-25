@@ -172,6 +172,9 @@ Status (2026-10-25): levels 2-4 load and play; their doors and lifts work.
   routines and the end monster (screen 8: destroying its parts does nothing yet).
   Screens 5-8 are underwater: check whether the player moves differently there.
 - Object groups live at $02C0 in the memory image (actor code reads them).
+- To do with the owner: put the repo on their GitHub as a PRIVATE repository
+  (it holds data from the original game), merging level-viewer into main first;
+  check `gh auth status` first.
 - Actor table $130A-$1340, 4 actors (X=0..3): $130A/$130E x, $1312 y,
   $1322/$1326 animation list pointer, $132A index into it, $132E bit 7 mirror.
 - The list pointer is bytes $16-$17 of the 30-byte level object record (set
