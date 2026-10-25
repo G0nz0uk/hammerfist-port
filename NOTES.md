@@ -143,6 +143,15 @@ Godot actor and level code reads tables from by address).
   right/left wall entry offsets); drawn as characters, one row per 5 frames,
   their wall lines shrink as they open; auto-close after 150 frames; reopen if
   someone is in the doorway. Level 1's screen routines ($7F40..$7FD5) ported.
+- Lifts: table $6BAA (17 bytes: screen, top, bottom, colour, start position and
+  direction, position in half rows, direction (bit 7 held), screen address, floor
+  and two wall entries that move with it, somersault flag). $B24B draws them and
+  their shafts on screen entry, $B349 moves them a half row every 4 frames.
+  Standing on one: down with Hammerfist, up with Metalisis, held while morphing,
+  stopped by a ceiling over the player; the player rides along (y = top - $2A).
+- Strong door ($9771): blows add their damage to $BC32 (4 a punch, 12 a power
+  punch); the blow after it reaches 128 bursts the door. On level 1 screen 4 it
+  is electrified until the screen's progress reaches $14 (computers + kills).
 - Shots ($7D-$84) and the sparkle where something is struck ($80, $9923).
 - Not yet: the energy machine ($13D4), messages ($13C0/$13C7), the soldier
   ducking shots ($961E), enemies opening doors ($C0 states use a timer), the
