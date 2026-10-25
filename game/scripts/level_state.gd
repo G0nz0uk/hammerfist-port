@@ -273,6 +273,8 @@ func _on_update() -> void:
 			if switch_on(8) and _ending == 0:
 				_ending = 1
 	if _ending:
+		if _ending == 1:
+			Sound.music("level_end")
 		_ending += 1
 		if _ending == END_DELAY:
 			level_complete.emit()
@@ -400,6 +402,7 @@ func _strong_door(arg: int, code: int) -> bool:
 	var x := first_door + arg
 	mem.put(0x1240 + x, mem.byte(0x1260 + x) | 0x20)
 	player.show_effect(1, 0x208, 0xAB)
+	Sound.effect(Sound.SIREN)
 	return true
 
 
@@ -419,9 +422,11 @@ func _breakable(x: int, code: int) -> bool:
 	if hp > 0:
 		mem.put(b + 1, hp)
 		player.show_effect(0x0A, at_x, at_y)         # a spark: not broken yet
+		Sound.effect(Sound.HURT)
 		return true
 	mem.put(b + 1, 0)
 	player.show_effect(1, at_x, at_y)                # $B22D: it bursts
+	Sound.effect(Sound.BREAK)
 	mem.put(0x1200 + mem.byte(info + 1), 0xFF)
 	destroy_group(mem.byte(info))
 	player.add_score((mem.byte(b + 3) >> 4) * 100)
@@ -476,10 +481,12 @@ func use_panel(px: int, py: int) -> bool:
 			player.charging = true              # $A904: the energy machine
 			return false
 		if destroy_group(int(p.action)):
+			Sound.effect(Sound.BREAK)
 			add_progress(int(p.param))
 			if screen == 0:
 				mem.put(0x1240, mem.byte(0x1240) | 0x20)
 			return true
+		Sound.effect(Sound.THUD)
 		return false
 	return false
 
@@ -516,6 +523,8 @@ func _door_state(i: int, v: int = -1) -> int:
 ## $87A2
 func open_door(i: int) -> void:
 	var s := _door_state(i)
+	if s & 0x1F == 0 and s & 0x40 == 0:
+		Sound.effect(Sound.DOOR)
 	_door_state(i, (s & 0x1F) | 0x60)
 
 
@@ -524,6 +533,8 @@ func close_door(i: int) -> void:
 	var s := _door_state(i)
 	var f := s & 0x1F
 	if f != 0 and f == mem.byte(0x1260 + first_door + i):
+		if f >= 4:
+			Sound.effect(Sound.DOOR)
 		_door_state(i, f | 0xA0)
 
 

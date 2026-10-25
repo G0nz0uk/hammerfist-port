@@ -379,6 +379,7 @@ func _check_morph() -> void:
 	if energy[character ^ 1] >= 0x21:
 		morph = 6
 		hold = true
+		Sound.effect(Sound.MORPH)
 	edges &= ~UP
 
 
@@ -441,6 +442,7 @@ func _fall() -> void:
 	if floor_y >= 0:
 		y = floor_y - FEET
 		falling = false
+		Sound.effect(Sound.THUD)                # $AEEE
 		hold = false
 		_start(Act.CROUCH)
 		_show(CROUCH_POSE[character], mini(32, (y - fall_start) / 8 + 8))
@@ -589,6 +591,7 @@ func _attack_step() -> void:
 					if entry[3] & 0x40:
 						_harmful_wall(facing ^ 1 if w[3] else 0)
 					elif state:
+						Sound.effect(Sound.THUD)                 # $8D96
 						state.hit_entry(entry[4], 0x44)      # $803F / $8043
 					break
 	if _wall_hit or actors == null or not ATTACKS.get(action, {}).has(step):
@@ -625,6 +628,7 @@ func _fire_shot(direction: int, dx: int, dy: int) -> void:
 	if _wall_hit or ammo == 0 or shot_y != 0:
 		return
 	ammo -= 1
+	Sound.effect(Sound.SHOT)
 	shot_dir = direction
 	shot_x = x + (dx if direction & 1 else -dx)
 	shot_y = (y + dy) & 0xFF
@@ -728,6 +732,7 @@ func _shot_line(sx: int, old_y: int, new_y: int) -> Array:
 ## $B98C: a spark where the shot hit; a shot fired upwards drops back down.
 func _shot_spark(sx: int, sy: int) -> void:
 	shot_view.visible = false
+	Sound.effect(Sound.SHOT_HIT)
 	if shot_dir >= 4:
 		shot_dir = (shot_dir & 1) | 2
 		shot_x = sx
@@ -791,6 +796,7 @@ func probe_wall(probe: int, up: bool) -> Array:
 
 ## $B168: touching an electrified wall (flag $40) hurts and throws the player back.
 func _harmful_wall(side: int) -> void:
+	Sound.effect(Sound.KNOCKED)
 	hit_dir = (randi() & 2) | (side & 1)
 	hit_steps = 2
 	add_score(-10)
@@ -805,6 +811,7 @@ func _touch_enemy() -> bool:
 	if actors.player_contact(probe_box(_probe)):
 		hit_dir = (randi() & 2) | (1 if actors.last_hit_from_left else 0)
 		hit_steps = 2
+		Sound.effect(Sound.KNOCKED)
 		add_score(-10)                 # $17B0
 		return true
 	return false
@@ -819,6 +826,7 @@ func _hurt(amount: int) -> void:
 
 ## Hit by an enemy's attack ($A485, $B1B6).
 func knocked(direction: int, damage: int) -> void:
+	Sound.effect(Sound.KNOCKED)
 	hit_dir = direction
 	hit_steps = 2
 	_hurt(damage)
@@ -969,6 +977,7 @@ func _use() -> void:
 				action = Act.NONE
 				facing_screen = 0
 				return
+			Sound.effect(Sound.THUD)
 			state.terminal_door(p)
 		elif state.use_panel(x, y):
 			add_score(150)
@@ -1038,12 +1047,14 @@ func _through_door(back: bool) -> void:
 func _charge() -> void:
 	if morph < 1:
 		morph = 4
+		Sound.effect(Sound.CHARGE)
 	add_score(-2)
 	var other := character ^ 1
 	if energy[other] < 0x21:
 		energy[other] += 2
 	var e: int = energy[character] + 2
 	if e >= 0xE1:
+		Sound.effect(Sound.EXPLODE)
 		show_effect(1, x, y + 8)
 		character ^= 1
 		energy[other ^ 1] = 0
@@ -1064,6 +1075,7 @@ func _floor_flags() -> int:
 ## $A65C: what a pickup gives.
 func collect(item: int, points: int = 1) -> void:
 	add_score(points)
+	Sound.effect(Sound.DRAIN if item == 0 else Sound.COLLECT)
 	var other := character ^ 1
 	match item:
 		0:

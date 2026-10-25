@@ -706,6 +706,7 @@ func _player_overlap(box: Rect2i, damage: int, contact: bool) -> int:
 		if a.state == 0xFC:
 			if a.item >= 8:
 				a.item -= 8              # punching a crate releases what is inside
+				Sound.effect(Sound.THUD)
 				a.counter = 12
 				a.hit_time = 3
 				hits += 1
@@ -728,12 +729,14 @@ func _hurt(a: Actor, damage: int, box: Rect2i) -> void:
 	if a.hp != 0xFF:
 		if a.hp < damage:
 			a.hp = 0
+			Sound.effect(Sound.EXPLODE)
 			die(a)
 			# $A7C1: a kill counts towards the screen's goal while the enemy still counts
 			if mem.byte(a.rec + 27) & 0x7F >= a.deaths:
 				state.add_progress(1)
 			return
 		a.hp -= damage
+	Sound.effect(Sound.HURT)
 	if a.flags & 0x20 == 0:
 		a.saved_vx = a.vx
 		a.saved_vy = a.vy

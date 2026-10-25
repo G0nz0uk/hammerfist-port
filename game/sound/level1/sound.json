@@ -1,0 +1,91 @@
+{
+ "rate": 22050,
+ "frame_rate": 50.124542124542124,
+ "music": {
+  "title": {
+   "file": "music_title.wav",
+   "loop_start": 0,
+   "loop_end": 4256514
+  },
+  "game": {
+   "file": "music_game.wav",
+   "loop_start": 219952,
+   "loop_end": 2922724
+  },
+  "level_end": {
+   "file": "music_level_end.wav",
+   "loop_start": null,
+   "loop_end": null
+  }
+ },
+ "sfx": [
+  {
+   "file": "sfx_00.wav",
+   "priority": 32
+  },
+  {
+   "file": "sfx_01.wav",
+   "priority": 32
+  },
+  {
+   "file": "sfx_02.wav",
+   "priority": 32
+  },
+  {
+   "file": "sfx_03.wav",
+   "priority": 88
+  },
+  {
+   "file": "sfx_04.wav",
+   "priority": 96
+  },
+  {
+   "file": "sfx_05.wav",
+   "priority": 100
+  },
+  {
+   "file": "sfx_06.wav",
+   "priority": 104
+  },
+  {
+   "file": "sfx_07.wav",
+   "priority": 184
+  },
+  {
+   "file": "sfx_08.wav",
+   "priority": 80
+  },
+  {
+   "file": "sfx_09.wav",
+   "priority": 0
+  },
+  {
+   "file": "sfx_10.wav",
+   "priority": 0
+  },
+  {
+   "file": "sfx_11.wav",
+   "priority": 0
+  },
+  {
+   "file": "sfx_12.wav",
+   "priority": 0
+  },
+  {
+   "file": "sfx_13.wav",
+   "priority": 0
+  },
+  {
+   "file": "sfx_14.wav",
+   "priority": 0
+  },
+  {
+   "file": "sfx_15.wav",
+   "priority": 0
+  },
+  {
+   "file": "sfx_16.wav",
+   "priority": 0
+  }
+ ]
+}

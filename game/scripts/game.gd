@@ -3,8 +3,8 @@ extends Node2D
 ## Plays a level: the screen's tile map, the status bar and the player, ticked at 50 Hz
 ## like the C64. Keyboard: arrows or WASD to move, Space / Ctrl / Z for fire.
 ## Joypad: d-pad or left stick, A / X for fire. Up (no fire) swaps Hammerfist and Metalisis.
-## F1 shows the collision lines, F9 toggles unlimited energy (dev), Esc goes back to the
-## title screen.
+## F1 changes the sound (music / effects / off, as on the C64), F2 shows the collision
+## lines, F9 toggles unlimited energy (dev), Esc goes back to the title screen.
 
 const TITLE_SCENE := "res://title.tscn"
 const STICK_DEAD_ZONE := 0.5
@@ -55,6 +55,8 @@ func _ready() -> void:
 
 
 	_show_dev_flags()
+	Sound.on_title = false
+	Sound.music("game")
 	_parse_test_args()
 
 
@@ -245,7 +247,7 @@ func _draw_lines() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_tree().change_scene_to_file(TITLE_SCENE)
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_F1:
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_F2:
 		debug_lines = not debug_lines
 		lines.queue_redraw()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F9:

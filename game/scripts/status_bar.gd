@@ -50,6 +50,16 @@ func setup(memory: Memory, the_player: Player) -> void:
 	_messages = _find([0xBD, -1, -1, 0x85, 0x2D, 0xA0, 0x00, 0xA5, 0x2D, 0x99, 0x10, 0xD8])
 	_messages = mem.word(_messages + 1)
 	shown_energy = [player.energy[0], player.energy[1]]
+	# the portraits' own characters and colours, kept to put back after a flash (the game
+	# fills these at start-up from the screen)
+	for x in 2:
+		var cells := _table(0xB0) if x == 0 else _table(0xEE)
+		var chars := _table(0xC6) if x == 0 else _table(0x104)
+		var cols := _table(0xCC) if x == 0 else _table(0x10A)
+		for i in 0x1C:
+			var cell := mem.byte(cells + i)
+			mem.put(chars + i, screen[cell])
+			mem.put(cols + i, colours[cell])
 	for i in COLS * ROWS:
 		var s := Sprite2D.new()
 		s.centered = false
