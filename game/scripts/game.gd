@@ -140,8 +140,8 @@ func _physics_process(_delta: float) -> void:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
 	_frame += 1
-	label.text = "x %d y %d  pose %d  %s" % [player.x, player.y, player.view.pose,
-		"Hammerfist" if player.character == Player.HAMMERFIST else "Metalisis"]
+	label.text = "%s screen %d  x %d y %d  pose %d  %s" % [level.name, screen + 1, player.x,
+		player.y, player.view.pose, "Hammerfist" if player.character == Player.HAMMERFIST else "Metalisis"]
 	label.visible = debug_lines
 
 

@@ -148,7 +148,7 @@ var _clock := 0                # $3A
 var _last_update := 0          # $13B5
 var _probe := 0                # $72 / $73
 var _history: Array[Vector2i] = []   # flip positions for bouncing back off walls
-var _wall_hit := false               # $A1: this move's attack struck a wall
+var _wall_hit := false               # $A1: this move has struck a wall or an enemy
 var _last_wall: Array = []           # the wall entry the last move stopped at
 
 @onready var view := PlayerSprite.new()
@@ -600,7 +600,9 @@ func _attack_step() -> void:
 	var damage: int = a[1]
 	if action == Act.PUNCH and weapon == 2 and power:
 		damage = 12                                   # $A59B: power punch
-	actors.player_attack(probe_box(a[0]), damage)
+	# $A5EB: once a blow lands, the rest of the move cannot hit again
+	if actors.player_attack(probe_box(a[0]), damage):
+		_wall_hit = true
 
 
 ## Shots and power punches, checked on the step a move has just reached.

@@ -559,8 +559,13 @@ func _path(a: Actor) -> void:
 				die(a)
 				return
 			if b == 0xFE:
-				a.path_i = 0
-				continue
+				# $8533: gone (no explosion); the slot brings it back later ($9810)
+				a.state = 0xFF
+				a.flags |= 0x08
+				a.deaths = mini(a.deaths + 1, 0x7F)
+				a.slot.time = clock
+				a.write_back()
+				return
 			if a.path_n >= b:
 				a.path_i += 2
 				a.path_n = 0
