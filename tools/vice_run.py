@@ -136,31 +136,34 @@ def record(mon, script, with_actors):
     return log
 
 
-MAIN_LOOP = 0x6580                       # top of the main loop (level 1)
+MAIN_LOOP = 0x65C0                       # top of the main loop (level 1; $665A jumps back)
 CHANGE_SCREEN = 0xAFF1                   # A = entrance number
 STUB = 0x02D0                            # free RAM for a little helper
 
 
 def setup(mon, entrance, pokes):
-    """Stop at the top of the main loop, poke, and change screen with the game's own
-    routine: LDA #entrance / JSR $AFF1 / JMP main loop."""
+    """Change screen with the game's own routine (stopped at the top of the main loop:
+    LDA #entrance / JSR $AFF1 / JMP main loop), then poke memory at the next loop top."""
     mon.pause()
     mon.cmd("bank ram")
-    for a, v in pokes:
-        mon.cmd(f"> {a:04x} {v:02x}")
-    if entrance is None:
-        mon.resume()
-        return
     mon.cmd("del")
     mon.cmd(f"break {MAIN_LOOP:04x}")
+    if entrance is not None:
+        mon.go()
+        stub = [0xA9, entrance, 0x20, CHANGE_SCREEN & 0xFF, CHANGE_SCREEN >> 8,
+                0x4C, MAIN_LOOP & 0xFF, MAIN_LOOP >> 8]
+        mon.cmd(f"> {STUB:04x} " + " ".join(f"{b:02x}" for b in stub))
+        mon.cmd("del")
+        mon.cmd(f"r pc = {STUB:04x}")
+        mon.resume()
+        time.sleep(2)                    # let the new screen draw
+        mon.pause()
+        mon.cmd(f"break {MAIN_LOOP:04x}")
     mon.go()
-    stub = [0xA9, entrance, 0x20, CHANGE_SCREEN & 0xFF, CHANGE_SCREEN >> 8,
-            0x4C, MAIN_LOOP & 0xFF, MAIN_LOOP >> 8]
-    mon.cmd(f"> {STUB:04x} " + " ".join(f"{b:02x}" for b in stub))
+    for a, v in pokes:
+        mon.cmd(f"> {a:04x} {v:02x}")
     mon.cmd("del")
-    mon.cmd(f"r pc = {STUB:04x}")
     mon.resume()
-    time.sleep(1)
 
 
 def main():

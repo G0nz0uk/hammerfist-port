@@ -519,7 +519,21 @@ func _flip() -> void:
 	var dir := 1 if facing == RIGHT else -1
 	_probe = FLIP_PROBE[step / 2]
 	var target := Vector2i(x + dir * int(move[0]), y + int(move[1]))
-	var blocked := _move_to(target.x, target.y)
+	var blocked := false
+	var landed := false
+	if step == 22 and int(move[1]) > 0:
+		# $9D44: this step looks for a floor at the target first; landing there ends the
+		# move without testing walls (and skips the next step's move)
+		var ox := x
+		x = target.x
+		var floor_y := _floor_below(y + _bottom(), target.y + _bottom())
+		if floor_y >= 0:
+			y = floor_y - _bottom() - 1
+			landed = true
+		else:
+			x = ox
+	if not landed:
+		blocked = _move_to(target.x, target.y)
 	var i := step + (1 if phase & 4 else 0)
 	_show(FLIP_POSES[i], FLIP_DELAYS[i])
 	# the handsprings' feet hurt what they land on, and she bounces off it ($A5C2)
@@ -535,6 +549,9 @@ func _flip() -> void:
 		action = Act.NONE
 		return
 	_history.append(Vector2i(x, y))
+	# $9D44: landing early on a floor skips the next step's move
+	if landed:
+		step += 2
 	step += 2
 	if step == 18 or step == 30:
 		action = Act.NONE
@@ -1112,7 +1129,7 @@ func _solid(flags: int) -> bool:
 func _move_to(nx: int, ny: int) -> bool:
 	var blocked := false
 	_last_wall = []
-	var b := _box(nx, y)
+	var b := _box(nx, ny)                  # $BA40 tests walls at the target height
 	var lo := b.position.x
 	var hi := b.end.x
 	if nx > x:

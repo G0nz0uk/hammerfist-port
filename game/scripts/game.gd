@@ -82,6 +82,7 @@ func _parse_test_args() -> void:
 				player.facing = v[2]
 				player.character = v[3]
 				player.phase = v[4]
+				player.riding = false
 			"screen":
 				_enter_screen(int(kv[1]))
 			"debug":
