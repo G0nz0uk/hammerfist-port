@@ -5,12 +5,12 @@
   "title": {
    "file": "music_title.wav",
    "loop_start": 0,
-   "loop_end": 4256514
+   "loop_end": 3546948
   },
   "game": {
    "file": "music_game.wav",
-   "loop_start": 219952,
-   "loop_end": 2922724
+   "loop_start": 43990,
+   "loop_end": 2296300
   },
   "level_end": {
    "file": "music_level_end.wav",

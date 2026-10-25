@@ -5,7 +5,8 @@ Usage:  python export_sound.py [unpacked/level1.bin] [level1]
 The game has two players, both driven from the raster IRQ ($67D3 in level 1):
   - music: $EEB0 plays the tune whose number is in $EEAF (1 title, 2 in game,
     3 end of level; 0 silences, $FF = playing). On PAL it is called on 5
-    frames out of 6 ($13A6 counts), which sets the tempo.
+    frames out of 6 ($13A6 counts) only on NTSC, to keep the PAL tempo: $13A5 is 1
+    on PAL ($28C6 checks for raster line 311), and then it plays every frame.
   - sound effects: $32DA queues effect A on a free voice ($FC2C,X); $FC5A
     starts and steps them every frame. Effect parameters: $FEDA, 16 bytes each.
 $13B3 picks which one runs: $40 music, $80 effects (bit 0: music as well, set
@@ -35,7 +36,7 @@ MUSIC_TUNE = 0xEEAF
 FRAME_CYCLES = 19656                     # one PAL frame
 ## Tune number: name, loop start and end in frames (found by running the player and
 ## comparing its output; None = plays once). The title tune repeats whole.
-TUNES = {1: ("title", 0, 9676), 2: ("game", 500, 500 + 6144), 3: ("level_end", None, 400)}
+TUNES = {1: ("title", 0, 8063), 2: ("game", 100, 100 + 5120), 3: ("level_end", None, 340)}
 
 SFX = (0xFB00, 0xFFF0)                   # effects player and its table ($FEDA-$FFE9)
 SFX_STUB = 0xFB00                        # in the music's area, unused by the effects
@@ -59,19 +60,11 @@ def psid(data, load, init, play, songs, name):
 def music_sid(mem):
     lo, hi = MUSIC
     stub_at = MUSIC_STUB
-    # init: tune = A + 1, reset the 5-in-6 counter; play: skip every 6th call ($67E1)
-    counter = 0x0002                     # zero page: the player only uses $FB-$FE
-    init = [0xAA, 0xE8, 0x8E, MUSIC_TUNE & 0xFF, MUSIC_TUNE >> 8,       # TAX / INX / STX tune
-            0xA9, 0x00, 0x8D, counter & 0xFF, counter >> 8, 0x60]      # LDA #0 / STA cnt / RTS
-    play_at = stub_at + 0x10
-    play = [0xEE, counter & 0xFF, counter >> 8,                       # INC cnt
-            0xAD, counter & 0xFF, counter >> 8, 0xC9, 0x06, 0x90, 0x06,  # LDA cnt / CMP #6 / BCC
-            0xA9, 0x00, 0x8D, counter & 0xFF, counter >> 8, 0x60,       # cnt = 0 / RTS
-            0x4C, MUSIC_PLAY & 0xFF, MUSIC_PLAY >> 8]                  # JMP play
+    # init: tune = A + 1; play: the player itself, every frame (PAL)
+    init = [0xAA, 0xE8, 0x8E, MUSIC_TUNE & 0xFF, MUSIC_TUNE >> 8, 0x60]  # TAX / INX / STX / RTS
     body = bytearray(mem[lo:hi]) + bytes(0x40)
     body[stub_at - lo:stub_at - lo + len(init)] = bytes(init)
-    body[play_at - lo:play_at - lo + len(play)] = bytes(play)
-    return psid(bytes(body), lo, stub_at, play_at, len(TUNES), "Hammerfist")
+    return psid(bytes(body), lo, stub_at, MUSIC_PLAY, len(TUNES), "Hammerfist")
 
 
 def sfx_sid(mem):
