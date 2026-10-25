@@ -13,9 +13,12 @@ game and render them for Godot) → title-to-game flow, game over, high scores.
 
 ## Running it
 - Open Godot 4.7.2, import `game/project.godot`, press F5.
-- Title screen (credits / high scores alternate) → any key → level viewer.
+- Title screen (credits / high scores alternate) → any key → play level 1;
+  V on the title opens the level viewer instead.
+- Playing: arrows/WASD + Space/Ctrl/Z, or a joypad (d-pad/stick, A/X = fire).
+  Up without fire swaps Hammerfist/Metalisis. F1 = collision lines, Esc = title.
 - Viewer: Left/Right or left click = screen, Up/Down or right click = level,
-  P = player pose viewer,
+  Enter = play from this screen, P = player pose viewer,
   Tab = all 8 screens of the level, Esc = title.
 
 ## Rebuilding the data (from C:\c64-port, using the venv python)
@@ -27,6 +30,7 @@ game and render them for Godot) → title-to-game flow, game over, high scores.
 .venv\Scripts\python export_title.py             # dumps/title.bin -> game/title/*.png
 ```
 `unpacked/` is not in git (regenerate it); `dumps/` and the D64 are not in git either.
+Sprites: `.venv\Scripts\python export_sprites.py unpacked/levelN.bin levelN`.
 
 ## What is known
 - Level order: boot file (level 1) → 01 → 02 → 03. Each level's "NOW LOADING"
@@ -55,17 +59,39 @@ game and render them for Godot) → title-to-game flow, game over, high scores.
 - A character is a black hires outline sprite in front of a multicolour fill
   sprite, two frames tall: each hardware sprite has 3 slots and switches
   pointer mid-sprite, and $18A0 builds the seam slot. MC0/MC1 = 8/0.
-- Player poses: table $1C48 (core code), 60 records; 0-30 Hammerfist,
-  31-59 Metalisis. The legs colour is applied at a raster split via $B7.
+- Player poses: table $1C48 (core code), 84 records (Metalisis = top colour 5).
+  The legs colour is applied at a raster split via $B7.
 - Levels 2-4 only load $3400+ (and gfx at $0800); $1000-$33FF stays resident
   from the boot file, so export_sprites.py overlays it from level1.bin.
 - Godot: scripts/c64_sprites.gd builds textures from the frame bytes;
   scripts/player_sprite.gd draws a pose (facing left = flip + negate dx);
   pose_viewer.tscn (P in the level viewer) shows every pose.
-- Rebuild: `.venv\Scripts\python export_sprites.py unpacked/levelN.bin levelN`
-  (writes game/sprites/levelN/sprites.json and extracted/levelN/player_poses.png).
 
-## Next: enemy / object animation, then player sequences
+## Player (done: movement, attacks, swap; scripts/player.gd)
+- Ported from the update routine $8879 (level 1 addresses). Zero page: $45
+  character, $4F facing (0 = left), $50 walk phase, $51 standing, $52 swap
+  countdown, $53 stepping backwards, $54 turning, $57 delay, $59 action,
+  $5A action step, $5C/$5E x, $5D y, $7A pose, $4D latched press edges.
+- Timing: each update shows a pose and sets a delay in 50 Hz frames ($3A is
+  incremented by the raster IRQ); the next update waits for it, except that a
+  standing player reacts to a direction at once.
+- Actions ($59, jump table $8CE2): 1 crouch, 2 Metalisis kick, 3 Hammerfist
+  punch, 4 uppercut (fire+up), 5 low punch (fire+down), 6 Metalisis
+  handsprings (fire+up, or fire while walking), 7 hit/knock-back, 9-14
+  interactions, falls and bounces (not ported yet). Pose/delay/move tables
+  are copied into player.gd with their addresses.
+- Collision: four per-screen lists ($6CE2... in level 1, now `walls` in
+  level.json): left walls, right walls, floors, ceilings. Probe boxes per
+  state at $7EBC/$7ED1/$7EE6/$7EFB. Falling: 12 lines per update.
+- Exits: zones with type < $80 lead to `entrances[type]` (screen, x, y), but
+  only once the player is near an edge (x < 264 or >= 594, y < 44 or >= 212).
+  An entrance off the end of the screen list ends the level.
+- Checked against VICE traces (tools/vice_trace.py): walking, back-steps,
+  turning, attacks, the swap and the handsprings match pose for pose.
+- Not yet: being hit (action 7), the bounce after a handspring hits a wall
+  (shortened), interactions (9-14), triple fire tap ($55), energy loss.
+
+## Next: enemy / object animation
 - Actor table $130A-$1340, 4 actors (X=0..3): $130A/$130E x, $1312 y,
   $1322/$1326 animation list pointer, $132A index into it, $132E bit 7 mirror.
 - The list pointer is bytes $16-$17 of the 30-byte level object record (set
@@ -77,8 +103,6 @@ game and render them for Godot) → title-to-game flow, game over, high scores.
   bit 7 = second frame stacked below), [dx, dy], [frame 2].
 - Hardware sprite table $0300-$0357 (8 sprites: x lo, x hi, y, attribute,
   frame, frame 2, ...), double-buffered into $0358+.
-- Player pose sequences (walk/punch/jump) are picked by code calling $BC84
-  with a pose number (from $8A54, $8CC4, $8D4B in level 1).
 
 ## Live debugging in VICE
 - VICE 3.10 x64sc is in C:\Users\andre\Downloads\GTK3VICE-3.10-win64\GTK3VICE-3.10-win64\bin;
@@ -87,4 +111,9 @@ game and render them for Godot) → title-to-game flow, game over, high scores.
   `bank ram`, `bl "C:\c64-port\unpacked\level1.bin" 0 0000`, `g 02a7`.
 - To drive the joystick from the monitor (level 1), patch the reads at
   $6635, $676D and $AD4A to `LDA $02F2`, then write $FF (idle) / $EF (fire).
-- `screenshot "path" 2` saves a PNG.
+- `screenshot "path" 2` saves a PNG. The fire press on the title is sometimes
+  missed; press again.
+- tools/vice_mon.py sends monitor commands; tools/vice_trace.py breaks on the
+  frame tick and logs the player variables every frame for a scripted input.
+- Godot side of the same test: `game.tscn -- --input=<json> --trace=<out>
+  --start=x,y,facing,char,phase --screen=N [--shots=<dir>] [--debug]`.
