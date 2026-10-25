@@ -5,7 +5,7 @@ extends Node2D
 ## Joypad: d-pad or left stick, A / X for fire. Up (no fire) swaps Hammerfist and Metalisis.
 ## F1 changes the sound (music / effects / off, as on the C64), F2 shows the collision
 ## lines, Esc goes back to the title screen. Dev keys: F9 unlimited energy and ammo,
-## Page Up / Page Down the previous / next screen, F8 completes the screen's goal.
+## Page Up / Page Down the previous / next screen, Home completes the screen's goal.
 
 const TITLE_SCENE := "res://title.tscn"
 const STICK_DEAD_ZONE := 0.5
@@ -104,6 +104,9 @@ func _parse_test_args() -> void:
 				player.weapon = int(kv[1])
 			"no-actors":
 				actors.enabled = false
+			"open-door":
+				state.open_door(int(kv[1]))
+				state.door_timer(int(kv[1]))
 			"kill-at":
 				_kill_at = int(kv[1])
 			"poke":
@@ -146,6 +149,7 @@ func _physics_process(_delta: float) -> void:
 			"act": player.action, "st": player.step, "face": player.facing, "ph": player.phase,
 			"char": player.character, "morph": player.morph, "dly": player.delay,
 			"screen": screen, "progress": actors.mem.byte(0x0194 + screen), "door": actors.mem.byte(0xBC32),
+			"doors": range(state.first_door, state.end_door).map(func(i): return actors.mem.byte(0x1240 + i)),
 			"energy": player.energy.duplicate(),
 			"actors": actors.actors.map(_actor_trace)})
 		if _shots and _frame % 10 == 0:
@@ -284,7 +288,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_show_dev_flags()
 	elif event is InputEventKey and event.pressed and event.keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
 		_skip_screen(1 if event.keycode == KEY_PAGEDOWN else -1)
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_F8:
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		state.add_progress(0xFF)               # dev: as if everything here were smashed
 	elif event is InputEventKey and event.pressed:
 		# the C64 keys ($98A6): F3 fists, F7 gun, F5 power punch

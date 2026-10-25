@@ -4,6 +4,7 @@ connection (VICE's text monitor serves a single client and stalls on a closed on
 Usage:  python tools/vice_run.py <input.json> <out.json> [--actors] [--keep]
             [--entrance=N] [--poke=addr:val,addr:val]   (hex; e.g. --poke=45:01)
             [--watch=addr,addr]                         (hex: logs those bytes too)
+            [--screenshot=file.png]                     (the screen at the end)
 --entrance moves the player to entrance N (another screen) with the game's own
 screen change before recording; --poke writes memory first.
 input:  [[frames, joy], ...], joy a $DC00 byte (255 idle, 251 left, 247 right, 239 fire,
@@ -115,7 +116,7 @@ def actor_state(mon):
     return actors
 
 
-def record(mon, script, with_actors, watch=()):
+def record(mon, script, with_actors, watch=(), screenshot=None):
     log = []
     mon.pause()
     mon.cmd("bank ram")
@@ -135,6 +136,8 @@ def record(mon, script, with_actors, watch=()):
             rec["in"] = joy
             log.append(rec)
             frame += 1
+    if screenshot:
+        mon.cmd(f'screenshot "{screenshot}" 2')
     mon.cmd("del")
     mon.resume()
     return log
@@ -186,7 +189,8 @@ def main():
         if entrance is not None or pokes:
             setup(mon, entrance, pokes)
         watch = [int(a, 16) for a in opts.get("watch", "").split(",") if a]
-        json.dump(record(mon, script, "--actors" in sys.argv, watch), open(out, "w"))
+        json.dump(record(mon, script, "--actors" in sys.argv, watch, opts.get("screenshot")),
+                  open(out, "w"))
     finally:
         if "--keep" not in sys.argv:
             vice.kill()

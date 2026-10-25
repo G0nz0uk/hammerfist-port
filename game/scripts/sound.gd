@@ -71,8 +71,10 @@ func _start_music() -> void:
 	var stream: AudioStreamWAV = load(DIR + t.file)
 	if t.loop_start != null:
 		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		# a loop end past the last sample never loops: the tune would just stop
+		var frames := int(stream.get_length() * stream.mix_rate) - 1
 		stream.loop_begin = int(t.loop_start)
-		stream.loop_end = int(t.loop_end)
+		stream.loop_end = mini(int(t.loop_end), frames)
 	else:
 		stream.loop_mode = AudioStreamWAV.LOOP_DISABLED
 	_music.stream = stream

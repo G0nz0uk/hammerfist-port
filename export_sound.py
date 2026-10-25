@@ -142,7 +142,8 @@ def main():
         effects.write_bytes(sfx_sid(mem))
         jobs = []
         for n, (label, start, end) in TUNES.items():
-            jobs.append(render(music, n, end, out / f"music_{label}.wav"))
+            # a little past the loop end: vsid stops a few samples short of the limit
+            jobs.append(render(music, n, end + 10, out / f"music_{label}.wav"))
             fps = PAL_CYCLES / FRAME_CYCLES
             info["music"][label] = {"file": f"music_{label}.wav",
                                     "loop_start": None if start is None else round(start / fps * RATE),

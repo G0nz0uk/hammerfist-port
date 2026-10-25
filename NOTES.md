@@ -31,7 +31,7 @@ other experiments from that tag, so the faithful port stays the template.
   door, fire + down uses a panel/terminal, left/right turns away.
   F1 = sound (music / effects / off, like the C64), F2 = collision lines,
   Esc = title. Dev keys: F9 = unlimited energy and ammo, Page Up / Page Down =
-  previous / next screen, F8 = complete this screen's goal (as if all smashed).
+  previous / next screen, Home = complete this screen's goal (as if all smashed).
 - Level 1's first goal: with the gun, shoot upwards (fire + up) under each of
   the three capsules on screen 0; the right-hand door then opens.
 - Viewer: Left/Right or left click = screen, Up/Down or right click = level,

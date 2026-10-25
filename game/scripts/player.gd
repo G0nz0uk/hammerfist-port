@@ -463,6 +463,8 @@ func _start_flip(first_step: int) -> void:
 	_start(Act.FLIP)
 	step = first_step
 	_history = [Vector2i(x, y)]
+	if state:
+		state.lifts_flip_start()                 # $9A31
 
 
 func _run_action() -> void:
@@ -1111,6 +1113,33 @@ func probe_box(probe: int) -> Rect2i:
 
 func current_probe() -> int:
 	return _probe
+
+
+## $14CF: the floor lines the player stands on (current probe).
+func floors_under() -> Array:
+	var b := _box(x, y)
+	var out := []
+	for f in screen.walls.floors:
+		if b.end.x >= f[0] and b.position.x < f[2] and f[1] == b.end.y + 1 and _solid(f[3]):
+			out.append(f)
+	return out
+
+
+## The current probe's box in half-x units ($7E5C: $69-$6D).
+func body_box() -> Rect2i:
+	return _box(x, y)
+
+
+## $BB65 with probe 0: would the player hit a ceiling `dy` lines higher up?
+func ceiling_above(dy: int) -> bool:
+	var saved := _probe
+	_probe = 0
+	var b := _box(x, y - dy)
+	_probe = saved
+	for c in screen.walls.ceilings:
+		if b.end.x >= c[0] and b.position.x < c[2] and b.end.y >= c[1] 				and b.position.y < c[1] and _solid(c[3]):
+			return true
+	return false
 
 
 ## Pose number of the player table and the delay before the next update ($8D40).

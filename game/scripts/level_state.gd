@@ -73,8 +73,8 @@ func _find_tables() -> void:
 	# $69CD: LDX #$6F / LDA #0 / STA $0100,X / DEX / BPL / LDX #$1F / STA $1240,X
 	var init := _find([0xA2, 0x6F, 0xA9, 0x00, 0x9D, 0x00, 0x01, 0xCA, 0x10, 0xFA, 0xA2, 0x1F,
 		0x9D, 0x40, 0x12])
-	t.shelves = mem.word(init + 0x19) - 4               # $6BAA, 17-byte entries
-	t.shelves_end = mem.byte(init + 0x15)
+	t.lifts = mem.word(init + 0x19) - 4                 # $6BAA, 17-byte entries
+	t.lifts_end = mem.byte(init + 0x15)
 	t.breakables = mem.word(init + 0x44)                # $75A2: mask, hp, needs, score|count
 	t.breakables_end = mem.byte(init + 0x40)
 	t.object_count = mem.word(init + 0x55)              # $7709 holds the count
@@ -93,6 +93,16 @@ func _find_tables() -> void:
 	var r := _find([0xA6, 0x99, 0xE4, 0x9A, 0xD0, 0x01, 0x60, 0xBD, 0x40, 0x12, 0x29, 0x20])
 	t.door_widths = mem.word(r + 0xA1)                  # $B83C
 	t.door_chars = mem.word(r + 0xD2)                   # $6A92
+	# $B2BD: LDA $6BB0,X / LSR / PHP / TAY / LDA $1928,Y: draw a lift
+	var ld := _find([0xBD, -1, -1, 0x4A, 0x08, 0xA8, 0xB9, -1, -1, 0x18, 0x7D])
+	t.lift_colours = mem.word(ld + 0x52)                # $6B7A: 2 frames of 4 rows x 3
+	t.lift_chars = mem.word(ld + 0x57)                  # $6B92
+	# $B24B: the shaft below each lift
+	t.shaft_chars = mem.word(ld - 0x3F)                 # $6B77
+	t.shaft_colours = mem.word(ld - 0x3A)               # $6B83
+	# $7FFE: LDA #0 / STA $34 / STX $2D / LDX $72 / JSR: which floors the player is on
+	var on := _find([0xA9, 0x00, 0x85, 0x34, 0x86, 0x2D, 0xA6, 0x72, 0x20])
+	t.lift_floor_skip = mem.byte(on + 0x23) | mem.byte(on + 0x29) << 8   # $6F93
 
 
 ## $69C1: what the level resets when it starts.
@@ -103,9 +113,9 @@ func _level_init() -> void:
 		mem.put(0x1240 + i, 0)              # doors
 		mem.put(0x1260 + i, 0)
 		mem.put(0x1280 + i, 0)
-	for x in range(0, t.shelves_end, 0x11):
-		mem.put(t.shelves + 6 + x, mem.byte(t.shelves + 4 + x))
-		mem.put(t.shelves + 7 + x, mem.byte(t.shelves + 5 + x))
+	for x in range(0, t.lifts_end, 0x11):
+		mem.put(t.lifts + 6 + x, mem.byte(t.lifts + 4 + x))
+		mem.put(t.lifts + 7 + x, mem.byte(t.lifts + 5 + x))
 	for i in 0x40:
 		mem.put(0x1200 + i, 0)              # switches
 	for i in 4:
@@ -208,6 +218,7 @@ func enter_screen(n: int) -> void:
 	_groups_enter()
 	_anims_enter()
 	_doors_enter()
+	_lifts_enter()
 	_on_enter()
 
 
@@ -218,6 +229,7 @@ func tick() -> void:
 	if _door_clock >= SPEED_DOORS:
 		_door_clock = 0
 		_doors_move()
+	_lifts_tick()
 	_on_update()
 	_doors_auto_close()
 	_doors_redraw()
@@ -498,6 +510,137 @@ func terminal_door(param: int) -> void:
 		return
 	door_timer(d)
 	open_door(d)
+
+
+# --- lifts ---
+## Lifts ($6BAA, 17 bytes each): screen, top and bottom position, colour, start position
+## and direction, position (half rows) and direction (0 down, 1 up, bit 7 held), screen
+## address, the floor and two wall lines that move with it, and a flag for the somersault.
+## Standing on one sends it down with Hammerfist and up with Metalisis.
+
+var _lift_clock := 0            # $13BA
+
+
+func _lifts() -> Array[int]:
+	var out: Array[int] = []
+	for x in range(0, t.lifts_end, 0x11):
+		if mem.byte(t.lifts + x) == screen:
+			out.append(t.lifts + x)
+	return out
+
+
+## $B24B (screen entry): each lift and its shaft below.
+func _lifts_enter() -> void:
+	_lift_clock = clock
+	for e in _lifts():
+		var cell := _lift_draw(e)
+		var p := mem.byte(e + 6) & 0xFE
+		while p + 2 < mem.byte(e + 2) and cell < 0x400:
+			p += 2
+			for k in 3:
+				_set_char(cell + k, [mem.byte(t.shaft_chars + k), mem.byte(t.shaft_colours + k)])
+			cell += 40
+
+
+## $B2BD: the lift's 4 rows of 3 characters (a second frame for half rows). Returns the
+## cell under it.
+func _lift_draw(e: int) -> int:
+	var pos := mem.byte(e + 6)
+	var cell := (pos >> 1) * 40 + mem.word(e + 8) - 0x0400
+	var src := 12 if pos & 1 else 0
+	for r in 4:
+		if cell >= 1000:
+			break
+		if cell >= 200:
+			for k in 3:
+				_set_char(cell + k, [mem.byte(t.lift_chars + src + k),
+					mem.byte(t.lift_colours + src + k)])
+		src += 3
+		cell += 40
+	return cell
+
+
+## $7FFE: bit 0 when the player stands on the lift's floor, bit 1 on another floor.
+func _on_lift(e: int) -> int:
+	var on := 0
+	for f in player.floors_under():
+		if f[4] == mem.word(e + 10):
+			on |= 1
+		elif f[4] != t.lift_floor_skip:
+			on |= 2
+	return on
+
+
+## $9A31: a somersault from a lift keeps it where it is until the player lands.
+func lifts_flip_start() -> void:
+	for e in _lifts():
+		if _on_lift(e) & 1:
+			mem.put(e + 16, 0xFF)
+
+
+## $B349: every 4 frames each lift moves a half row, turning at its ends.
+func _lifts_tick() -> void:
+	if (clock - _lift_clock) & 0xFF < 4:
+		return
+	_lift_clock = clock
+	var moved := false
+	for e in _lifts():
+		var on := _on_lift(e)
+		var dir := mem.byte(e + 7)
+		var flipping := player.action == Player.Act.FLIP
+		if flipping and (on & 1 or mem.byte(e + 16)):
+			mem.put(e + 16, 0xFF)
+			dir |= 0x80
+		else:
+			if not flipping:
+				mem.put(e + 16, 0)
+			if on == 3:
+				dir |= 0x80                     # on the lift and a floor: it waits
+			elif on == 1:
+				dir = 0x80 if player.morph >= 1 else player.character
+			else:
+				dir &= 0x7F
+		mem.put(e + 7, dir)
+		if dir & 0x80:
+			continue
+		var pos := mem.byte(e + 6)
+		var down := dir == 0
+		if dir != 0:
+			if pos <= mem.byte(e + 1):
+				dir = 0                         # at the top: turns
+			elif on == 1:
+				if not player.ceiling_above(4):
+					pos -= 1                    # carries the player up, unless a ceiling
+			elif _under_lift(e):
+				dir = 0                         # $B42F: someone in the way: back down
+				down = true
+			else:
+				pos -= 1
+		if down:
+			if pos < mem.byte(e + 2):
+				pos += 1
+			else:
+				dir = 1                         # at the bottom: turns
+		mem.put(e + 6, pos)
+		mem.put(e + 7, dir)
+		# $B442: the lift's lines follow it, and so does the player standing on it
+		var y := (pos * 4 + 0x3A) & 0xFF
+		for k in [10, 12, 14]:
+			mem.put(mem.word(e + k) + 1, y)
+		if on == 1:
+			player.y = (y - 0x2A) & 0xFF
+		_lift_draw(e)
+		moved = true
+	if moved:
+		refresh_walls()
+		player.screen = level.screen(screen)
+
+
+## Is the player's box across the lift's floor line (in the way of it going up)?
+func _under_lift(e: int) -> bool:
+	var f := mem.word(e + 10)
+	var b := player.body_box()
+	return b.end.x >= mem.byte(f) and b.position.x < mem.byte(f + 2) 		and b.end.y >= mem.byte(f + 1) and b.position.y < mem.byte(f + 1)
 
 
 # --- doors ---
