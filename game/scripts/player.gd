@@ -65,6 +65,14 @@ const PROBE_RIGHT := [11, 11, 12, 11, 11, 12, 12, 12, 11, 11, 11, 10, 16, 20, 16
 	14, 17, 12]
 
 const FALL_STEP := 12
+## Shot speeds by frames since the last move ($BA1C up, $BA20 down, $BA24 across).
+const SHOT_UP := [3, 6, 9, 12]
+const SHOT_DOWN := [3, 6, 9, 12]
+const SHOT_ACROSS := [4, 8, 12, 14]
+const SHOT_FRAMES := [0x65, 0x65, 0x3A, 0x3A, 0x64, 0x64]     # $BA28 (table B) by $84
+## Where the spark goes when a shot hits a wall ($BA34 x/2, $BA3A y) by $84.
+const SPARK_DX := [-2, 6, 0, 6, 3, 3]
+const SPARK_DY := [0, 0, 0, 0, -8, -8]
 const FEET := 42
 
 var sprites: C64Sprites:
@@ -90,7 +98,7 @@ var morph := 0                 # $52 character change countdown
 var falling := false           # $76 != 0
 var fall_start := 0            # $76
 var energy := [0xC0, 0xC0]     # $0E / $0F, 0-$E0
-var switches := {}             # $1200: level switches; a set switch disables flagged walls
+var state: LevelState          # switches and the live wall lists
 var edges := 0                 # $4D presses since last used (bit set = newly pressed)
 var actors: Actors
 var riding := false            # $93: on a lift or carried
@@ -101,6 +109,14 @@ var power := 40                # $18 (right counter)
 var danger := 0                # $10: the meter under the eyes
 var special := 0               # $19
 var score := 0                 # $0B-$0D, kept as a plain number
+var weapon := 0                # $5B: 0 fists, 1 gun (ammo), 2 power punch (power)
+## The shot, or the sparkle where something was struck: they share $7D-$84.
+var shot_x := 0                # $7D/$7E
+var shot_y := 0                # $7F, 0 = nothing
+var shot_dir := 0              # $84: bit 0 right, bit 1 falling, 4/5 going up
+var shot_effect := 0           # $80: step of the sparkle sequence, 0 = a moving shot
+var _shot_time := 0            # $13B6
+var _crouch_taps := 0          # $13A8
 var joy := 0xFF                # $4E
 
 var _last_joy := 0xFF
@@ -108,12 +124,19 @@ var _clock := 0                # $3A
 var _last_update := 0          # $13B5
 var _probe := 0                # $72 / $73
 var _history: Array[Vector2i] = []   # flip positions for bouncing back off walls
+var _wall_hit := false               # $A1: this move's attack struck a wall
+var _last_wall: Array = []           # the wall entry the last move stopped at
 
 @onready var view := PlayerSprite.new()
+var shot_view := Sprite2D.new()
 
 
 func _ready() -> void:
 	add_child(view)
+	shot_view.centered = false
+	shot_view.visible = false
+	shot_view.top_level = true
+	add_child(shot_view)
 	_show(STAND_POSES[0][character], delay)
 
 
@@ -125,6 +148,7 @@ func tick(input: int) -> void:
 	if _clock & 15 == 0 and energy[character ^ 1] < 0x21:
 		energy[character ^ 1] += 1    # the resting character recovers enough to swap ($6750)
 	_update(input)
+	_shot_update()
 	position = Vector2(x - 280, y - 51)
 	_check_exits()
 
@@ -345,7 +369,9 @@ func _walk() -> void:
 			i |= 0x10
 		var dir := 1 if (facing == RIGHT) != backwards else -1
 		_probe = 0
-		_move_to(x + dir * WALK_STEP[i], y)
+		if _move_to(x + dir * WALK_STEP[i], y) and _last_wall[3] & 0x40 and action != Act.HIT:
+			_harmful_wall(0 if dir > 0 else 1)                       # $89E9 -> $B168
+			return
 	if backwards:
 		phase = (phase - 1) & 7
 		i = phase | character << 3
@@ -382,6 +408,7 @@ func _start(act: Act) -> void:
 	action = act
 	step = 0
 	hold = true
+	_wall_hit = false
 
 
 func _start_flip(first_step: int) -> void:
@@ -408,11 +435,19 @@ func _crouch() -> void:
 	if joy & DOWN == 0:
 		standing = true
 		_probe = 1
+		# fire tapped twice while crouching changes weapon ($8D27, $98E1)
+		if joy & FIRE == 0 and edges & FIRE:
+			edges &= ~FIRE
+			_crouch_taps += 1
+			if _crouch_taps >= 2:
+				_crouch_taps = 0
+				weapon = 1 if weapon >= 2 else weapon + 1
 		_show(CROUCH_POSE[character], 4)
 	else:
 		action = Act.NONE
 		step = 0
 		_probe = 0
+		_crouch_taps = 0
 		_show(STAND_POSES[1 if phase & 4 else 0][character], 4)
 
 
@@ -424,6 +459,8 @@ func _sequence() -> void:
 	step += 2
 	if step >= seq[0].size():
 		action = Act.NONE
+		return
+	_gun()
 
 
 func _flip() -> void:
@@ -438,6 +475,8 @@ func _flip() -> void:
 	var i := step + (1 if phase & 4 else 0)
 	_show(FLIP_POSES[i], FLIP_DELAYS[i])
 	# the handsprings' feet hurt what they land on, and she bounces off it ($A5C2)
+	if (step == 2 or step == 4) and blocked and not _last_wall.is_empty() and state:
+		state.hit_entry(_last_wall[4], 0x46)          # $804B
 	if (step == 2 or step == 4) and actors and actors.player_attack(probe_box(_probe), 6):
 		blocked = true
 	if blocked and step in [2, 4, 8, 10, 18, 20]:
@@ -455,20 +494,241 @@ func _flip() -> void:
 
 ## Attack boxes are tested on these steps of each move (probe, damage):
 ## kick $8D69 steps 4 and 6, punch $8DF5 steps 2 and 4, uppercut $8F02 step 2,
-## low punch $8FB6 step 6. (Breakable walls the probes can also hit are not ported yet.)
+## low punch $8FB6 step 6.
 const ATTACKS := {
 	Act.KICK: {4: [0x0F, 4], 6: [0x0F, 4]},
 	Act.PUNCH: {2: [0x0D, 4], 4: [0x0D, 4]},
 	Act.UPPERCUT: {2: [0x11, 4]},
 	Act.LOW_PUNCH: {6: [0x13, 4]},
 }
+## Before that, wall probes on these steps (first and last step, probes, upwards):
+## a wall struck takes the blow instead (its screen handler may break it).
+const WALL_PROBES := {
+	Act.KICK: [4, 5, [0x0E, 0x0F], false],
+	Act.PUNCH: [2, 7, [0x0C, 0x0D], false],
+	Act.UPPERCUT: [2, 7, [0x10, 0x11], true],
+	Act.LOW_PUNCH: [6, 9, [0x12, 0x13], false],
+}
 
 
 func _attack_step() -> void:
-	if actors == null or not ATTACKS.get(action, {}).has(step):
+	if WALL_PROBES.has(action) and not _wall_hit:
+		var w: Array = WALL_PROBES[action]
+		if step >= w[0] and step <= w[1]:
+			for probe in w[2]:
+				var entry := probe_wall(probe, w[3])
+				if not entry.is_empty():
+					_wall_hit = true
+					if entry[3] & 0x40:
+						_harmful_wall(facing ^ 1 if w[3] else 0)
+					elif state:
+						state.hit_entry(entry[4], 0x44)      # $803F / $8043
+					break
+	if _wall_hit or actors == null or not ATTACKS.get(action, {}).has(step):
 		return
 	var a: Array = ATTACKS[action][step]
-	actors.player_attack(probe_box(a[0]), a[1])
+	var damage: int = a[1]
+	if action == Act.PUNCH and weapon == 2 and power:
+		damage = 12                                   # $A59B: power punch
+	actors.player_attack(probe_box(a[0]), damage)
+
+
+## Shots and power punches, checked on the step a move has just reached.
+func _gun() -> void:
+	var toward := JLEFT if facing == LEFT else JRIGHT
+	match action:
+		Act.PUNCH:
+			if step == 4 and joy & toward == 0 and joy & FIRE == 0 and weapon == 1:
+				_fire_shot(facing, 0x0C, -2)                     # $8EB5
+			elif step == 8 and weapon == 2 and power and hit_steps == 0 \
+					and joy & toward == 0 and joy & FIRE == 0:
+				power -= 1                                       # $8E72: the punch repeats
+				_wall_hit = false
+				step = 4 if power >= 8 else 2
+		Act.UPPERCUT:
+			if step == 4 and weapon == 1:
+				_fire_shot(facing | 4, -1, -12)                  # $8F7A: straight up
+		Act.LOW_PUNCH:
+			if step == 8 and weapon == 1:
+				_fire_shot(facing | 2, 0x0B, 0x0A)               # $9026: low, then falls
+
+
+## $1553
+func _fire_shot(direction: int, dx: int, dy: int) -> void:
+	if _wall_hit or ammo == 0 or shot_y != 0:
+		return
+	ammo -= 1
+	shot_dir = direction
+	shot_x = x + (dx if direction & 1 else -dx)
+	shot_y = (y + dy) & 0xFF
+	_shot_time = _clock
+	shot_effect = 0
+
+
+## $B8C2 / $9923: move the shot, or play the sparkle where something was struck.
+func _shot_update() -> void:
+	if shot_y == 0:
+		shot_view.visible = false
+		return
+	if shot_effect:
+		_effect_update()
+		return
+	var elapsed := _clock - _shot_time
+	if elapsed < 2:
+		return
+	_shot_time = _clock
+	var k := mini(elapsed, 3)
+	if shot_x < 256 or shot_x >= 600 or shot_y >= 0xFA or shot_y < 0x44:
+		shot_y = 0
+		shot_view.visible = false
+		return
+	var nx := shot_x
+	var ny := shot_y
+	if shot_dir >= 4:
+		ny -= SHOT_UP[k]
+	else:
+		if shot_dir & 2:
+			ny += SHOT_DOWN[k]
+		nx += SHOT_ACROSS[k] if shot_dir & 1 else -SHOT_ACROSS[k]
+	var hit: Array = []
+	if ny != shot_y:
+		var line := _shot_line(nx, shot_y, ny)
+		if not line.is_empty():
+			if ny > shot_y:
+				shot_dir &= 1                    # landed: carries on along the floor
+			else:
+				hit = line
+	if hit.is_empty() and nx != shot_x:
+		hit = _shot_wall(nx, ny)
+	if not hit.is_empty():
+		if state and state.hit_entry(hit[4], 0x84):
+			return                               # $8047 took it: the sparkle follows
+		_shot_spark(nx, ny)
+		return
+	if actors and actors.player_attack(_shot_box(nx, ny), 4):
+		shot_dir &= 1
+		_shot_spark(nx, ny)
+		return
+	shot_x = nx
+	shot_y = ny
+	shot_view.texture = sprites.texture("b", SHOT_FRAMES[shot_dir], 7)
+	shot_view.flip_h = shot_dir & 1 == 0
+	shot_view.position = Vector2(shot_x - 280, shot_y - 51)
+	shot_view.visible = true
+
+
+func _shot_box(sx: int, sy: int) -> Rect2i:
+	var saved_x := x
+	var saved_y := y
+	var saved_facing := facing
+	x = sx
+	y = sy
+	facing = RIGHT if shot_dir & 1 else LEFT
+	var b := probe_box(0x0B)
+	x = saved_x
+	y = saved_y
+	facing = saved_facing
+	return b
+
+
+func _shot_wall(sx: int, sy: int) -> Array:
+	var b := _shot_box(sx, sy)
+	var l := (b.position.x - 256) >> 1
+	var r := (b.end.x - 256) >> 1
+	var list: Array = screen.walls.right if sx > shot_x else screen.walls.left
+	for w in list:
+		if l < w[0] and w[0] <= r and b.end.y >= w[1] and b.position.y < w[2] and _solid(w[3]):
+			return w
+	return []
+
+
+func _shot_line(sx: int, old_y: int, new_y: int) -> Array:
+	var b := _shot_box(sx, new_y)
+	var l := (b.position.x - 256) >> 1
+	var r := (b.end.x - 256) >> 1
+	if new_y > old_y:
+		var old_bottom := old_y + PROBE_BOTTOM[0x0B]
+		for f in screen.walls.floors:
+			if r >= f[0] and l < f[2] and old_bottom < f[1] and b.end.y >= f[1] and _solid(f[3]):
+				return f
+	else:
+		for c in screen.walls.ceilings:
+			if r >= c[0] and l < c[2] and b.end.y >= c[1] and b.position.y < c[1] and _solid(c[3]):
+				return c
+	return []
+
+
+## $B98C: a spark where the shot hit; a shot fired upwards drops back down.
+func _shot_spark(sx: int, sy: int) -> void:
+	shot_view.visible = false
+	if shot_dir >= 4:
+		shot_dir = (shot_dir & 1) | 2
+		shot_x = sx
+		shot_y = sy
+		return
+	shot_y = 0
+
+
+## A struck object's sparkle ($80 set by the handler): a short run of table A frames.
+const EFFECT_FRAMES := [0, 0x88, 0x8A, 0x8C, 0x88, 0x8B, 0, 0x88, 0x8C, 0, 0x88, 0x8A, 0x8B, 0,
+	0x96, 0x97, 0x98, 0]
+const EFFECT_ATTRS := [0, 0x14, 0x1C, 0x14, 0x14, 0x1C, 0xFF, 0x14, 0x14, 0xFF, 0x14, 0x1C, 0x1C,
+	0xFF, 0x14, 0x14, 0x14, 0xFF]
+
+
+func show_effect(kind: int, ex: int, ey: int) -> void:
+	shot_effect = kind
+	shot_x = ex
+	shot_y = ey
+	_shot_time = _clock
+
+
+func _effect_update() -> void:
+	var attr: int = EFFECT_ATTRS[shot_effect]
+	if _clock - _shot_time >= attr & 7:
+		_shot_time = _clock
+		shot_effect += 1
+	var frame: int = EFFECT_FRAMES[shot_effect]
+	if frame == 0:
+		shot_y = 0
+		shot_effect = 0
+		shot_view.visible = false
+		return
+	attr = EFFECT_ATTRS[shot_effect]
+	shot_view.texture = sprites.texture("a", frame, attr >> 4)
+	shot_view.flip_h = false
+	shot_view.position = Vector2(shot_x - 280, shot_y - 51)
+	shot_view.visible = true
+
+
+## The wall entry probe `probe` touches at the player's position: a wall in the facing
+## direction ($BA61 / $BA76), or a ceiling above when `up` ($BB26 / $BB65). [] if none.
+func probe_wall(probe: int, up: bool) -> Array:
+	var saved := _probe
+	_probe = probe
+	var b := _box(x, y)
+	_probe = saved
+	if up:
+		for c in screen.walls.ceilings:
+			if b.end.x >= c[0] and b.position.x < c[2] and b.end.y >= c[1] \
+					and b.position.y < c[1] and _solid(c[3]):
+				return c
+		return []
+	var list: Array = screen.walls.right if facing == RIGHT else screen.walls.left
+	for w in list:
+		if b.position.x < w[0] and w[0] <= b.end.x and b.end.y >= w[1] \
+				and b.position.y < w[2] and _solid(w[3]):
+			return w
+	return []
+
+
+## $B168: touching an electrified wall (flag $40) hurts and throws the player back.
+func _harmful_wall(side: int) -> void:
+	hit_dir = (randi() & 2) | (side & 1)
+	hit_steps = 2
+	add_score(-10)
+	_hurt(8)
+	_start(Act.HIT)
 
 
 ## $A564: is the player's body touching an enemy?
@@ -616,13 +876,14 @@ func _box(px: int, py: int) -> Rect2i:
 
 
 func _solid(flags: int) -> bool:
-	return flags & 0x3F == 0 or not switches.get(flags & 0x3F, false)
+	return state == null or state.solid(flags)
 
 
 ## Moves towards (nx, ny), stopping at walls, floors and ceilings. Returns true if a wall
 ## stopped the horizontal move.
 func _move_to(nx: int, ny: int) -> bool:
 	var blocked := false
+	_last_wall = []
 	var b := _box(nx, y)
 	var lo := b.position.x
 	var hi := b.end.x
@@ -631,12 +892,14 @@ func _move_to(nx: int, ny: int) -> bool:
 			if lo < w[0] and w[0] <= hi and b.end.y >= w[1] and b.position.y < w[2] and _solid(w[3]):
 				nx = (w[0] - (hi - ((nx - 256) >> 1)) - 1) * 2 + 256
 				blocked = true
+				_last_wall = w
 				break
 	elif nx < x:
 		for w in screen.walls.left:
 			if lo < w[0] and w[0] <= hi and b.end.y >= w[1] and b.position.y < w[2] and _solid(w[3]):
 				nx = (w[0] - (lo - ((nx - 256) >> 1))) * 2 + 256
 				blocked = true
+				_last_wall = w
 				break
 	x = nx
 	if ny > y:

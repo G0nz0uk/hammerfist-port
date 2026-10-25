@@ -1,0 +1,477 @@
+class_name LevelState
+extends Node2D
+## Level progress, rebuilt from the C64 code (level 1 addresses in comments): the switches
+## ($1200) that turn wall lines off, destroyed object groups ($0100) whose override tiles
+## replace the map, breakable objects hit by attacks (screen handlers, $B1C2), progress
+## counters that fire triggers ($B0FA), and doors ($6AAF table) that open and close a row at
+## a time, drawn as characters, while their wall lines shrink.
+## Wall lists are read live from the memory image so doors and triggers change collision.
+## The node draws the door characters (rows 5-24 of the C64 screen).
+
+const WALL_KINDS := ["left", "right", "floors", "ceilings"]
+const SPEED_DOORS := 5          # doors move every 5 frames ($B5E4)
+
+var mem: Memory
+var level: LevelData
+var player: Player
+var actors: Actors
+var screen := 0
+var clock := 0
+var t := {}                     # table addresses found in this level's code
+var first_door := 0             # $99
+var end_door := 0               # $9A
+var _overlay := {}              # cell -> Sprite2D for characters drawn over the map
+var _chars := {}                # cell -> [char, colour] drawn by doors
+var _textures := {}
+var _door_clock := 0
+var _map: TileMapLayer
+
+
+func setup(level_data: LevelData, memory: Memory, the_player: Player, the_actors: Actors,
+		map: TileMapLayer) -> void:
+	level = level_data
+	mem = memory
+	player = the_player
+	actors = the_actors
+	_map = map
+	_find_tables()
+	_level_init()
+
+
+# --- tables ---
+
+func _find(pattern: Array) -> int:
+	var b := mem.bytes
+	var at := b.find(pattern[0])
+	while at >= 0:
+		var ok := true
+		for k in pattern.size():
+			if pattern[k] >= 0 and b[at + k] != pattern[k]:
+				ok = false
+				break
+		if ok:
+			return at
+		at = b.find(pattern[0], at + 1)
+	push_error("signature not found: %s" % [pattern])
+	return -1
+
+
+func _find_tables() -> void:
+	# $69CD: LDX #$6F / LDA #0 / STA $0100,X / DEX / BPL / LDX #$1F / STA $1240,X
+	var init := _find([0xA2, 0x6F, 0xA9, 0x00, 0x9D, 0x00, 0x01, 0xCA, 0x10, 0xFA, 0xA2, 0x1F,
+		0x9D, 0x40, 0x12])
+	t.shelves = mem.word(init + 0x19) - 4               # $6BAA, 17-byte entries
+	t.shelves_end = mem.byte(init + 0x15)
+	t.breakables = mem.word(init + 0x44)                # $75A2: mask, hp, needs, score|count
+	t.breakables_end = mem.byte(init + 0x40)
+	t.object_count = mem.word(init + 0x55)              # $7709 holds the count
+	t.objects = mem.word(init + 0x5A)                   # $74BE
+	t.triggers = mem.word(init + 0xA2) - 2              # $7C7C, 7-byte entries
+	t.triggers_end = mem.byte(init + 0x9E)
+	# $B1C2: TAX / LDA $BA / AND $75A2,X: the breakable-object handler
+	var brk := _find([0xAA, 0xA5, 0xBA, 0x3D])
+	t.handler_breakable = brk
+	t.break_info = mem.word(brk + 0x37) - 1             # $752A: group, switch, x/2, y
+	# $BFE3: CPX #$19 / BCS / JSR / LDA $6AAF,Y: doors of the screen
+	var d := _find([0xE0, 0x19, 0xB0, 0x35, 0x20])
+	t.doors = mem.word(d + 8)                           # $6AAF: 8-byte entries
+	t.door_frames = mem.word(d + 0x1B)                  # $B830: rows per door type
+	# $B707: LDX $99 / CPX $9A / BNE / RTS / LDA $1240,X / AND #$20: door redraw
+	var r := _find([0xA6, 0x99, 0xE4, 0x9A, 0xD0, 0x01, 0x60, 0xBD, 0x40, 0x12, 0x29, 0x20])
+	t.door_widths = mem.word(r + 0xA1)                  # $B83C
+	t.door_chars = mem.word(r + 0xD2)                   # $6A92
+
+
+## $69C1: what the level resets when it starts.
+func _level_init() -> void:
+	for i in 0x70:
+		mem.put(0x0100 + i, 0)              # destroyed groups
+	for i in 0x20:
+		mem.put(0x1240 + i, 0)              # doors
+		mem.put(0x1260 + i, 0)
+		mem.put(0x1280 + i, 0)
+	for x in range(0, t.shelves_end, 0x11):
+		mem.put(t.shelves + 6 + x, mem.byte(t.shelves + 4 + x))
+		mem.put(t.shelves + 7 + x, mem.byte(t.shelves + 5 + x))
+	for i in 0x40:
+		mem.put(0x1200 + i, 0)              # switches
+	for i in 4:
+		mem.put(0xBC30 + i, 0)              # level flags
+	for x in range(0, t.breakables_end, 4):
+		mem.put(t.breakables + 1 + x, mem.byte(t.breakables + x) & 0x3F)
+	for x in range(0, mem.byte(t.object_count), 3):
+		var rec := mem.word(t.objects + x)
+		for k in 3:
+			mem.put(rec + 11 + k, mem.byte(rec + 7 + k))
+		mem.put(rec + 14, mem.byte(rec + 10) & 3)
+		var flags := mem.byte(rec)
+		mem.put(rec, (flags & 0xC7) | (0x08 if flags & 0x04 else 0))
+		mem.put(rec + 0x1C, 0)
+	for x in range(0, t.triggers_end, 7):
+		mem.put(mem.word(t.triggers + 2 + x), mem.byte(t.triggers + 4 + x))
+	for i in 8:
+		mem.put(0x0194 + i, 0)              # progress counters, one per screen
+
+
+# --- switches, walls, destroyed groups ---
+
+func switch_on(i: int) -> bool:
+	return mem.byte(0x1200 + i) != 0
+
+
+func solid(flags: int) -> bool:
+	return flags & 0x3F == 0 or not switch_on(flags & 0x3F)
+
+
+func _list_start(kind: int, n: int) -> int:
+	var a := int(level.data.tables.walls[kind])
+	for s in n:
+		while mem.byte(a) != 0xFF:
+			a += 4
+		a += 1
+	return a
+
+
+## The screen's wall lists as they are now: [x, y0, y1, flags, address] per entry.
+func refresh_walls() -> void:
+	var walls := {}
+	for k in 4:
+		var a := _list_start(k, screen)
+		var list := []
+		while mem.byte(a) != 0xFF:
+			list.append([mem.byte(a), mem.byte(a + 1), mem.byte(a + 2), mem.byte(a + 3), a])
+			a += 4
+		walls[WALL_KINDS[k]] = list
+	level.screen(screen).walls = walls
+
+
+## A group of the screen's objects is destroyed ($A836): its override tiles go in.
+func destroy_group(group: int) -> void:
+	var s := level.screen(screen)
+	for o in s.tile_overrides:
+		if _group_of(o) == group:
+			mem.put(0x0100 + int(o.flag), 0xFF)
+	draw_overrides()
+
+
+func _group_of(o: Dictionary) -> int:
+	return int(o.flag) - mem.byte(int(level.data.tables.ovl_flagbase) + screen)
+
+
+## Map tiles of destroyed groups (the screen draw at $C68A does the same).
+func draw_overrides() -> void:
+	for o in level.screen(screen).tile_overrides:
+		if mem.byte(0x0100 + int(o.flag)):
+			_map.set_cell(Vector2i(int(o.col), int(o.row)), 0, level.atlas_coords(int(o.tile)))
+
+
+# --- screens ---
+
+func enter_screen(n: int) -> void:
+	screen = n
+	for cell in _overlay:
+		_overlay[cell].queue_free()
+	_overlay.clear()
+	_chars.clear()
+	refresh_walls()
+	draw_overrides()
+	_doors_enter()
+	_on_enter()
+
+
+func tick() -> void:
+	clock += 1
+	_door_clock += 1
+	if _door_clock >= SPEED_DOORS:
+		_door_clock = 0
+		_doors_move()
+	_on_update()
+	_doors_auto_close()
+	_doors_redraw()
+
+
+## Level 1's screen routines (on_enter / on_update in level.json).
+func _on_enter() -> void:
+	if level.name != "level1":
+		return
+	var s := level.screen(screen)
+	match s.on_enter:
+		"$7F40":
+			if mem.byte(0x0140) & mem.byte(0x0141) == 0:
+				_door_state(1, _door_state(1) & 0xDF)
+
+
+func _on_update() -> void:
+	if level.name != "level1":
+		return
+	var hx := (player.x - 256) >> 1
+	var busy := false               # actions 10/11 (going through a door) are not ported yet
+	match level.screen(screen).on_update:
+		"$7F70":
+			# screen 0: the door on the right opens once the capsules are gone ($BC30)
+			if hx >= 0x87:
+				if mem.byte(0xBC30):
+					open_door(0)
+					mem.put(0x1280 + first_door, 0)
+			else:
+				close_door(0)
+		"$7F89":
+			if busy or mem.byte(0x1280 + first_door):
+				return
+			if player.y >= 0xA0 and hx >= 0x32 and hx < 0x47:
+				if mem.byte(0xBC31):
+					open_door(0)
+			else:
+				close_door(0)
+		"$7FB6":
+			if busy:
+				return
+			if player.y < 0x70 and hx < 0x44:
+				open_door(0)
+			else:
+				close_door(0)
+
+
+# --- breakable objects and progress ---
+
+## An attack probe hit wall entry `address` ($803F..$804B): run the screen's handler for it.
+## `code`: $44 punch / kick, $46 flip, $84 shot. Returns true if a handler took the hit.
+func hit_entry(address: int, code: int) -> bool:
+	for h in level.screen(screen).handlers:
+		if Memory.addr(h.key[0]) == address or Memory.addr(h.key[1]) == address:
+			match Memory.addr(h.handler):
+				t.handler_breakable:
+					return _breakable(int(h.arg), code)
+				_:
+					push_warning("screen handler %s not ported" % h.handler)
+					return false
+	return false
+
+
+## $B1C2
+func _breakable(x: int, code: int) -> bool:
+	var b: int = t.breakables + x
+	var info: int = t.break_info + x
+	if code & mem.byte(b) & 0xC0 == 0:
+		return false
+	var needs := mem.byte(b + 2)
+	if needs < 0x80 and not switch_on(needs):
+		player.show_effect(0x0A, mem.byte(info + 2) * 2 + 256, mem.byte(info + 3))
+		return true                          # not yet: a spark and nothing else
+	var at_x := mem.byte(info + 2) * 2 + 256
+	var at_y := mem.byte(info + 3)
+	var hp := mem.byte(b + 1) - (code & 0x3F)
+	if hp > 0:
+		mem.put(b + 1, hp)
+		player.show_effect(0x0A, at_x, at_y)         # a spark: not broken yet
+		return true
+	mem.put(b + 1, 0)
+	player.show_effect(1, at_x, at_y)                # $B22D: it bursts
+	mem.put(0x1200 + mem.byte(info + 1), 0xFF)
+	destroy_group(mem.byte(info))
+	player.add_score((mem.byte(b + 3) >> 4) * 100)
+	add_progress((mem.byte(b + 3) & 0x0F) * 2)
+	refresh_walls()
+	return true
+
+
+## $B0FA: add to this screen's counter; triggers fire as it passes their threshold.
+func add_progress(amount: int) -> void:
+	var old := mem.byte(0x0194 + screen)
+	var now := mini(old + amount, 0xFF)
+	mem.put(0x0194 + screen, now)
+	for x in range(0, t.triggers_end, 7):
+		var e: int = t.triggers + x
+		if mem.byte(e) != screen:
+			continue
+		var at := mem.byte(e + 1)
+		if now >= at and old < at:
+			mem.put(mem.word(e + 2), mem.byte(e + 5))
+	refresh_walls()
+
+
+# --- doors ---
+
+func _door_state(i: int, v: int = -1) -> int:
+	var a := 0x1240 + first_door + i
+	if v >= 0:
+		mem.put(a, v)
+	return mem.byte(a)
+
+
+## $87A2
+func open_door(i: int) -> void:
+	var s := _door_state(i)
+	_door_state(i, (s & 0x1F) | 0x60)
+
+
+## $87B6
+func close_door(i: int) -> void:
+	var s := _door_state(i)
+	var f := s & 0x1F
+	if f != 0 and f == mem.byte(0x1260 + first_door + i):
+		_door_state(i, f | 0xA0)
+
+
+## $BFE1: the screen's doors (sorted by screen in the table) get their size and a redraw.
+func _doors_enter() -> void:
+	var x := 0
+	while x < 0x19 and mem.byte(t.doors + x * 8) < screen:
+		x += 1
+	first_door = x
+	while x < 0x19 and mem.byte(t.doors + x * 8) == screen:
+		var type := mem.byte(t.doors + x * 8 + 1)
+		mem.put(0x1260 + x, mem.byte(t.door_frames + type))
+		mem.put(0x1240 + x, mem.byte(0x1240 + x) | 0x20)
+		x += 1
+	end_door = x
+
+
+## $B5E4: a closing door that someone stands in opens again; others move a row.
+func _doors_move() -> void:
+	for x in range(first_door, end_door):
+		var s := mem.byte(0x1240 + x)
+		var mode := s & 0xC0
+		if mode == 0x80:
+			if _doorway_busy(x):
+				var timer := (mem.byte(0x1280 + x) + 0x32) & 0xFF
+				mem.put(0x1280 + x, timer if timer else 0xFF)
+				mem.put(0x1240 + x, (s & 0x1F) | 0x60)
+				continue
+			var f := s & 0x1F
+			if f == 0:
+				mem.put(0x1240 + x, 0)
+			else:
+				f -= 1
+				if f == 0:
+					mem.put(0x1280 + x, 0)
+				mem.put(0x1240 + x, f | 0xA0)
+		elif mode == 0x40:
+			var f := s & 0x1F
+			if f != mem.byte(0x1260 + x):
+				mem.put(0x1240 + x, (f + 1) | 0x60)
+
+
+## Is the player or an actor in the doorway (box from the door's wall entry)?
+func _doorway_busy(x: int) -> bool:
+	var e: int = t.doors + x * 8
+	var off := mem.byte(e + 6)
+	if off == 0xFF:
+		return false
+	var w := _list_start(1, screen) + off
+	var x0 := mem.byte(w)
+	var x1 := x0 + 2
+	var y0 := mem.byte(w + 1)
+	var y1 := (mem.byte(w + 2) + 8) & 0xFF
+	var p := player.probe_box(player.current_probe())
+	var px0 := (p.position.x - 256) >> 1
+	var px1 := (p.end.x - 256) >> 1
+	if px1 >= x0 and px0 < x1 and p.end.y >= y0 and p.position.y < y1:
+		return true
+	for a in actors.actors:
+		if a and a.bottom >= y0 and a.top < y1 and a.left < x1 * 2 + 256 \
+				and a.right >= x0 * 2 + 256:
+			return true
+	return false
+
+
+## $B899: an open door shuts by itself after 150 frames.
+func _doors_auto_close() -> void:
+	for x in range(first_door, end_door):
+		var timer := mem.byte(0x1280 + x)
+		if timer and mem.byte(0x1240 + x) & 0xC0 == 0x40 and (clock - timer) & 0xFF >= 0x96:
+			close_door(x - first_door)
+
+
+## $B707: redraw changed doors as characters and resize their wall lines.
+func _doors_redraw() -> void:
+	var changed := false
+	for x in range(first_door, end_door):
+		var s := mem.byte(0x1240 + x)
+		if s & 0x20 == 0:
+			continue
+		mem.put(0x1240 + x, s & 0xDF)
+		changed = true
+		var e: int = t.doors + x * 8
+		var type := mem.byte(e + 1)
+		var ch := mem.byte(e + 2)
+		var colour := mem.byte(e + 3)
+		var cell := mem.word(e + 4) - 0x0400 - 1
+		var rows := mem.byte(0x1260 + x)
+		var frame := s & 0x1F
+		var v := ((6 - frame) * 8) & 0xFF
+		for pair in [[mem.byte(e + 6), 1], [mem.byte(e + 7), 0]]:
+			if pair[0] != 0xFF:
+				var w: int = _list_start(pair[1], screen) + pair[0]
+				mem.put(w + 2, mem.byte(w + 1) + v)
+		var width := mem.byte(t.door_widths + type)
+		var src := -1
+		if type in [3, 6, 8, 11]:
+			src = ch + width * frame
+		for r in rows:
+			var remaining := rows - r
+			if frame >= remaining:
+				if type < 2:
+					_set_char(cell + 1, _char_at(cell))
+				else:
+					for k in width:
+						_set_char(cell + 1 + k, [0, _char_at(cell + 1 + k)[1]])
+			else:
+				for k in width:
+					var code := ch
+					if src >= 0:
+						code = mem.byte(t.door_chars + src)
+						src += 1
+					_set_char(cell + 1 + k, [code, colour])
+			cell += 40
+	if changed:
+		refresh_walls()
+
+
+## The character at a screen cell: a door's, or the map's.
+func _char_at(cell: int) -> Array:
+	if _chars.has(cell):
+		return _chars[cell]
+	var row := cell / 40 - 5
+	var col := cell % 40
+	if row < 0:
+		return [0, 0]
+	var tile := _map.get_cell_atlas_coords(Vector2i(col / 4, row / 4))
+	var n := tile.y * int(level.data.atlas_columns) + tile.x
+	var td: Dictionary = level.tiles[n]
+	return [int(td.chars[row % 4][col % 4]), int(td.colours[row % 4][col % 4])]
+
+
+func _set_char(cell: int, value: Array) -> void:
+	_chars[cell] = value
+	if not _overlay.has(cell):
+		var sp := Sprite2D.new()
+		sp.centered = false
+		sp.position = Vector2((cell % 40) * 8, (cell / 40) * 8)
+		add_child(sp)
+		_overlay[cell] = sp
+	_overlay[cell].texture = _char_texture(int(value[0]), int(value[1]) & 15)
+
+
+func _char_texture(code: int, colour: int) -> Texture2D:
+	var s := level.screen(screen)
+	var key := "%d_%d_%d" % [int(s.gfx_set) * 1000 + int(s.palette), code, colour]
+	if _textures.has(key):
+		return _textures[key]
+	var charset: PackedByteArray = level.charset(int(s.gfx_set))
+	var bg := [int(s.colours[0]), int(s.colours[1]), int(s.colours[2])]
+	var img := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
+	var pal := C64Sprites.PALETTE
+	for y in 8:
+		var bits := charset[code * 8 + y]
+		for px in 8:
+			var c: Color
+			if colour & 8:
+				var v := (bits >> (6 - (px & 6))) & 3
+				c = pal[[bg[0], bg[1], bg[2], colour & 7][v]]
+			else:
+				c = pal[colour] if (bits >> (7 - px)) & 1 else pal[bg[0]]
+			img.set_pixel(px, y, c)
+	var tex := ImageTexture.create_from_image(img)
+	_textures[key] = tex
+	return tex

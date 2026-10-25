@@ -20,6 +20,7 @@ var debug_lines := false
 @onready var player: Player = $Player
 @onready var actors: Actors = $Actors
 @onready var status: StatusBar = $Status
+@onready var state: LevelState = $LevelState
 @onready var label: Label = $Label
 @onready var lines: Node2D = $Lines
 
@@ -32,10 +33,12 @@ func _ready() -> void:
 	player.exit_zone.connect(_on_exit)
 	player.out_of_energy.connect(_on_out_of_energy)
 	var mem := Memory.load_level(name)
+	state.setup(level, mem, player, actors, map)
 	actors.setup(level, mem, player.sprites, player)
+	actors.state = state
 	status.setup(mem, player)
 	player.actors = actors
-	player.switches = actors.switches
+	player.state = state
 	lines.draw.connect(_draw_lines)
 	if start_screen >= 0:
 		_enter_screen(start_screen)
@@ -79,6 +82,10 @@ func _parse_test_args() -> void:
 				_enter_screen(int(kv[1]))
 			"debug":
 				debug_lines = true
+			"weapon":
+				player.weapon = int(kv[1])
+			"no-actors":
+				actors.enabled = false
 
 
 func _scripted_joystick() -> int:
@@ -101,6 +108,7 @@ func _physics_process(_delta: float) -> void:
 			return
 	player.tick(j)
 	actors.tick()
+	state.tick()
 	status.tick()
 	if not _script.is_empty():
 		_trace.append({"f": _frame, "in": j, "x": player.x, "y": player.y, "pose": player.view.pose,
@@ -151,6 +159,7 @@ func _key(k: Key) -> bool:
 func _enter_screen(n: int) -> void:
 	screen = n
 	level.fill(map, n)
+	state.enter_screen(n)
 	player.screen = level.screen(n)
 	actors.enter_screen(n)
 	lines.queue_redraw()
@@ -206,3 +215,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F1:
 		debug_lines = not debug_lines
 		lines.queue_redraw()
+	elif event is InputEventKey and event.pressed:
+		# the C64 keys ($98A6): F3 fists, F7 gun, F5 power punch
+		match event.keycode:
+			KEY_F3:
+				player.weapon = 0
+			KEY_F7:
+				player.weapon = 1
+			KEY_F5:
+				player.weapon = 2

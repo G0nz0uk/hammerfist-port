@@ -27,7 +27,8 @@ var actors: Array[Actor] = []        # index = actor number, null when free
 var order: Array[int] = []           # $12D9: draw order, first = frontmost
 var slots: Array[Dictionary] = []    # $12A0: the screen's objects waiting to (re)spawn
 var clock := 0                       # $3A/$3B
-var switches := {}                   # $1200
+var state: LevelState                # switches, live wall lists
+var enabled := true                  # tests can switch spawning off
 var last_hit_from_left := false      # $B5: the last actor the player ran into was on the left
 
 
@@ -39,13 +40,6 @@ func setup(level_data: LevelData, mem_image: Memory, sprite_data: C64Sprites,
 	player = the_player
 	tables = TABLES.get(level.name, TABLES.level1)
 	actors.resize(MAX_ACTORS)
-	# level start: every object begins at its start position (record bytes 7-10 -> 11-14)
-	for sc in level.data.screens:
-		for o in sc.objects:
-			var rec := Memory.addr(o.address)
-			for k in 3:
-				mem.put(rec + 11 + k, mem.byte(rec + 7 + k))
-			mem.put(rec + 14, mem.byte(rec + 10) & 3)
 
 
 ## Screen entry ($A0F3): forget the actors, queue the screen's objects.
@@ -104,6 +98,8 @@ func _used_sprites() -> int:
 
 
 func _spawn() -> void:
+	if not enabled:
+		return
 	var used := _used_sprites()
 	if used >= 4:
 		return
@@ -223,7 +219,7 @@ func reverse_y(a: Actor) -> void:
 
 
 func _solid(flags: int) -> bool:
-	return flags & 0x3F == 0 or not switches.get(flags & 0x3F, false)
+	return state.solid(flags)
 
 
 ## $1431 with the actor's box ($9865): a wall line inside the box's width.
@@ -477,14 +473,9 @@ func _faller(a: Actor, speed: int) -> void:
 func _floor_hit(a: Actor) -> Dictionary:
 	var l := a.half_left()
 	var r := a.half_right()
-	var address := int(level.data.tables.walls[2])
-	for s in screen:
-		address += 4 * level.screen(s).walls.floors.size() + 1
-	var list: Array = level.screen(screen).walls.floors
-	for k in list.size():
-		var f: Array = list[k]
+	for f in level.screen(screen).walls.floors:
 		if r >= f[0] and l < f[2] and a.bottom >= f[1] and a.top < f[1] and _solid(f[3]):
-			return {"index": k, "address": address + 4 * k}
+			return {"address": f[4]}
 	return {}
 
 
@@ -531,7 +522,7 @@ func _thrown_init(a: Actor) -> bool:
 func _path_init(a: Actor) -> bool:
 	var p := mem.word(a.rec + 0x16)
 	while mem.byte(p) != 0xFF:
-		if not switches.get(mem.byte(p), false):
+		if not state.switch_on(mem.byte(p)):
 			a.x = mem.byte(p + 1) * 2 + 256
 			a.y = mem.byte(p + 2)
 			a.path_vx = mem.byte(p + 3)

@@ -7,6 +7,7 @@ Writes to game/levels/<level name>/, and lists the level in game/levels/index.js
   level.json          screens (tile grids, palette index, overrides, objects ...)
   tiles_<n>.png       one 32x32-per-tile atlas per distinct screen palette and gfx set,
                       16 tiles per row, tile number = row * 16 + column
+  (level.json also gets "charsets": the 2KB playfield charset of each gfx set, hex)
 """
 import json
 import re
@@ -122,6 +123,9 @@ def main():
                       tile, charset, colours)
         img.save(out / f"tiles_{n}.png")
 
+    # the playfield charsets, for things drawn as characters (doors)
+    sets = max(sc["gfx_set"] for sc in level["screens"]) + 1
+    level["charsets"] = [screen_charset(mem, cs, swap, g).hex() for g in range(sets)]
     level["charset"] = f"${cs:04X}"
     level["tile_count"] = len(tiles)
     level["atlas_columns"] = ATLAS_COLS

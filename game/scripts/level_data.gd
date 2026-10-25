@@ -7,7 +7,9 @@ const TILE_SIZE := Vector2i(32, 32)
 
 var name: String
 var data: Dictionary
+var tiles: Array = []               # tiles.json: chars and colours of each 4x4 tile
 var tile_sets: Array[TileSet] = []
+var _charsets := {}
 
 
 static func names() -> Array:
@@ -19,6 +21,7 @@ static func load_level(level_name: String) -> LevelData:
 	l.name = level_name
 	var dir := LEVELS_DIR + level_name + "/"
 	l.data = JSON.parse_string(FileAccess.get_file_as_string(dir + "level.json"))
+	l.tiles = JSON.parse_string(FileAccess.get_file_as_string(dir + "tiles.json")).tiles
 	for i in l.data.palettes.size():
 		l.tile_sets.append(l._make_tile_set(load(dir + "tiles_%d.png" % i)))
 	return l
@@ -42,6 +45,17 @@ func _make_tile_set(texture: Texture2D) -> TileSet:
 	tile_set.tile_size = TILE_SIZE
 	tile_set.add_source(source, 0)
 	return tile_set
+
+
+## The playfield charset of gfx set `g` (2KB).
+func charset(g: int) -> PackedByteArray:
+	if not _charsets.has(g):
+		_charsets[g] = String(data.charsets[g]).hex_decode()
+	return _charsets[g]
+
+
+func atlas_coords(n: int) -> Vector2i:
+	return _atlas_coords(n)
 
 
 func _atlas_coords(n: int) -> Vector2i:
