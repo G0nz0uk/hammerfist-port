@@ -4,8 +4,9 @@
 1. **Version 1:** a faithful, fully playable port, with all sprites, animation
    and music working, using the original graphics.
 2. **Version 2** (only once v1 works well): improved graphics, in two stages:
-   first a higher-resolution version of the original graphics, then more
-   detail and colours. The owner wants to direct the style, so ask and
+   first a higher-resolution version of the original graphics (no chunky
+   double-wide C64 pixels, but still a pixel-art game), then more detail and
+   colours. The owner wants to direct the style, so ask and
    propose; don't decide it. Groundwork: export every sprite, tile, status bar
    and title graphic to editable PNGs that the game uses when present, and
    render at a higher resolution while gameplay stays in C64 coordinates.
@@ -14,6 +15,9 @@ Plan for v1: sprites and animation → player movement and combat → enemies
 and objects (from level.json) → screen transitions and level loading →
 energy, score and status bar → music and sound (rip the SID tunes from the
 game and render them for Godot) → title-to-game flow, game over, high scores.
+
+When v1 is done: tag it in git (v1.0), make a backup zip, and branch v2 and any
+other experiments from that tag, so the faithful port stays the template.
 
 ## Running it
 - Open Godot 4.7.2, import `game/project.godot`, press F5.
