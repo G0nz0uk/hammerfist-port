@@ -39,6 +39,15 @@ func texture(table: String, n: int, colour: int) -> Texture2D:
 	return _cache[key]
 
 
+## Texture for frame data that is not in the tables (e.g. a frame with a letter drawn in);
+## `key` names it in the cache.
+func texture_from(frame: Dictionary, colour: int, key: String) -> Texture2D:
+	key = "%s_%d" % [key, colour]
+	if not _cache.has(key):
+		_cache[key] = ImageTexture.create_from_image(_render(frame, colour))
+	return _cache[key]
+
+
 func _render(frame: Dictionary, colour: int) -> Image:
 	var bytes: PackedByteArray = String(frame.data).hex_decode()
 	var colours := [Color.TRANSPARENT, PALETTE[int(data.mc0)], PALETTE[colour], PALETTE[int(data.mc1)]]

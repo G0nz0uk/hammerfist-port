@@ -62,6 +62,7 @@ var _trace_path := ""
 var _shots := ""
 var _trace: Array = []
 var _frame := 0
+var _kill_at := -1                     # test: every actor dies on this frame
 
 
 func _parse_test_args() -> void:
@@ -91,6 +92,8 @@ func _parse_test_args() -> void:
 				player.weapon = int(kv[1])
 			"no-actors":
 				actors.enabled = false
+			"kill-at":
+				_kill_at = int(kv[1])
 			"poke":
 				var av: PackedStringArray = kv[1].split(",")
 				actors.mem.put(av[0].hex_to_int(), av[1].hex_to_int())
@@ -114,6 +117,10 @@ func _physics_process(_delta: float) -> void:
 				FileAccess.open(_trace_path, FileAccess.WRITE).store_string(JSON.stringify(_trace))
 			get_tree().quit()
 			return
+	if _frame == _kill_at:
+		for a in actors.actors:
+			if a:
+				actors.die(a)
 	player.tick(j)
 	actors.tick()
 	state.tick()

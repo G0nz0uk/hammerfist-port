@@ -729,6 +729,9 @@ func _hurt(a: Actor, damage: int, box: Rect2i) -> void:
 		if a.hp < damage:
 			a.hp = 0
 			die(a)
+			# $A7C1: a kill counts towards the screen's goal while the enemy still counts
+			if mem.byte(a.rec + 27) & 0x7F >= a.deaths:
+				state.add_progress(1)
 			return
 		a.hp -= damage
 	if a.flags & 0x20 == 0:
@@ -862,6 +865,43 @@ func _collect(a: Actor) -> void:
 
 # --- drawing ($AB0F, $AC42) ---
 
+## $A01D: on its first frame a pickup gets its item's letter (E, L, B ...) drawn into the
+## sprite: 12 rows of the middle byte (and, for item 0, of the left byte too) are masked
+## ($A2F2) and filled from the letter table ($A29E), starting at $A28C[item].
+var _letters := -1
+
+
+func _lettered(frame: int, item: int) -> Dictionary:
+	if _letters < 0:
+		var b := mem.bytes
+		var at := b.find(0xBE)
+		while at >= 0:
+			if b[at + 3] == 0xA0 and b[at + 4] == 0x10 and b[at + 5] == 0xB1 and b[at + 6] == 0x1E 					and b[at + 7] == 0x3D and b[at + 10] == 0x1D:
+				break
+			at = b.find(0xBE, at + 1)
+		_letters = at
+	var code := _letters
+	var start := mem.word(code + 1)
+	var masks := mem.word(code + 8)
+	var glyphs := mem.word(code + 11)
+	var src: Dictionary = sprites.data.frames_a[frame]
+	var data: PackedByteArray = String(src.data).hex_decode()
+	var x := mem.byte(start + item)
+	var y := 0x10
+	while true:
+		while y < 0x32:
+			if y < data.size():
+				data[y] = (data[y] & mem.byte(masks + x)) | mem.byte(glyphs + x)
+			x += 1
+			y += 3
+		if x == 0x0C:
+			x = 0x48
+			y = 0x0F
+			continue
+		break
+	return {"multi": src.multi, "data": data.hex_encode()}
+
+
 func draw_actor(a: Actor) -> void:
 	a.update_box()
 	var pose := mem.word(a.anim + a.anim_i)
@@ -891,7 +931,11 @@ func draw_actor(a: Actor) -> void:
 		if a.hit_time > 0:
 			colour = 1
 		var at := Vector2(a.x + dx - 280, ((a.y + dy) & 0xFF) - 51)
-		a.show_piece(n * 2, sprites.texture("a", frame, colour), at, mirror)
+		var tex := sprites.texture("a", frame, colour)
+		if a.state == 0xFC and a.anim_i == 0 and n == 0 and tex:
+			var item := a.item - 8 if a.item >= 8 else a.item
+			tex = sprites.texture_from(_lettered(frame, item), colour, "a%d_item%d" % [frame, item])
+		a.show_piece(n * 2, tex, at, mirror)
 		a.show_piece(n * 2 + 1, sprites.texture("a", below, colour) if below >= 0 else null,
 			at + Vector2(0, 21), mirror)
 		n += 1
