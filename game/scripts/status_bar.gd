@@ -43,6 +43,14 @@ var _textures := {}
 func setup(memory: Memory, the_player: Player) -> void:
 	mem = memory
 	player = the_player
+	# above the raster split the sprites belong to the status bar: the game's own sprites
+	# go behind it (a player riding a lift to the top is hidden but for the feet)
+	z_index = 1
+	var back := ColorRect.new()
+	back.color = Color.BLACK
+	back.size = Vector2(COLS * 8, ROWS * 8)
+	back.show_behind_parent = true
+	add_child(back)
 	screen = mem.bytes.slice(SCREEN, SCREEN + COLS * ROWS)
 	colours = mem.bytes.slice(COLOURS, COLOURS + COLS * ROWS)
 	_routine = _find(SIGNATURE) - 2

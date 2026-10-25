@@ -389,17 +389,23 @@ func _through_door(a: Actor) -> void:
 	draw_actor(a)
 
 
-## $AB62: drop in from the top of the screen, 8 lines a frame, until on a floor.
+## $AB62: drop in from the top of the screen: on each step of its animation it falls 8
+## lines, or as many as it can before a floor (or its lowest point); none left: landed.
 func _drop_in(a: Actor) -> void:
-	var walls: Dictionary = level.screen(screen).walls
-	for i in 8:
-		a.y += 1
-		a.update_box()
-		if _hits_line(a, walls.floors) or a.y >= a.ymax:
-			a.y -= 1
+	if animate(a) != 0:
+		var walls: Dictionary = level.screen(screen).walls
+		var oy := a.y
+		var step := 8
+		while step > 0:
+			a.y = oy + step
+			a.update_box()
+			if not _hits_line(a, walls.floors) and a.y < a.ymax:
+				break
+			a.y = oy
+			step -= 1
+		if step == 0:
 			a.state = 0
-			break
-	a.update_box()
+		a.update_box()
 	draw_actor(a)
 
 

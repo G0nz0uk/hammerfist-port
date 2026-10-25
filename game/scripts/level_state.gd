@@ -85,8 +85,9 @@ func _find_tables() -> void:
 	var brk := _find([0xAA, 0xA5, 0xBA, 0x3D])
 	t.handler_breakable = brk
 	t.break_info = mem.word(brk + 0x37) - 1             # $752A: group, switch, x/2, y
-	# $BFE3: CPX #$19 / BCS / JSR / LDA $6AAF,Y: doors of the screen
-	var d := _find([0xE0, 0x19, 0xB0, 0x35, 0x20])
+	# $BFE3: CPX #$19 / BCS / JSR / LDA $6AAF,Y: doors of the screen (the count differs)
+	var d := _find([0xE0, -1, 0xB0, 0x35, 0x20])
+	t.door_count = mem.byte(d + 1)
 	t.doors = mem.word(d + 8)                           # $6AAF: 8-byte entries
 	t.door_frames = mem.word(d + 0x1B)                  # $B830: rows per door type
 	# $B707: LDX $99 / CPX $9A / BNE / RTS / LDA $1240,X / AND #$20: door redraw
@@ -684,10 +685,10 @@ func close_door(i: int) -> void:
 ## $BFE1: the screen's doors (sorted by screen in the table) get their size and a redraw.
 func _doors_enter() -> void:
 	var x := 0
-	while x < 0x19 and mem.byte(t.doors + x * 8) < screen:
+	while x < t.door_count and mem.byte(t.doors + x * 8) < screen:
 		x += 1
 	first_door = x
-	while x < 0x19 and mem.byte(t.doors + x * 8) == screen:
+	while x < t.door_count and mem.byte(t.doors + x * 8) == screen:
 		var type := mem.byte(t.doors + x * 8 + 1)
 		mem.put(0x1260 + x, mem.byte(t.door_frames + type))
 		mem.put(0x1240 + x, mem.byte(0x1240 + x) | 0x20)

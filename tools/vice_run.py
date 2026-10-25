@@ -5,6 +5,7 @@ Usage:  python tools/vice_run.py <input.json> <out.json> [--actors] [--keep]
             [--entrance=N] [--poke=addr:val,addr:val]   (hex; e.g. --poke=45:01)
             [--watch=addr,addr]                         (hex: logs those bytes too)
             [--screenshot=file.png]                     (the screen at the end)
+            [--poke-at=frame:addr:val,...]              (frame decimal, addr/val hex)
 --entrance moves the player to entrance N (another screen) with the game's own
 screen change before recording; --poke writes memory first.
 input:  [[frames, joy], ...], joy a $DC00 byte (255 idle, 251 left, 247 right, 239 fire,
@@ -116,7 +117,7 @@ def actor_state(mon):
     return actors
 
 
-def record(mon, script, with_actors, watch=(), screenshot=None):
+def record(mon, script, with_actors, watch=(), screenshot=None, poke_at=()):
     log = []
     mon.pause()
     mon.cmd("bank ram")
@@ -126,6 +127,9 @@ def record(mon, script, with_actors, watch=(), screenshot=None):
     for frames, joy in script:
         mon.cmd(f"> {JOY:04x} {joy:02x}")
         for _ in range(frames):
+            for f, a, v in poke_at:
+                if f == frame:
+                    mon.cmd(f"> {a:04x} {v:02x}")
             mon.go()
             rec = player_state(mon)
             if with_actors:
@@ -189,8 +193,10 @@ def main():
         if entrance is not None or pokes:
             setup(mon, entrance, pokes)
         watch = [int(a, 16) for a in opts.get("watch", "").split(",") if a]
-        json.dump(record(mon, script, "--actors" in sys.argv, watch, opts.get("screenshot")),
-                  open(out, "w"))
+        poke_at = [tuple(int(x, 16) if i else int(x) for i, x in enumerate(p.split(":")))
+                   for p in opts.get("poke-at", "").split(",") if p]
+        json.dump(record(mon, script, "--actors" in sys.argv, watch, opts.get("screenshot"),
+                         poke_at), open(out, "w"))
     finally:
         if "--keep" not in sys.argv:
             vice.kill()
