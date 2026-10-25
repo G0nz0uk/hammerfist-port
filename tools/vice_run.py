@@ -3,6 +3,7 @@ connection (VICE's text monitor serves a single client and stalls on a closed on
 
 Usage:  python tools/vice_run.py <input.json> <out.json> [--actors] [--keep]
             [--entrance=N] [--poke=addr:val,addr:val]   (hex; e.g. --poke=45:01)
+            [--watch=addr,addr]                         (hex: logs those bytes too)
 --entrance moves the player to entrance N (another screen) with the game's own
 screen change before recording; --poke writes memory first.
 input:  [[frames, joy], ...], joy a $DC00 byte (255 idle, 251 left, 247 right, 239 fire,
@@ -109,11 +110,12 @@ def actor_state(mon):
         actors.append({"x": g(0x130A, i) | g(0x130E, i) << 8, "y": g(0x1312, i),
                        "state": g(0x131A, i), "facing": g(0x1316, i),
                        "anim": g(0x1322, i) | g(0x1326, i) << 8, "i": g(0x132A, i),
-                       "vx": signed(g(0x1362, i)), "vy": signed(g(0x1366, i))})
+                       "vx": signed(g(0x1362, i)), "vy": signed(g(0x1366, i)),
+                       "hp": g(0x133A, i)})
     return actors
 
 
-def record(mon, script, with_actors):
+def record(mon, script, with_actors, watch=()):
     log = []
     mon.pause()
     mon.cmd("bank ram")
@@ -127,6 +129,8 @@ def record(mon, script, with_actors):
             rec = player_state(mon)
             if with_actors:
                 rec["actors"] = actor_state(mon)
+            for a in watch:
+                rec[f"{a:04x}"] = mem(mon, a, 1)[0]
             rec["f"] = frame
             rec["in"] = joy
             log.append(rec)
@@ -181,7 +185,8 @@ def main():
         into_play(mon)
         if entrance is not None or pokes:
             setup(mon, entrance, pokes)
-        json.dump(record(mon, script, "--actors" in sys.argv), open(out, "w"))
+        watch = [int(a, 16) for a in opts.get("watch", "").split(",") if a]
+        json.dump(record(mon, script, "--actors" in sys.argv, watch), open(out, "w"))
     finally:
         if "--keep" not in sys.argv:
             vice.kill()

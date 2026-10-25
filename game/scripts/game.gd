@@ -4,7 +4,8 @@ extends Node2D
 ## like the C64. Keyboard: arrows or WASD to move, Space / Ctrl / Z for fire.
 ## Joypad: d-pad or left stick, A / X for fire. Up (no fire) swaps Hammerfist and Metalisis.
 ## F1 changes the sound (music / effects / off, as on the C64), F2 shows the collision
-## lines, F9 toggles unlimited energy (dev), Esc goes back to the title screen.
+## lines, Esc goes back to the title screen. Dev keys: F9 unlimited energy and ammo,
+## Page Up / Page Down the previous / next screen, F8 completes the screen's goal.
 
 const TITLE_SCENE := "res://title.tscn"
 const STICK_DEAD_ZONE := 0.5
@@ -29,6 +30,9 @@ var debug_lines := false
 
 func _ready() -> void:
 	Engine.physics_ticks_per_second = 50
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--level="):
+			start_level = int(arg.get_slice("=", 1)) - 1
 	var name: String = LevelData.names()[start_level]
 	level = LevelData.load_level(name)
 	player.sprites = C64Sprites.load_level(name)
@@ -67,7 +71,7 @@ var _trace_path := ""
 var _shots := ""
 var _trace: Array = []
 var _frame := 0
-var _kill_at := -1                     # test: every actor dies on this frame
+var _kill_at := -1                     # test: every actor dies every this many frames
 
 
 func _parse_test_args() -> void:
@@ -91,6 +95,9 @@ func _parse_test_args() -> void:
 				player.riding = false
 			"screen":
 				_enter_screen(int(kv[1]))
+			"entrance":
+				_go_to_entrance(int(kv[1]))
+				player.riding = false
 			"debug":
 				debug_lines = true
 			"weapon":
@@ -102,6 +109,10 @@ func _parse_test_args() -> void:
 			"poke":
 				var av: PackedStringArray = kv[1].split(",")
 				actors.mem.put(av[0].hex_to_int(), av[1].hex_to_int())
+
+
+func _actor_trace(a: Actors.Actor) -> Variant:
+	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp}
 
 
 func _scripted_joystick() -> int:
@@ -122,10 +133,10 @@ func _physics_process(_delta: float) -> void:
 				FileAccess.open(_trace_path, FileAccess.WRITE).store_string(JSON.stringify(_trace))
 			get_tree().quit()
 			return
-	if _frame == _kill_at:
+	if _kill_at > 0 and _frame % _kill_at == _kill_at - 1:
 		for a in actors.actors:
-			if a:
-				actors.die(a)
+			if a and a.state & 0x80 == 0 and a.hp != 0xFF:
+				actors._hurt(a, 0x3F, Rect2i())
 	player.tick(j)
 	actors.tick()
 	state.tick()
@@ -134,14 +145,17 @@ func _physics_process(_delta: float) -> void:
 		_trace.append({"f": _frame, "in": j, "x": player.x, "y": player.y, "pose": player.view.pose,
 			"act": player.action, "st": player.step, "face": player.facing, "ph": player.phase,
 			"char": player.character, "morph": player.morph, "dly": player.delay,
-			"screen": screen, "progress": actors.mem.byte(0x0194 + screen),
-			"energy": player.energy.duplicate()})
+			"screen": screen, "progress": actors.mem.byte(0x0194 + screen), "door": actors.mem.byte(0xBC32),
+			"energy": player.energy.duplicate(),
+			"actors": actors.actors.map(_actor_trace)})
 		if _shots and _frame % 10 == 0:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
 	_frame += 1
-	label.text = "%s screen %d  x %d y %d  pose %d  %s" % [level.name, screen + 1, player.x,
-		player.y, player.view.pose, "Hammerfist" if player.character == Player.HAMMERFIST else "Metalisis"]
+	label.text = "%s screen %d  x %d y %d  pose %d  %s  progress %d" % [level.name, screen + 1,
+		player.x, player.y, player.view.pose,
+		"Hammerfist" if player.character == Player.HAMMERFIST else "Metalisis",
+		actors.mem.byte(0x0194 + screen)]
 	label.visible = debug_lines
 
 
@@ -197,6 +211,18 @@ func _go_to_entrance(n: int) -> void:
 	player.y = int(e.y)
 
 
+## Dev: jump to the first entrance of the next (or previous) screen, keeping what the
+## level has done so far.
+func _skip_screen(step: int) -> void:
+	var target := posmod(screen + step, level.screen_count())
+	for i in level.data.entrances.size():
+		if int(level.data.entrances[i].screen) == target:
+			player.action = Player.Act.NONE
+			player.riding = false
+			_go_to_entrance(i)
+			return
+
+
 ## On to the next file, as "NOW LOADING" does.
 func _next_level() -> void:
 	if start_level + 1 < LevelData.names().size():
@@ -207,7 +233,7 @@ func _next_level() -> void:
 
 ## A small corner note while a dev option is on.
 func _show_dev_flags() -> void:
-	dev_label.text = "UNLIMITED ENERGY" if Player.unlimited_energy else ""
+	dev_label.text = "UNLIMITED ENERGY AND AMMO" if Player.unlimited_energy else ""
 
 
 func _on_exit(entrance: int) -> void:
@@ -252,7 +278,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		lines.queue_redraw()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F9:
 		Player.unlimited_energy = not Player.unlimited_energy
+		if Player.unlimited_energy:
+			player.ammo = 99
+			player.power = 99
 		_show_dev_flags()
+	elif event is InputEventKey and event.pressed and event.keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
+		_skip_screen(1 if event.keycode == KEY_PAGEDOWN else -1)
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_F8:
+		state.add_progress(0xFF)               # dev: as if everything here were smashed
 	elif event is InputEventKey and event.pressed:
 		# the C64 keys ($98A6): F3 fists, F7 gun, F5 power punch
 		match event.keycode:

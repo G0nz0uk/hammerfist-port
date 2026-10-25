@@ -125,7 +125,7 @@ var power := 40                # $18 (right counter)
 var danger := 0                # $10: the meter under the eyes
 var special := 0               # $19
 var score := 0                 # $0B-$0D, kept as a plain number
-## Dev option (F9 in the game): energy never goes down.
+## Dev option (F9 in the game): energy, ammo and power never go down.
 static var unlimited_energy := false
 var weapon := 0                # $5B: 0 fists, 1 gun (ammo), 2 power punch (power)
 ## The shot, or the sparkle where something was struck: they share $7D-$84.
@@ -614,7 +614,8 @@ func _gun() -> void:
 				_fire_shot(facing, 0x0C, -2)                     # $8EB5
 			elif step == 8 and weapon == 2 and power and hit_steps == 0 \
 					and joy & toward == 0 and joy & FIRE == 0:
-				power -= 1                                       # $8E72: the punch repeats
+				if not unlimited_energy:
+					power -= 1                                   # $8E72: the punch repeats
 				_wall_hit = false
 				step = 4 if power >= 8 else 2
 		Act.UPPERCUT:
@@ -629,7 +630,8 @@ func _gun() -> void:
 func _fire_shot(direction: int, dx: int, dy: int) -> void:
 	if _wall_hit or ammo == 0 or shot_y != 0:
 		return
-	ammo -= 1
+	if not unlimited_energy:
+		ammo -= 1
 	Sound.effect(Sound.SHOT)
 	shot_dir = direction
 	shot_x = x + (dx if direction & 1 else -dx)
