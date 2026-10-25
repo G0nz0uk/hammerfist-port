@@ -49,6 +49,7 @@ func _ready() -> void:
 		player.y = 100
 	else:
 		_go_to_entrance(0)
+		player.riding = true                   # $69C7: beamed in at the level start
 
 
 	_parse_test_args()
@@ -119,7 +120,9 @@ func _physics_process(_delta: float) -> void:
 	if not _script.is_empty():
 		_trace.append({"f": _frame, "in": j, "x": player.x, "y": player.y, "pose": player.view.pose,
 			"act": player.action, "st": player.step, "face": player.facing, "ph": player.phase,
-			"char": player.character, "morph": player.morph, "dly": player.delay})
+			"char": player.character, "morph": player.morph, "dly": player.delay,
+			"screen": screen, "progress": actors.mem.byte(0x0194 + screen),
+			"energy": player.energy.duplicate()})
 		if _shots and _frame % 10 == 0:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))

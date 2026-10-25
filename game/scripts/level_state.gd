@@ -156,6 +156,16 @@ func refresh_walls() -> void:
 			a += 4
 		walls[WALL_KINDS[k]] = list
 	level.screen(screen).walls = walls
+	# zones too: triggers and the level start rewrite their parameters (e.g. a door's
+	# terminal that shocks, $40, until the screen's goal is met)
+	var range_at := int(level.data.tables.zone_range) + screen
+	var base := int(level.data.tables.zones)
+	var zones := []
+	for i in range(mem.byte(range_at), mem.byte(range_at + 1), 6):
+		var a := base + i
+		zones.append({"x": [mem.byte(a), mem.byte(a + 2)], "y": [mem.byte(a + 1), mem.byte(a + 3)],
+			"type": mem.byte(a + 4), "param": mem.byte(a + 5)})
+	level.screen(screen).zones = zones
 
 
 ## A group of the screen's objects is destroyed ($A836): its override tiles go in.

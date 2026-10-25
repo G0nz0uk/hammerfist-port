@@ -117,7 +117,7 @@ var energy := [0xC0, 0xC0]     # $0E / $0F, 0-$E0
 var state: LevelState          # switches and the live wall lists
 var edges := 0                 # $4D presses since last used (bit set = newly pressed)
 var actors: Actors
-var riding := false            # $93: on a lift or carried
+var riding := false            # $93: beaming in at the start of a level
 var hit_dir := 0               # $BD: knock-back direction (bit 0), bit 1 picks the pose set
 var hit_steps := 0             # $BE: knock-back steps still to go
 var ammo := 40                 # $17 (left counter)
@@ -182,6 +182,20 @@ func _update(input: int) -> void:
 	if not quick and _clock - _last_update < delay:
 		return
 	joy = input
+	if riding:
+		# $8879 / $88FB: hidden, flickering between the two characters, until the
+		# first press of the joystick
+		if morph == 0:
+			morph = 6
+		hold = true
+		if edges & 0x1F == 0:
+			view.visible = false
+			if morph == 4:
+				character ^= 1
+			_show(STAND_POSES[0][character], delay)
+			return
+		riding = false
+		view.visible = true
 	if morph == 4 and action != Act.USE:
 		character ^= 1                     # $88B8 (not at the energy machine)
 	if action != Act.NONE:
