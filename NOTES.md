@@ -6,7 +6,8 @@
 2. **Version 2** (only once v1 works well): improved graphics, in two stages:
    first a higher-resolution version of the original graphics (no chunky
    double-wide C64 pixels, but still a pixel-art game), then more detail and
-   colours. The owner wants to direct the style, so ask and
+   colours, smoother animation and shading. Maybe an in-game switch between the
+   original and the new graphics, and a Steam Deck build of both. The owner wants to direct the style, so ask and
    propose; don't decide it. Groundwork: export every sprite, tile, status bar
    and title graphic to editable PNGs that the game uses when present, and
    render at a higher resolution while gameplay stays in C64 coordinates.
