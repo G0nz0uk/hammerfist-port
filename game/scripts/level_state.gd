@@ -28,6 +28,14 @@ var _chars := {}                # cell -> [char, colour] drawn by doors
 var _textures := {}
 var _door_clock := 0
 var _ending := 0                # $13DC: the level's end sequence is running
+## Tile animations ($C4BA / $C524): up to 24 cells per screen cycle through tiles.
+## groups ($02C0, per object group): $E0 while the group is intact, 0 once destroyed;
+## an animation linked with bit 6 runs only while its group has bits 6-7 set, one linked
+## with bit 7 waits for its group to be non-zero before it starts, and steps flagged $40
+## write their position back into the group.
+const MAX_ANIMS := 24
+var groups := PackedByteArray()
+var _anims: Array[Dictionary] = []
 var _map: TileMapLayer
 
 
@@ -154,6 +162,8 @@ func refresh_walls() -> void:
 func destroy_group(group: int) -> int:
 	var s := level.screen(screen)
 	var fresh := 0
+	if groups.size() > group:
+		groups[group & 0x3F] = 0
 	for o in s.tile_overrides:
 		if _group_of(o) == group:
 			if mem.byte(0x0100 + int(o.flag)) == 0:
@@ -184,12 +194,15 @@ func enter_screen(n: int) -> void:
 	_chars.clear()
 	refresh_walls()
 	draw_overrides()
+	_groups_enter()
+	_anims_enter()
 	_doors_enter()
 	_on_enter()
 
 
 func tick() -> void:
 	clock += 1
+	_anims_tick()
 	_door_clock += 1
 	if _door_clock >= SPEED_DOORS:
 		_door_clock = 0
@@ -208,6 +221,8 @@ func _on_enter() -> void:
 		"$7F40":
 			if mem.byte(0x0140) & mem.byte(0x0141) == 0:
 				_door_state(1, _door_state(1) & 0xDF)
+		"$7F53":
+			groups[1] = 0xE0 if door_open(4) and not switch_on(8) else 0
 
 
 func _on_update() -> void:
@@ -243,12 +258,79 @@ func _on_update() -> void:
 			# screen 7: the last door stays open; switch 8 ends the level ($A19A)
 			if door_open(4) and not switch_on(8):
 				mem.put(0x1280 + first_door + 4, 0)
+				groups[1] = 0xE0
 			if switch_on(8) and _ending == 0:
 				_ending = 1
 	if _ending:
 		_ending += 1
 		if _ending == END_DELAY:
 			level_complete.emit()
+
+
+# --- tile animations ---
+
+## $A0AF: every group starts intact, except those already destroyed.
+func _groups_enter() -> void:
+	groups.resize(64)
+	groups.fill(0xE0)
+	for o in level.screen(screen).tile_overrides:
+		if mem.byte(0x0100 + int(o.flag)):
+			groups[_group_of(o) & 0x3F] = 0
+
+
+func _anims_enter() -> void:
+	_anims.clear()
+	for a in level.data.anims:
+		if int(a.screen) == screen and _anims.size() < MAX_ANIMS:
+			_anims.append({"steps": a.steps, "cell": int(a.cell), "link": int(a.link),
+				"cur": -1, "timer": clock})
+
+
+func _anims_tick() -> void:
+	for a in _anims:
+		var link: int = a.link
+		if link & 0x40 and groups[link & 0x3F] & 0xC0 == 0:
+			continue                                    # its group is gone or paused
+		var steps: Array = a.steps
+		var hold: int
+		if a.cur < 0:
+			if link & 0x80 and groups[link & 0x3F] == 0:
+				continue                                # waiting to be set off
+			a.cur = 0
+			hold = (clock - a.timer) & 0xFF
+		else:
+			hold = int(steps[a.cur].delay)
+			if (clock - a.timer) & 0xFF < hold:
+				continue
+			if not _anim_next(a):
+				continue
+		# steps that last no time are skipped; a last step of no time ends the cycle
+		while int(steps[a.cur].delay) == 0:
+			if steps[a.cur].last:
+				break
+			if not _anim_next(a):
+				break
+		var step: Dictionary = steps[a.cur]
+		if int(step.delay) == 0:
+			continue
+		var cell: int = a.cell
+		_map.set_cell(Vector2i(cell / 5, cell % 5), 0, level.atlas_coords(int(step.tile)))
+		a.timer = (a.timer + hold) & 0xFFFFFFF
+		if step.flag40 and link:
+			groups[link & 0x3F] = (a.cur + 1) | (groups[link & 0x3F] & 0xE0)
+
+
+## $C5AA: on to the next step; after the last one the cycle starts again (or waits).
+func _anim_next(a: Dictionary) -> bool:
+	if a.steps[a.cur].last:
+		var link: int = a.link
+		if link & 0x80 and groups[link & 0x3F] == 0:
+			a.cur = -1
+			return false
+		a.cur = 0
+		return true
+	a.cur += 1
+	return true
 
 
 # --- breakable objects and progress ---
