@@ -114,9 +114,9 @@ func tick() -> void:
 
 # --- v2: extras drawn over the bar (off with F6, like the rest of v2) ---
 
-## The weapon panels at the two ends of the bar: the gun's ammo on the left, the power
-## punch on the right. The one in use gets a pulsing frame and a glow, the other dims.
-const WEAPON_PANELS := [Rect2(0, 0, 32, 32), Rect2(288, 0, 32, 32)]
+## The boxes round the two counters: the gun's ammo on the left, the power punch's on the
+## right. The one in use gets a pulsing frame on its border and a glow inside.
+const WEAPON_PANELS := [Rect2(6, 22, 20, 10), Rect2(294, 22, 20, 10)]
 var _v2_over := Node2D.new()
 var _v2_glow := Node2D.new()
 
@@ -305,17 +305,12 @@ func _v2_draw() -> void:
 	if w == 0:
 		return
 	var on: Rect2 = WEAPON_PANELS[w - 1]
-	var off: Rect2 = WEAPON_PANELS[2 - w]
-	_v2_over.draw_rect(off, Color(0, 0, 0, 0.45))
 	var pulse := 0.5 + 0.5 * sin(clock * 0.15)
 	var c := C64Sprites.PALETTE[7].lerp(Color.WHITE, pulse)
 	_v2_over.draw_rect(Rect2(on.position, Vector2(on.size.x, 1)), c)
 	_v2_over.draw_rect(Rect2(on.position + Vector2(0, on.size.y - 1), Vector2(on.size.x, 1)), c)
 	_v2_over.draw_rect(Rect2(on.position, Vector2(1, on.size.y)), c)
 	_v2_over.draw_rect(Rect2(on.position + Vector2(on.size.x - 1, 0), Vector2(1, on.size.y)), c)
-	# corner studs, a pixel out from the frame
-	for k in [Vector2(0, 0), Vector2(on.size.x - 2, 0), Vector2(0, on.size.y - 2), on.size - Vector2(2, 2)]:
-		_v2_over.draw_rect(Rect2(on.position + k, Vector2(2, 2)), Color.WHITE)
 
 
 ## The flame on the gun's panel: drawn fresh each frame, swaying and flickering, white
