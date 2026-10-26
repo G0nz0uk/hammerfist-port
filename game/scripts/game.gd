@@ -29,6 +29,7 @@ var debug_lines := false
 var foreground := Foreground.new()     # v2: pillars in front of the sprites
 var debris := Debris.new()             # v2: shards of what gets smashed
 var displays := Displays.new()         # v2: computer screens that show something
+var arcs := Arcs.new()                 # v2: electric arcs
 
 
 func _ready() -> void:
@@ -58,6 +59,9 @@ func _ready() -> void:
 	add_child(displays)
 	move_child(displays, map.get_index() + 1)
 	displays.setup(level, actors.mem)
+	add_child(arcs)
+	move_child(arcs, displays.get_index() + 1)
+	arcs.setup(level)
 	add_child(debris)
 	move_child(debris, foreground.get_index() + 1)
 	debris.glass = displays.is_glass
@@ -182,7 +186,9 @@ func _physics_process(_delta: float) -> void:
 	foreground.sync(map)
 	debris.floors = level.screen(screen).walls.floors   # live: doors and lifts move them
 	debris.tick()
+	displays.floors = debris.floors
 	displays.tick(map)
+	arcs.tick(map)
 	if not _destroy.is_empty() and _frame == _destroy[1]:
 		state.destroy_group(_destroy[0])
 	if not _smash.is_empty() and _frame == _smash[1]:

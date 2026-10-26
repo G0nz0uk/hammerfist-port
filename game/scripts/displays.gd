@@ -4,6 +4,8 @@ extends Node2D
 ## level meters and traces on the small ones, in shades of the screen's own colour, with
 ## a glint of glass. Which tiles, where their screens are and what they show is in
 ## res://v2/displays.json. A smashed screen's tile changes, so it goes dark by itself.
+## Each screen also throws its light: a glow round it and a pool on the floor below,
+## in bands as a 16-bit game would draw it, added on top of the scenery.
 
 const DATA := "res://v2/displays.json"
 const TILE := 32
@@ -14,10 +16,18 @@ var _shown := []            # [tile set, cell, id, ...] as in Foreground
 var _screens := []          # [Rect2 on screen, kind, colour, seed, params]
 var _clock := 0
 var _mem: Memory            # for screens that show the state of the level
+var floors: Array = []      # the screen's floor lines (level.json walls.floors), for the light
+var _glow := Node2D.new()   # the light, drawn adding to what is under it
 
 
 func setup(level: LevelData, mem: Memory) -> void:
 	_mem = mem
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_glow.material = add
+	_glow.show_behind_parent = true
+	_glow.draw.connect(_draw_glow)
+	add_child(_glow)
 	_columns = int(level.data.atlas_columns)
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	var mine: Dictionary = all.get(level.name, {})
@@ -44,6 +54,7 @@ func tick(map: TileMapLayer) -> void:
 		_build(map)
 	if visible and not _screens.is_empty():
 		queue_redraw()
+		_glow.queue_redraw()
 
 
 func _build(map: TileMapLayer) -> void:
@@ -61,6 +72,42 @@ func _build(map: TileMapLayer) -> void:
 			var colour := img.get_pixelv(origin + r.position)
 			_screens.append([Rect2(cell * TILE + r.position, r.size), f[1], colour,
 				(cell.x * 7919 + cell.y * 104729 + k * 31) & 0xFFFF, f[2]])
+
+
+## The light of each screen: a soft edge round it and a pool on the floor in front of
+## it. It flickers a little with what the screen shows.
+func _draw_glow() -> void:
+	for s in _screens:
+		var r: Rect2 = s[0]
+		var c: Color = (s[2] as Color).lightened(0.35)
+		var k := 0.85 + 0.15 * sin(_clock * 0.37 + s[3]) * sin(_clock * 0.11)
+		for i in [3, 2, 1]:
+			_glow.draw_rect(r.grow(i), Color(c, 0.07 * k))
+		var floor_y := _floor_below(r)
+		if floor_y < 0:
+			continue
+		# the pool on the floor in front: an oval in rows, brightest in the middle
+		var full := r.size.x * 2.2
+		for row in 7:
+			var e := absf(row - 2.5) / 3.5
+			var w := full * sqrt(maxf(0.0, 1.0 - e * e))
+			for band in 3:
+				var bw := w * (1.0 - band * 0.3)
+				_glow.draw_rect(Rect2(roundf(r.get_center().x - bw / 2), floor_y - 2 + row, roundf(bw), 1),
+					Color(c, 0.09 * k))
+
+
+## The nearest floor line under the middle of `r` (this node's coordinates), or -1.
+func _floor_below(r: Rect2) -> float:
+	var best := -1.0
+	var cx := r.get_center().x
+	for f in floors:
+		var fy := float(f[1]) - 51 - position.y
+		var x0 := float(f[0]) * 2 - 24
+		var x1 := float(f[2]) * 2 - 24
+		if fy > r.end.y and fy - r.end.y < 120 and cx >= x0 and cx < x1 and (best < 0 or fy < best):
+			best = fy
+	return best
 
 
 ## Is screen point `p` (in the parent's coordinates) on the glass of one of the screens?
