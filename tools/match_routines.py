@@ -29,8 +29,10 @@ for ops, n in (([0x09, 0x29, 0x49, 0x69, 0xA0, 0xA2, 0xA9, 0xC0, 0xC9, 0xE0, 0xE
         LEN[o] = n
 
 
-def shape(mem, a, n=40):
-    """The routine's first n instructions with moving operands masked."""
+def shape(mem, a, n=40, through_jmp=False):
+    """The routine's first n instructions with moving operands masked. The head ends at
+    RTS, or JMP unless through_jmp (a routine that starts JSR / BCC / JMP is only told
+    apart by what follows)."""
     out = []
     for _ in range(n):
         op = mem[a]
@@ -44,7 +46,7 @@ def shape(mem, a, n=40):
         else:
             out.append((op,))
         a += ln
-        if op in (0x60, 0x4C):            # RTS / JMP end the routine's head
+        if op == 0x60 or (op == 0x4C and not through_jmp):
             break
     return out
 
@@ -123,7 +125,7 @@ def pair_operands(m1, a1, m2, a2, out, seen, depth=0):
 
 def main():
     m1, r1 = routines("level1")
-    shapes1 = {k: shape(m1, k[1]) for k in r1}
+    shapes1 = {k: shape(m1, k[1], through_jmp=True) for k in r1}
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     levels = [f"level{args[0]}"] if args else ["level2", "level3", "level4"]
     for level in levels:
@@ -131,7 +133,7 @@ def main():
         print(level)
         rmap, amap, seen = {}, {}, set()
         for (kind, a), screens in sorted(found.items()):
-            s = shape(mem, a)
+            s = shape(mem, a, through_jmp=True)
             sp = speed_init(mem, a) if kind == "init" else None
             if sp:
                 print(f"  {kind:4} ${a:04X} screens {sorted(set(screens))}  -> speed", sp)

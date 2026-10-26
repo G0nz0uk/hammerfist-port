@@ -21,6 +21,7 @@ var actors: Actors
 var screen := 0
 var clock := 0
 var t := {}                     # table addresses found in this level's code
+var entrance := 0               # $79: the entrance the player came in by
 var first_door := 0             # $99
 var end_door := 0               # $9A
 var _overlay := {}              # cell -> Sprite2D for characters drawn over the map
@@ -119,7 +120,7 @@ func _level_init() -> void:
 	for i in 0x40:
 		mem.put(0x1200 + i, 0)              # switches
 	for i in 4:
-		mem.put(0xBC30 + i, 0)              # level flags
+		mem.put(level.at(0xBC30) + i, 0)    # level flags
 	for x in range(0, t.breakables_end, 4):
 		mem.put(t.breakables + 1 + x, mem.byte(t.breakables + x) & 0x3F)
 	for x in range(0, mem.byte(t.object_count), 3):
@@ -234,20 +235,49 @@ func tick() -> void:
 	_doors_redraw()
 
 
-## Level 1's screen routines (on_enter / on_update in level.json).
+## The screen routines (on_enter / on_update in level.json).
 func _on_enter() -> void:
-	if level.name != "level1":
-		return
 	var s := level.screen(screen)
-	match s.on_enter:
-		"$7F40":
+	match [level.name, s.on_enter]:
+		["level1", "$7F40"]:
 			if mem.byte(0x0140) & mem.byte(0x0141) == 0:
 				_door_state(1, _door_state(1) & 0xDF)
-		"$7F53":
+		["level1", "$7F53"]:
 			set_group(1, 0xE0 if door_open(4) and not switch_on(8) else 0)
+		["level2", "$76BF"]:
+			# screen 3's tank: swimming up into it (entrance 11) it fills behind the player,
+			# otherwise it is full
+			if entrance == 0x0B:
+				mem.put(Actors.L2_TANK, 0)
+				mem.put(Actors.L2_TANK_MODE, 1)
+			else:
+				mem.put(Actors.L2_TANK, 0x4B)
+				mem.put(Actors.L2_TANK_MODE, 0)
+				for r in 11:
+					for k in 9:
+						var cell := (14 + r) * 40 + 2 + k
+						_set_char(cell, [_char_at(cell)[0], 0x0E])
+
+
+## Colour RAM row `row` from column `col`, 9 cells from table `src`, keeping each cell's
+## multicolour bit (level 2's tank, $9A6A).
+func paint_row(row: int, col: int, src: int) -> void:
+	for k in 9:
+		var cell := row * 40 + col + k
+		var old := _char_at(cell)
+		_set_char(cell, [old[0], (int(old[1]) & 8) | mem.byte(src + k)])
 
 
 func _on_update() -> void:
+	if level.name == "level2":
+		# screen 7: the end monster is done for once switch $22 is set ($9809)
+		if level.screen(screen).on_update == "$76FC" and switch_on(0x22) and _ending == 0:
+			for a in actors.actors:
+				if a:
+					a.state = 0xFF
+			_ending = 1
+		_end_sequence()
+		return
 	if level.name != "level1":
 		return
 	var hx := (player.x - 256) >> 1
@@ -283,6 +313,10 @@ func _on_update() -> void:
 				set_group(1, 0xE0)
 			if switch_on(8) and _ending == 0:
 				_ending = 1
+	_end_sequence()
+
+
+func _end_sequence() -> void:
 	if _ending:
 		if _ending == 1:
 			Sound.music("level_end")
@@ -389,6 +423,15 @@ func hit_entry(address: int, code: int) -> bool:
 					return false
 				"strong_door":
 					return _strong_door(arg, code)
+				"tank":
+					# level 2 $8E5A: full, it opens the screen's second door; otherwise it
+					# starts filling
+					if mem.byte(Actors.L2_TANK) >= 0x4B:
+						open_door(1)
+						door_timer(1)
+					else:
+						mem.put(Actors.L2_TANK_MODE, 1)
+					return false
 				_:
 					push_warning("screen handler %s not ported" % h.handler)
 					return false
@@ -407,6 +450,8 @@ func _handler_kind(a: int) -> String:
 		return "open_door"
 	if b[a] == 0xAE and b[a + 1] == 0x32 and b[a + 2] == 0xBC:       # LDX $BC32
 		return "strong_door"
+	if level.name == "level2" and a == 0x8E5A:
+		return "tank"
 	return ""
 
 
@@ -514,8 +559,18 @@ func use_panel(px: int, py: int) -> bool:
 ## $90C2: a terminal opens its door (and keeps it open for a while).
 func terminal_door(param: int) -> void:
 	var d := param & 0x3F
-	if first_door + d == 0x13 and mem.byte(0x0140) & mem.byte(0x0141) == 0:
+	if level.name == "level1" and first_door + d == 0x13 \
+			and mem.byte(0x0140) & mem.byte(0x0141) == 0:
 		return
+	if level.name == "level2" and first_door + d == 1:
+		# $8751: screen 3's terminal drains the tank; its door opens once it is empty.
+		# With no water surface about, every actor blows up instead.
+		mem.put(Actors.L2_TANK_MODE, 2)
+		if actors.slots.size() < 2 or actors.slots[1].actor < 0:
+			actors.blow_up_all()
+			return
+		if mem.byte(Actors.L2_TANK):
+			return
 	door_timer(d)
 	open_door(d)
 

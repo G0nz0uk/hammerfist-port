@@ -272,11 +272,12 @@ func player_dx(a: Actor) -> int:
 # --- AI dispatch: level 1 routines by address ---
 
 func _run_init(a: Actor) -> bool:
-	var sp := _speed_setup(a.init_routine)
-	if not sp.is_empty():
-		if sp[0] and not _place(a) and sp[1]:
-			return false
-		return _speed(a, sp[2], sp[3])
+	if not _speed_setup(a.init_routine).is_empty():
+		return _setup_speed(a, a.init_routine)
+	if level.name == "level2":
+		var r := _level2_init(a)
+		if r >= 0:
+			return r == 1
 	match level.level1_routine(a.init_routine):
 		0x7E50:
 			if not _place(a):
@@ -341,6 +342,14 @@ func _speed_setup(r: int) -> Array:
 	return out
 
 
+## Runs the speed setup at `r` (see _speed_setup).
+func _setup_speed(a: Actor, r: int) -> bool:
+	var sp := _speed_setup(r)
+	if sp[0] and not _place(a) and sp[1]:
+		return false
+	return _speed(a, sp[2], sp[3])
+
+
 func _speed(a: Actor, vx: int, vy: int) -> bool:
 	a.vy = vy
 	a.vx = vx if a.facing & 1 else -vx
@@ -349,6 +358,11 @@ func _speed(a: Actor, vx: int, vy: int) -> bool:
 
 
 func _run_ai(a: Actor) -> void:
+	if a.ai_routine == level.at(0x7DE1):
+		_chase(a)                            # the spark spawners' body on its own (level 2)
+		return
+	if level.name == "level2" and _level2_ai(a):
+		return
 	match level.level1_routine(a.ai_routine):
 		0x7D42:
 			_spark_spawner(a, 0x7B72)
@@ -465,6 +479,11 @@ func _spark_spawner(a: Actor, body_anim: int) -> void:
 			move(a)
 		draw_actor(a)
 		return
+	_chase(a)
+
+
+## $7DE1: animate, steering towards the player (unless flag 2), and move.
+func _chase(a: Actor) -> void:
 	if animate(a) != 0:
 		if not player.riding and a.flags & 0x02 == 0:
 			_steer(a)
@@ -709,6 +728,164 @@ func _soldier_move(a: Actor) -> void:
 			a.hitbox = mem.word(level.at(0x96BF) + step * 2)
 		3:
 			a.hitbox = mem.word(level.at(0x96BF) + 8 + step * 2)
+
+
+# --- level 2's own routines (level 2 addresses) ---
+
+const L2_TANK := 0xB2EB        # screen 3's tank: water height, 0 empty .. $4B full
+const L2_TANK_MODE := 0xB2EC   # 0 still, 1 filling, 2 draining
+const L2_CART := 0xB2ED        # 1: the cart was pushed off screen 0 into screen 1
+
+
+## Returns 1 (placed), 0 (not now) or -1 (not one of level 2's).
+func _level2_init(a: Actor) -> int:
+	var ok := false
+	match a.init_routine:
+		0x750C:
+			# a drip, when the tile animation of group 6 lets one go
+			var g := state.group(6)
+			if g & 0x1F:
+				state.set_group(6, g & 0xE0)
+				a.x = 0x138
+				a.update_box()
+				ok = true
+		0x8C1E:
+			ok = state.switch_on(8) and _setup_speed(a, 0x8BFE)
+		0x8C28:
+			ok = state.group(4) & 0xE0 == 0 and _setup_speed(a, 0x8BC2)
+		0x8C34, 0x8C49:
+			# $8C3A: come in through the entrance if the player swam up into the tank
+			if state.entrance == 0x0B:
+				a.flags |= 0x08
+			ok = _setup_speed(a, 0x8BC2 if a.init_routine == 0x8C34 else 0x8BFE)
+		0x98E2:
+			# now and then something drops from a random place along the top
+			if rand() < 0x10:
+				a.y = (rand() & 0x3F) + 1
+				a.x = 0x100 + rand() + 0x37
+				a.update_box()
+				ok = true
+		0x99B5:
+			ok = mem.byte(L2_TANK_MODE) == 1
+		0x99D0:
+			if mem.byte(L2_TANK_MODE):
+				a.y = 0xDF - mem.byte(L2_TANK)
+				ok = true
+		0x9A9E:
+			ok = mem.byte(L2_CART) == 0 and _setup_speed(a, 0x8BDA)
+		0x9AA8:
+			ok = mem.byte(L2_CART) != 0 and _setup_speed(a, 0x8BDA)
+		_:
+			return -1
+	return 1 if ok else 0
+
+
+## Returns false when the AI is not one of level 2's.
+func _level2_ai(a: Actor) -> bool:
+	match a.ai_routine:
+		0x752C:
+			# a drip: gone when its animation ends
+			if animate(a) == 2:
+				a.state = 0xFF
+				return true
+			draw_actor(a)
+		0x8B80:
+			# drops in at 2 lines a step down to line $87, then chases the player
+			if a.y < 0x87:
+				var keep := [a.vx, a.vy]
+				a.vx = 0
+				a.vy = 2
+				_mover(a)
+				a.vx = keep[0]
+				a.vy = keep[1]
+			else:
+				_chase(a)
+		0x9882:
+			_faller(a, 4)
+		0x99C0:
+			# bubbles while the tank fills
+			if mem.byte(L2_TANK) >= 0x4B:
+				a.state = 0xFF
+				return true
+			animate(a)
+			draw_actor(a)
+		0x99E2:
+			_tank_surface(a)
+		0x9AB2:
+			_cart(a)
+		_:
+			return false
+	return true
+
+
+## $99E2: the water's surface in screen 3's tank. Filling, it rises a line a step (while the
+## screen's first door is shut) and colours the row it reaches as water; draining, it sinks
+## and gives the rows their own colours back ($6D0A, 9 a row). Full: it splashes and goes.
+func _tank_surface(a: Actor) -> void:
+	var step := animate(a)
+	if step == 0:
+		draw_actor(a)
+		return
+	if a.state == 2:
+		if step == 2:
+			a.state = 0xFF
+			mem.put(L2_TANK_MODE, 0)
+			return
+		draw_actor(a)
+		return
+	var level_now := mem.byte(L2_TANK)
+	match mem.byte(L2_TANK_MODE):
+		1:
+			if state.door_state(0) & 0x1F == 0:
+				if level_now >= 0x4B:
+					a.state = 2
+					set_anim(a, 0x72C6)
+					draw_actor(a)
+					return
+				mem.put(L2_TANK, level_now + 1)
+		2:
+			if level_now:
+				mem.put(L2_TANK, level_now - 1)
+			else:
+				mem.put(L2_TANK_MODE, 0)
+		_:
+			draw_actor(a)
+			return
+	a.y = 0xDF - mem.byte(L2_TANK)
+	var row := (a.y - 0x8E) >> 3
+	match mem.byte(L2_TANK_MODE):
+		1:
+			state.paint_row(14 + row, 2, 0x6D0A + 0x63)
+		2:
+			if row >= 1:
+				state.paint_row(14 + row - 1, 2, 0x6D0A + (row - 1) * 9)
+	draw_actor(a)
+
+
+## $9AB2: the cart on screens 0 and 1 creeps right; punched off the left of screen 0 it
+## turns up in screen 1, and pushed off the right of screen 1 it is back in screen 0.
+func _cart(a: Actor) -> void:
+	if animate(a) != 0:
+		if a.x >= 0x264:
+			mem.put(L2_CART, 0)
+			a.state = 0xFF
+			return
+		if a.x < 0xDC:
+			mem.put(L2_CART, 1)
+			a.state = 0xFF
+			return
+		move(a)
+		if a.vx < 0:
+			reverse_x(a)
+	draw_actor(a)
+
+
+## Level 2's $8763: every actor blows up, leaving nothing.
+func blow_up_all() -> void:
+	for a in actors:
+		if a:
+			a.item = 0xFF
+			a.state = 0xF0
 
 
 # --- combat ---

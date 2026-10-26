@@ -210,6 +210,7 @@ func _go_to_entrance(n: int) -> void:
 	if int(e.screen) >= level.screen_count():
 		_next_level()                          # the level's last exit ($AFF1 entrance $25)
 		return
+	state.entrance = n                         # $A7A2
 	_enter_screen(int(e.screen))
 	player.x = int(e.x)
 	player.y = int(e.y)

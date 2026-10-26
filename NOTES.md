@@ -166,11 +166,26 @@ Status (2026-10-25): levels 2-4 load and play; their doors and lifts work.
   everywhere and goes through `level.at()` / `level.level1_routine()`. Speed
   setups (JSR place / LDA # / PHA / LDA # into STA $1366,X) are read from the
   code in every level.
-- Level 2 still to port: init $750C $8C1E $8C28 $8C34 $8C49 $98E2 $99B5 $99D0
-  $9A9E $9AA8 (mostly flag tests around speed setups; flags $B2EB-$B2ED like
-  level 1's $BC30) and AI $752C $7560 $8B80 $9882 $99C0 $9AB2; its screen
-  routines and the end monster (screen 8: destroying its parts does nothing yet).
-  Screens 5-8 are underwater: check whether the player moves differently there.
+- The matcher compares routines past a JMP (a head of JSR animate / BCC / JMP made
+  level 2's $99E2 look like the soldier).
+- Level 2 (2026-10-26, actors.gd `_level2_init` / `_level2_ai`, level 2 addresses):
+  all its actor routines are ported. Flags $B2EB tank water height (0..$4B full),
+  $B2EC tank mode (0 still, 1 filling, 2 draining), $B2ED cart pushed into screen 1.
+  $79 = the entrance the player came in by (`state.entrance`).
+  - Screens 0/1: a cart ($9AB2) creeps right; punched off the left of screen 0 it
+    moves to screen 1, off the right of screen 1 back to screen 0.
+  - Screen 2: drips ($750C/$752C) when the group 6 tile animation lets one go.
+  - Screen 3: a water tank (columns 2-10, rows 14-24). Entered from below (entrance
+    11) it fills behind the player; else full. The terminal (door 1) drains it and
+    opens its door once empty (and blows up every actor if the surface is not out);
+    hitting the wall fixture ($8E5A) refills it, or, full, opens door 2. The surface
+    ($99E2) repaints colour RAM rows as it moves; bubbles ($99C0) while filling.
+  - Screen 4: random drops ($98E2 / $9882 = the faller at 4 lines a step).
+  - Screen 5: $8B80 sinks to line $87, then chases like $7560 (= level 1 $7DE1).
+  - Screen 7: the end monster's parts are breakables chained by switches 29-35;
+    switch $22 (34) ends the level ($76FC / $9809).
+  Not checked against VICE yet. Screens 5-8 are underwater: check whether the player
+  moves differently there.
 - Object groups live at $02C0 in the memory image (actor code reads them).
 - To do with the owner: put the repo on their GitHub as a PRIVATE repository
   (it holds data from the original game), merging level-viewer into main first;
