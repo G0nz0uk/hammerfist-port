@@ -65,6 +65,7 @@ func _ready() -> void:
 	add_child(debris)
 	move_child(debris, foreground.get_index() + 1)
 	debris.glass = displays.is_glass
+	actors.debris = debris
 	state.tiles_broken.connect(func(changes): debris.burst(map, changes))
 	if start_screen >= 0:
 		_enter_screen(start_screen)

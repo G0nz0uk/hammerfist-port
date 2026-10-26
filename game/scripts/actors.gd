@@ -1178,6 +1178,7 @@ func _dying(a: Actor) -> void:
 	var explode: Array = tables.explode
 	match a.state:
 		0xF0:
+			_v2_death(a)
 			match a.size & 0xF0:
 				0x00:
 					a.size = 1
@@ -1333,6 +1334,7 @@ func draw_actor(a: Actor) -> void:
 		if a.hit_time > 0:
 			colour = 1
 		var at := Vector2(a.x + dx - 280, ((a.y + dy) & 0xFF) - 51)
+		a.view.visible = not (a.v2_body and a.state >= 0xF4 and a.state <= 0xF7)
 		var tex := sprites.texture("a", frame, colour)
 		if a.state == 0xFC and a.anim_i == 0 and n == 0 and tex:
 			var item := a.item - 8 if a.item >= 8 else a.item
@@ -1345,6 +1347,24 @@ func draw_actor(a: Actor) -> void:
 	a.glide(clock, mirror)
 	if a.hit_time > 0:
 		a.hit_time -= 1
+
+
+## v2: an enemy's death, from a picture of how it looked as it died. People (the soldier
+## routine, $9566) fall over and their explosion isn't shown; everything else breaks up.
+var debris: Debris
+
+
+func _v2_death(a: Actor) -> void:
+	if debris == null or not Smooth.enabled or not is_instance_valid(a.view):
+		return
+	var shot := a.picture()
+	if shot.is_empty():
+		return
+	var human := level.level1_routine(a.ai_routine) == 0x9566
+	var away := 1 if a.x >= player.x else -1
+	if human:
+		a.v2_body = true
+	debris.body(shot[0], shot[1], human, away)
 
 
 ## One actor: the C64's per-actor table entries as fields.
@@ -1409,6 +1429,7 @@ class Actor:
 	var _mirror := false                 # facing of the last draw
 	var _pivot := 0.0                    # screen x of the actor's middle
 	var _turn_t := 99                    # frames into a turn (past TURN: none)
+	var v2_body := false                 # v2: died as a person; the body falls instead
 	## The squash of a turn, frame by frame: the new facing seen from behind, flattened
 	## to a line, then opened out.
 	const TURN := [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75]
@@ -1541,6 +1562,27 @@ class Actor:
 		var s: float = TURN[_turn_t - 1] if _turn_t > 0 and _turn_t <= TURN.size() else 1.0
 		view.scale.x = s
 		view.position = Vector2(roundf(_off.x + _pivot * (1.0 - s)), roundf(_off.y))
+
+	## v2: what the actor looks like now, as [image, its top left on screen], or [].
+	func picture() -> Array:
+		var box := Rect2()
+		var parts := []
+		for p in _pieces:
+			if not p.visible or p.texture == null:
+				continue
+			var r := Rect2(p.global_position, p.texture.get_size())
+			box = r if parts.is_empty() else box.merge(r)
+			parts.append([p, r])
+		if parts.is_empty():
+			return []
+		var img := Image.create_empty(int(box.size.x), int(box.size.y), false, Image.FORMAT_RGBA8)
+		for e in parts:
+			var piece: Image = (e[0] as Sprite2D).texture.get_image()
+			piece.convert(Image.FORMAT_RGBA8)
+			if (e[0] as Sprite2D).flip_h:
+				piece.flip_x()
+			img.blend_rect(piece, Rect2i(Vector2i.ZERO, piece.get_size()), Vector2i(e[1].position - box.position))
+		return [img, box.position]
 
 	func hide_pieces(from: int) -> void:
 		for k in range(from, _pieces.size()):

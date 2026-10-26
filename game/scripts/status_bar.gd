@@ -77,6 +77,7 @@ func setup(memory: Memory, the_player: Player) -> void:
 	for i in COLS * ROWS:
 		_draw_cell(i)
 	_counters()
+	_v2_setup()
 
 
 func _find(pattern: Array) -> int:
@@ -108,6 +109,213 @@ func tick() -> void:
 	_meter()
 	_colour_cycles()
 	_message()
+	_v2_tick()
+
+
+# --- v2: extras drawn over the bar (off with F6, like the rest of v2) ---
+
+## The weapon panels at the two ends of the bar: the gun's ammo on the left, the power
+## punch on the right. The one in use gets a pulsing frame and a glow, the other dims.
+const WEAPON_PANELS := [Rect2(0, 0, 32, 32), Rect2(288, 0, 32, 32)]
+var _v2_over := Node2D.new()
+var _v2_glow := Node2D.new()
+
+
+## The two portraits: where they are, the middle of each face for its lighting, and
+## their eyes (pixels of the bar) for blinking.
+## Each eye: the white of it, and the iris inside (the iris moves when the face glances).
+const FACES := [
+	{"box": Rect2i(40, 0, 40, 32), "middle": Vector2(58, 13), "iris": Color(0.3, 0.42, 0.62),
+		"white": Color(0.86, 0.8, 0.72),
+		"eyes": [[Rect2i(49, 11, 8, 2), Rect2i(52, 11, 3, 2)], [Rect2i(63, 11, 8, 2), Rect2i(66, 11, 3, 2)]]},
+	{"box": Rect2i(232, 0, 48, 32), "middle": Vector2(260, 13), "iris": Color(0.36, 0.26, 0.16),
+		"white": Color(0.66, 0.58, 0.48),
+		"eyes": [[Rect2i(249, 11, 8, 2), Rect2i(252, 11, 3, 2)], [Rect2i(264, 11, 8, 2), Rect2i(267, 11, 3, 2)]]},
+]
+## The monster between the meters: its two green pupils.
+const MONSTER_EYES := [Rect2i(144, 14, 5, 2), Rect2i(171, 14, 5, 2)]
+var _glance := [0, 0]           # where each face is looking: -1, 0, 1
+var _glance_time := [60, 200]
+const SKIN := Color8(0x6F, 0x4F, 0x25)
+var _face_views: Array[Sprite2D] = []
+var _face_keys := [PackedByteArray(), PackedByteArray()]
+var _blink := [0, 0]            # frames left of a blink
+var _next_blink := [90, 150]    # frames to the next one
+var _hurt := [0, 0]             # frames left of a flinch
+var _last_energy := [-1, -1]
+
+
+func _v2_setup() -> void:
+	for x in 2:
+		var v := Sprite2D.new()
+		v.centered = false
+		v.position = Vector2(FACES[x].box.position)
+		add_child(v)
+		_face_views.append(v)
+	_v2_over.draw.connect(_v2_draw)
+	add_child(_v2_over)
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_v2_glow.material = add
+	_v2_glow.draw.connect(_v2_draw_glow)
+	add_child(_v2_glow)
+
+
+func _v2_tick() -> void:
+	_v2_over.visible = Smooth.enabled
+	_v2_glow.visible = Smooth.enabled
+	for x in 2:
+		_face_views[x].visible = Smooth.enabled
+		var key := _face_key(x)
+		if key != _face_keys[x]:
+			_face_keys[x] = key
+			_face_views[x].texture = ImageTexture.create_from_image(_face_image(x))
+		_blink[x] = maxi(0, _blink[x] - 1)
+		_next_blink[x] -= 1
+		if _next_blink[x] <= 0:
+			_blink[x] = 6
+			_next_blink[x] = randi_range(120, 260) if randf() > 0.15 else 14   # now and then twice
+		_glance_time[x] -= 1
+		if _glance_time[x] <= 0:
+			_glance[x] = [-1, 1, 0, 0][randi() % 4]
+			_glance_time[x] = randi_range(50, 160)
+		var e: int = player.energy[1 - x] if player else 0     # left face is Metalisis (1)
+		if _last_energy[x] >= 0 and e < _last_energy[x]:
+			_hurt[x] = 10
+		_last_energy[x] = e
+		_hurt[x] = maxi(0, _hurt[x] - 1)
+		_face_views[x].position = Vector2(FACES[x].box.position) + 			(Vector2(1 if _hurt[x] % 4 < 2 else -1, 0) if _hurt[x] > 0 else Vector2.ZERO)
+	_v2_over.queue_redraw()
+	_v2_glow.queue_redraw()
+
+
+## What the portrait's cells hold now (it flashes when the other character can be called).
+func _face_key(x: int) -> PackedByteArray:
+	var r: Rect2i = FACES[x].box
+	var key := PackedByteArray()
+	for row in range(r.position.y / 8, r.end.y / 8):
+		for col in range(r.position.x / 8, r.end.x / 8):
+			key.append(screen[row * COLS + col])
+			key.append(colours[row * COLS + col])
+	return key
+
+
+## The portrait with more to it: the checker dithering blended into in-between colours,
+## and the face lit from the upper left like something round, a little more contrast.
+func _face_image(x: int) -> Image:
+	var r: Rect2i = FACES[x].box
+	var img := Image.create_empty(r.size.x, r.size.y, false, Image.FORMAT_RGBA8)
+	for row in range(r.position.y / 8, r.end.y / 8):
+		for col in range(r.position.x / 8, r.end.x / 8):
+			var cell := row * COLS + col
+			img.blit_rect(_char_image(screen[cell], colours[cell] & 15), Rect2i(0, 0, 8, 8),
+				Vector2i(col * 8, row * 8) - r.position)
+	var src := img.duplicate() as Image
+	var mid: Vector2 = FACES[x].middle - Vector2(r.position)
+	for y in r.size.y:
+		for xx in r.size.x:
+			var c := src.get_pixel(xx, y)
+			if c.get_luminance() < 0.04:
+				continue
+			# a pixel whose four neighbours all share another colour is dithering
+			if xx > 0 and y > 0 and xx < r.size.x - 1 and y < r.size.y - 1:
+				var n := src.get_pixel(xx - 1, y)
+				if n != c and n == src.get_pixel(xx + 1, y) and n == src.get_pixel(xx, y - 1) 						and n == src.get_pixel(xx, y + 1) and n.get_luminance() >= 0.04:
+					c = c.lerp(n, 0.5)
+			var d := (Vector2(xx, y) - mid) / Vector2(20, 17)
+			var backdrop := src.get_pixel(xx, y) in [C64Sprites.PALETTE[6], C64Sprites.PALETTE[5]]
+			if d.length() < 1.2 and not backdrop:
+				var light := clampf(0.22 * (-d.x - d.y) * 0.7 + 0.12 * (1.0 - d.length()), -0.25, 0.3)
+				c = c.lightened(light) if light > 0 else c.darkened(-light)
+				c = Color(clampf((c.r - 0.5) * 1.12 + 0.5, 0, 1), clampf((c.g - 0.5) * 1.12 + 0.5, 0, 1),
+					clampf((c.b - 0.5) * 1.12 + 0.5, 0, 1))
+			img.set_pixel(xx, y, c)
+	return img
+
+
+func _v2_draw() -> void:
+	_monster()
+	for x in 2:
+		var at := Vector2(_face_views[x].position) - Vector2(FACES[x].box.position)
+		for eye in FACES[x].eyes:
+			var white := Rect2(Vector2(eye[0].position) + at, Vector2(eye[0].size))
+			var iris := Rect2(Vector2(eye[1].position) + at + Vector2(_glance[x], 0), Vector2(eye[1].size))
+			if _blink[x] > 0:
+				var shut: bool = _blink[x] not in [1, 6]                 # half shut, then shut
+				var lid := white.grow_individual(0, 1, 0, 0 if shut else -1)
+				_v2_over.draw_rect(lid, SKIN.lightened(0.05))
+				_v2_over.draw_rect(Rect2(lid.position.x, lid.end.y, lid.size.x, 1), Color(0.14, 0.08, 0.04))
+				if shut:
+					continue
+				white = Rect2(white.position.x, lid.end.y, white.size.x, white.end.y - lid.end.y)
+				iris = iris.intersection(white)
+			_v2_over.draw_rect(white, FACES[x].white)
+			_v2_over.draw_rect(Rect2(white.position.x, white.position.y, 1, white.size.y), Color(0.55, 0.42, 0.33))
+			_v2_over.draw_rect(Rect2(white.end.x - 1, white.position.y, 1, white.size.y), Color(0.55, 0.42, 0.33))
+			if iris.size.y > 0:
+				_v2_over.draw_rect(iris, FACES[x].iris)
+				_v2_over.draw_rect(Rect2(iris.position + Vector2(1, iris.size.y - 1), Vector2(1, 1)), Color(0.05, 0.03, 0.03))
+				_v2_over.draw_rect(Rect2(iris.position, Vector2.ONE), Color(1, 1, 1, 0.9))   # the glint
+			_v2_over.draw_rect(Rect2(white.position.x, white.position.y - 1, white.size.x, 1), Color(0.18, 0.1, 0.05))
+		if _hurt[x] > 0:
+			var box: Rect2i = FACES[x].box
+			_v2_over.draw_rect(Rect2(Vector2(box.position) + at, Vector2(box.size)),
+				Color(1, 0.15, 0.1, 0.25 * _hurt[x] / 10.0))
+	var w: int = player.weapon if player else 0
+	if w == 0:
+		return
+	var on: Rect2 = WEAPON_PANELS[w - 1]
+	var off: Rect2 = WEAPON_PANELS[2 - w]
+	_v2_over.draw_rect(off, Color(0, 0, 0, 0.45))
+	var pulse := 0.5 + 0.5 * sin(clock * 0.15)
+	var c := C64Sprites.PALETTE[7].lerp(Color.WHITE, pulse)
+	_v2_over.draw_rect(Rect2(on.position, Vector2(on.size.x, 1)), c)
+	_v2_over.draw_rect(Rect2(on.position + Vector2(0, on.size.y - 1), Vector2(on.size.x, 1)), c)
+	_v2_over.draw_rect(Rect2(on.position, Vector2(1, on.size.y)), c)
+	_v2_over.draw_rect(Rect2(on.position + Vector2(on.size.x - 1, 0), Vector2(1, on.size.y)), c)
+	# corner studs, a pixel out from the frame
+	for k in [Vector2(0, 0), Vector2(on.size.x - 2, 0), Vector2(0, on.size.y - 2), on.size - Vector2(2, 2)]:
+		_v2_over.draw_rect(Rect2(on.position + k, Vector2(2, 2)), Color.WHITE)
+
+
+## Where the monster's pupils are now: drawn towards the player.
+func _monster_look() -> Vector2:
+	if player == null:
+		return Vector2.ZERO
+	return Vector2(clampf(roundf((player.x - 280 - 160) / 50.0), -2, 2),
+		clampf(roundf((player.y - 51 - 100) / 50.0), -1, 1))
+
+
+## Its colour: green, turning red as the danger meter under it fills.
+func _monster_colour() -> Color:
+	var d := clampf(float(player.danger if player else 0) / 0x30, 0, 1)
+	return Color(0.55, 1.0, 0.45).lerp(Color(1.0, 0.25, 0.15), d)
+
+
+func _monster() -> void:
+	var look := _monster_look()
+	var c := _monster_colour()
+	for e in MONSTER_EYES:
+		_v2_over.draw_rect(Rect2(Vector2(e.position) - Vector2(2, 1), Vector2(e.size) + Vector2(4, 2)), Color.BLACK)
+		var p := Rect2(Vector2(e.position) + look, Vector2(e.size))
+		_v2_over.draw_rect(p, c.darkened(0.3))
+		_v2_over.draw_rect(p.grow_individual(-1, 0, -1, -1), c)
+		_v2_over.draw_rect(Rect2(p.position + Vector2(1, 0), Vector2.ONE), Color(1, 1, 0.85))
+
+
+func _v2_draw_glow() -> void:
+	var throb := 0.6 + 0.4 * sin(clock * 0.09)
+	var c := _monster_colour()
+	for e in MONSTER_EYES:
+		var p := Rect2(Vector2(e.position) + _monster_look(), Vector2(e.size))
+		for g in [3, 2, 1]:
+			_v2_glow.draw_rect(p.grow(g), Color(c, 0.07 * throb))
+	var w: int = player.weapon if player else 0
+	if w == 0:
+		return
+	var on: Rect2 = WEAPON_PANELS[w - 1]
+	var pulse := 0.5 + 0.5 * sin(clock * 0.15)
+	_v2_glow.draw_rect(on.grow(-1), Color(C64Sprites.PALETTE[7], 0.10 + 0.08 * pulse))
 
 
 func show_message(which: int, count: int) -> void:
