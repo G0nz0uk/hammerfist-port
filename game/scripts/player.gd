@@ -991,8 +991,12 @@ func _use() -> void:
 	_show(USE_POSES[i], USE_DELAYS[i])
 	if step == 0 and state:
 		var z := state.zone_at(x, y, true)
+		var door := false
 		if not z.is_empty() and int(z.param) & 0x80 == 0:
 			var p := int(z.param)
+			if p < 0x40:
+				Sound.effect(Sound.THUD)
+				door = state.terminal_door(p)
 			if p >= 0x40:
 				if status:
 					status.show_message(StatusBar.SECURITY_ACTIVE, 9)
@@ -1002,9 +1006,7 @@ func _use() -> void:
 				action = Act.NONE
 				facing_screen = 0
 				return
-			Sound.effect(Sound.THUD)
-			state.terminal_door(p)
-		elif state.use_panel(x, y):
+		if not door and state.use_panel(x, y):
 			add_score(150)
 			show_effect(7, x, y - 4)
 			step = 6

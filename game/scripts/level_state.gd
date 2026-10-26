@@ -591,22 +591,25 @@ func use_panel(px: int, py: int) -> bool:
 
 
 ## $90C2: a terminal opens its door (and keeps it open for a while).
-func terminal_door(param: int) -> void:
+func terminal_door(param: int) -> bool:
 	var d := param & 0x3F
 	if level.name == "level1" and first_door + d == 0x13 \
 			and mem.byte(0x0140) & mem.byte(0x0141) == 0:
-		return
+		return true
+	if level.name == "level3" and first_door + d == 3 and mem.byte(0x013D) == 0:
+		return false                           # $8D3D: the wall over it is the panel ($A52B)
 	if level.name == "level2" and first_door + d == 1:
 		# $8751: screen 3's terminal drains the tank; its door opens once it is empty.
 		# With no water surface about, every actor blows up instead.
 		mem.put(Actors.L2_TANK_MODE, 2)
 		if actors.slots.size() < 2 or actors.slots[1].actor < 0:
 			actors.blow_up_all()
-			return
+			return true
 		if mem.byte(Actors.L2_TANK):
-			return
+			return true
 	door_timer(d)
 	open_door(d)
+	return true
 
 
 # --- lifts ---
