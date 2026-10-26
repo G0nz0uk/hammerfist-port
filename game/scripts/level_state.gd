@@ -11,7 +11,6 @@ extends Node2D
 signal level_complete
 
 const WALL_KINDS := ["left", "right", "floors", "ceilings"]
-const END_DELAY := 150          # frames of the end sequence before the next level loads
 const SPEED_DOORS := 5          # doors move every 5 frames ($B5E4)
 
 var mem: Memory
@@ -28,7 +27,8 @@ var _overlay := {}              # cell -> Sprite2D for characters drawn over the
 var _chars := {}                # cell -> [char, colour] drawn by doors
 var _textures := {}
 var _door_clock := 0
-var _ending := 0                # $13DC: the level's end sequence is running
+var ending := 0                 # $13DC: the level's closing explosions so far (0: not ending)
+var level_over := false         # $13DB / $3E: on to the next level
 var status: StatusBar
 ## Tile animations ($C4BA / $C524): up to 24 cells per screen cycle through tiles.
 ## groups ($02C0, per object group): $E0 while the group is intact, 0 once destroyed;
@@ -218,8 +218,9 @@ func enter_screen(n: int) -> void:
 	_groups_enter()
 	_anims_enter()
 	_doors_enter()
-	_lifts_enter()
 	_on_enter()
+	_lifts_enter()                  # after: level 3 puts lifts where the player arrives
+	refresh_walls()
 
 
 func tick() -> void:
@@ -257,6 +258,27 @@ func _on_enter() -> void:
 					for k in 9:
 						var cell := (14 + r) * 40 + 2 + k
 						_set_char(cell, [_char_at(cell)[0], 0x0E])
+		["level3", "$7A62"]:
+			if mem.byte(0x013D) == 0:
+				_door_state(0, _door_state(0) & 0xDF)
+		["level3", "$79F3"]:
+			mem.put(t.lifts + 6 * 0x11 + 2, 0x2C)
+			_lifts_at_entrance()
+		["level3", "$79F8"]:
+			_lifts_at_entrance()
+
+
+## Level 3's $79F8: arriving by some entrances, a lift is waiting there for the player
+## (table $7A3A: entrance, direction, position, lift entry).
+func _lifts_at_entrance() -> void:
+	for x in range(0, 0x28, 5):
+		var e := 0x7A3A + x
+		if entrance != mem.byte(e):
+			continue
+		var lift := mem.word(e + 3)
+		mem.put(lift + 7, mem.byte(e + 1))
+		mem.put(lift + 6, mem.byte(e + 2))
+		mem.put(mem.word(lift + 10) + 1, (mem.byte(e + 2) * 4 + 0x3A) & 0xFF)
 
 
 ## Colour RAM row `row` from column `col`, 9 cells from table `src`, keeping each cell's
@@ -269,14 +291,16 @@ func paint_row(row: int, col: int, src: int) -> void:
 
 
 func _on_update() -> void:
+	if level.name == "level3":
+		_level3_update()
+		return
+	if level.name == "level4":
+		_level4_update()
+		return
 	if level.name == "level2":
 		# screen 7: the end monster is done for once switch $22 is set ($9809)
-		if level.screen(screen).on_update == "$76FC" and switch_on(0x22) and _ending == 0:
-			for a in actors.actors:
-				if a:
-					a.state = 0xFF
-			_ending = 1
-		_end_sequence()
+		if level.screen(screen).on_update == "$76FC" and switch_on(0x22) and ending == 0:
+			start_ending()
 		return
 	if level.name != "level1":
 		return
@@ -311,18 +335,26 @@ func _on_update() -> void:
 			if door_open(4) and not switch_on(8):
 				mem.put(0x1280 + first_door + 4, 0)
 				set_group(1, 0xE0)
-			if switch_on(8) and _ending == 0:
-				_ending = 1
-	_end_sequence()
+			if switch_on(8) and ending == 0:
+				start_ending()
 
 
-func _end_sequence() -> void:
-	if _ending:
-		if _ending == 1:
-			Sound.music("level_end")
-		_ending += 1
-		if _ending == END_DELAY:
-			level_complete.emit()
+## $A19A (level 1; $9809, $A158 in levels 2 and 4): the boss is beaten. The actors go, the
+## end music plays and the closing explosions start (Actors._blast).
+func start_ending() -> void:
+	for a in actors.actors:
+		if a:
+			a.state = 0xFF
+	ending = 1
+	Sound.music("level_end")
+
+
+## $8852: the last explosion has gone off, or ($AFF5) the player left by an exit while
+## the level was ending.
+func finish_level() -> void:
+	if not level_over:
+		level_over = true
+		level_complete.emit()
 
 
 # --- tile animations ---
@@ -906,3 +938,108 @@ func _char_texture(code: int, colour: int) -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	_textures[key] = tex
 	return tex
+
+
+# --- level 3: jets in the scenery, screen 7's lifts ---
+
+func _level3_update() -> void:
+	match level.screen(screen).on_update:
+		"$7A72":
+			_jet(0)
+		"$7A77":
+			_jet(1)
+			_jet(2)
+		"$7A81":
+			_jet(3)
+		"$7A86":
+			# screen 7: lift 6 is held at its top while group 0 stands; lifts 7 and 8 reach
+			# higher as switches $20, $21 and $1F come on
+			var l6: int = t.lifts + 6 * 0x11
+			if group(0) & 0xE0:
+				mem.put(l6 + 7, 0x81)
+				mem.put(l6 + 2, mem.byte(l6 + 1))
+			else:
+				mem.put(l6 + 2, 0x2C)
+			mem.put(t.lifts + 7 * 0x11 + 1, 0x12 if switch_on(0x20) else 0x22)
+			var top := 0x2A
+			if switch_on(0x21):
+				top = 0x04 if switch_on(0x1F) else 0x1A
+			mem.put(t.lifts + 8 * 0x11 + 1, top)
+			for x in range(3, -1, -1):
+				_jet_screen7(x)
+
+
+## $B170: a jet whose tile animation has just fired (its group's low bits) burns a player
+## standing under it (table $B1B6: group, then half-x from and to), throwing them away
+## from its middle.
+func _jet(x: int) -> void:
+	var g := mem.byte(0xB1B6 + x)
+	if group(g) & 0x1F == 0:
+		return
+	set_group(g, group(g) & 0xE0)
+	var lo := mem.byte(0xB1BA + x)
+	var hi := mem.byte(0xB1BE + x)
+	var px := ((player.x - 256) >> 1) & 0xFF
+	if px < lo or px >= hi or player.hit_steps:
+		return
+	player.scorched(1 if (lo + hi) >> 1 < px else 0, 8)
+
+
+## $7AC9: screen 7's jets (table $7B11: group, half-x from, to, and the line the player
+## must be above); crouching ducks them; Metalisis is changed into Hammerfist.
+func _jet_screen7(x: int) -> void:
+	var g := mem.byte(0x7B11 + x)
+	if group(g) & 0x1F == 0:
+		return
+	set_group(g, group(g) & 0xE0)
+	var px := ((player.x - 256) >> 1) & 0xFF
+	if px < mem.byte(0x7B15 + x) or px >= mem.byte(0x7B19 + x):
+		return
+	if player.y >= mem.byte(0x7B1D + x) or player.hit_steps or player.action == Player.Act.CROUCH:
+		return
+	player.scorched((player.hit_dir ^ 1) & 1, 8)
+	if player.character == Player.METALISIS:
+		player.force_morph()
+
+
+# --- level 4: screen 3's lift, the end ---
+
+var _final := 0                 # $13DD: the game is won, the player beams away
+
+
+func _level4_update() -> void:
+	match level.screen(screen).on_update:
+		"$7D0E":
+			# screen 3: left of $226 the lift waits at the top for a player above line
+			# $78, at the bottom otherwise
+			if player.x < 0x226:
+				var l: int = t.lifts
+				var up := player.y < 0x78
+				var pos := mem.byte(l + (1 if up else 2))
+				mem.put(l + 7, 0x81 if up else 0x80)
+				if mem.byte(l + 6) != pos:
+					mem.put(l + 6, pos)
+					var y := (pos * 4 + 0x3A) & 0xFF
+					mem.put(0x6EE2, y)
+					mem.put(0x6E22, y)
+					refresh_walls()
+					player.screen = level.screen(screen)
+		"$7D3F":
+			# screen 7: the four switches $23-$26 together set $28; switch $27 finishes
+			# the boss ($A158), and then the energy machine takes the player away
+			if switch_on(0x23) and switch_on(0x24) and switch_on(0x25) and switch_on(0x26):
+				mem.put(0x1228, 0xFF)
+			if switch_on(0x27) and ending == 0:
+				start_ending()
+				mem.put(0x7301, 0x40)
+				refresh_walls()
+			# the closing explosions start over until the player is at the energy machine;
+			# there the game is won ($13DD) and the explosions run out
+			if ending >= 0x10 and _final == 0:
+				if player.charging:
+					_final = 1
+				else:
+					ending = 1
+	if _final:
+		# $A0DD: the player flickers away (the closing text is not done yet)
+		player.view.visible = (clock >> 2) & 1 == 0

@@ -39,6 +39,14 @@ func setup(level_data: LevelData, mem_image: Memory, sprite_data: C64Sprites,
 			level.at(0xAAB8)], "pickup_anim": level.at(0xAAF4), "pickup_box": level.at(0xA557),
 		"item_colours": [level.at(0xA547), level.at(0xA54F)],
 		"pickup_pose": [pose + 4, pose + 8, pose + 12, pose + 16, pose]}
+	# $8801: LDY $13DC / BEQ / CPY #count: the level's closing explosions
+	var b := mem.bytes
+	var i := b.find(0xAC)
+	while not (b[i + 1] == 0xDC and b[i + 2] == 0x13 and b[i + 3] == 0xF0):
+		i = b.find(0xAC, i + 1)
+	var j := i + 0x22                                      # STA $1A
+	tables.blasts = {"count": b[i + 6], "rec": b[j - 1] | b[j + 3] << 8,
+		"x": mem.word(j + 7), "y": mem.word(j + 0x15)}
 	actors.resize(MAX_ACTORS)
 
 
@@ -98,7 +106,10 @@ func _used_sprites() -> int:
 
 
 func _spawn() -> void:
-	if not enabled:
+	if not enabled or state.level_over:
+		return
+	if state.ending:
+		_blast()
 		return
 	var used := _used_sprites()
 	if used >= 4:
@@ -134,6 +145,38 @@ func _spawn() -> void:
 		add_child(a.view)
 		_sort_views()
 		return
+
+
+## $8804: while the level ends, every 8 frames an explosion goes off at the next place in
+## the level's table ($7CC1 / $7CCB in level 1: x / 2, y), with the siren; after the last
+## one the level is over.
+var _blast_time := -8
+
+
+func _blast() -> void:
+	var free := actors.find(null)
+	if free < 0:
+		return
+	var t: Dictionary = tables.blasts
+	var n: int = state.ending
+	if n >= t.count:
+		state.finish_level()
+		return
+	if clock - _blast_time < 8:
+		return
+	_blast_time = clock
+	Sound.effect(Sound.SIREN)
+	var slot := {"actor": free, "rec": t.rec, "delay": 0xFF, "param": 0, "time": clock}
+	var a := Actor.new(self, free, slot, t.rec)
+	a.x = mem.byte(t.x + n) * 2 + 256
+	a.y = mem.byte(t.y + n)
+	a.deaths = 0
+	a.state = 0xF0
+	state.ending = n + 1
+	actors[free] = a
+	order.append(free)
+	add_child(a.view)
+	_sort_views()
 
 
 func _remove(a: Actor) -> void:
@@ -274,10 +317,16 @@ func player_dx(a: Actor) -> int:
 func _run_init(a: Actor) -> bool:
 	if not _speed_setup(a.init_routine).is_empty():
 		return _setup_speed(a, a.init_routine)
-	if level.name == "level2":
-		var r := _level2_init(a)
-		if r >= 0:
-			return r == 1
+	var own := -1
+	match level.name:
+		"level2":
+			own = _level2_init(a)
+		"level3":
+			own = _level3_init(a)
+		"level4":
+			own = _level4_init(a)
+	if own >= 0:
+		return own == 1
 	match level.level1_routine(a.init_routine):
 		0x7E50:
 			if not _place(a):
@@ -361,8 +410,16 @@ func _run_ai(a: Actor) -> void:
 	if a.ai_routine == level.at(0x7DE1):
 		_chase(a)                            # the spark spawners' body on its own (level 2)
 		return
-	if level.name == "level2" and _level2_ai(a):
-		return
+	match level.name:
+		"level2":
+			if _level2_ai(a):
+				return
+		"level3":
+			if _level3_ai(a):
+				return
+		"level4":
+			if _level4_ai(a):
+				return
 	match level.level1_routine(a.ai_routine):
 		0x7D42:
 			_spark_spawner(a, 0x7B72)
@@ -528,7 +585,7 @@ func _faller(a: Actor, speed: int) -> void:
 		var hit := _floor_hit(a)
 		if hit:
 			a.y = oy
-			for e in range(0, 0x88, 0x11):
+			for e in range(0, state.t.lifts_end, 0x11):
 				var t: int = state.t.lifts + e
 				if mem.word(t + 10) == hit.address:
 					mem.put(t + 7, mem.byte(t + 7) & 0xFE)
@@ -556,14 +613,15 @@ func _player_column() -> int:
 
 
 ## $875F: a crate drops from the shelf above column `col` if that shelf still has one.
-func _crate_init(a: Actor, col: int) -> bool:
+## `shelves` / `xs`: per column, the shelf's offset in the lift table and the x.
+func _crate_init(a: Actor, col: int, shelves := 0x8792, xs := 0x879A) -> bool:
 	if col < 0:
 		return false
-	var shelf := mem.byte(0x8792 + col)
+	var shelf := mem.byte(shelves + col)
 	if mem.byte(state.t.lifts + shelf) < 0x1C:
 		return false
 	a.y = (rand() & 0x0F) + 0x36
-	a.x = mem.byte(0x879A + col) + 0x37 + 256
+	a.x = mem.byte(xs + col) + 0x37 + 256
 	a.update_box()
 	return true
 
@@ -878,6 +936,120 @@ func _cart(a: Actor) -> void:
 		if a.vx < 0:
 			reverse_x(a)
 	draw_actor(a)
+
+
+## $9EBF (level 3) / $A236 (level 4): appear at the top, straight above the player.
+func _above_player(a: Actor) -> bool:
+	a.x = player.x
+	a.y = 0x30
+	a.update_box()
+	return true
+
+
+# --- level 3's own routines (level 3 addresses) ---
+
+func _level3_init(a: Actor) -> int:
+	var ok := false
+	match a.init_routine:
+		0x91B8:
+			ok = state.switch_on(0x04) and _setup_speed(a, 0x9198)
+		0x91C2:
+			ok = not state.switch_on(0x0C) and _setup_speed(a, 0x9198)
+		0x91CC:
+			ok = state.switch_on(0x18) and _setup_speed(a, 0x9198)
+		0x9EBF:
+			ok = _above_player(a)
+		0x9CBD:
+			# once any of groups 3-9's tiles on screen 5 is destroyed ($013C-$0142)
+			for i in range(0x3C, 0x43):
+				if mem.byte(0x0100 + i):
+					ok = _above_player(a)
+					break
+		0x83DE:
+			ok = _crate_init(a, rand() & 3, 0x842F, 0x8433)
+		0x8414:
+			if state.switch_on(0x1F):
+				a.x = 0x21C
+				a.y = 0x48
+				a.update_box()
+				ok = true
+		0x9EEC:
+			ok = _place(a) and state.switch_on(0x10) and _speed(a, 3, 2)
+		_:
+			return -1
+	return 1 if ok else 0
+
+
+func _level3_ai(a: Actor) -> bool:
+	match a.ai_routine:
+		0x9E4B:
+			_faller(a, 2 if a.y < 0x5A else 8)
+		0x9E5F:
+			_faller(a, 4)
+		_:
+			return false
+	return true
+
+
+# --- level 4's own routines (level 4 addresses) ---
+
+const L4_DROP := 0x13CD        # x lo, x hi, y: where the dropper let go (y 0: nothing)
+
+
+func _level4_init(a: Actor) -> int:
+	var ok := false
+	match a.init_routine:
+		0x853E:
+			# $853E: what the dropper ($86E2) let go of follows its path from there
+			if mem.byte(L4_DROP + 2) and _path_init(a):
+				a.x = mem.word(L4_DROP)
+				a.y = mem.byte(L4_DROP + 2)
+				a.update_box()
+				mem.put(L4_DROP + 2, 0)
+				ok = true
+		0x879B:
+			ok = state.switch_on(0x07) and _above_player(a)
+		_:
+			return -1
+	return 1 if ok else 0
+
+
+func _level4_ai(a: Actor) -> bool:
+	match a.ai_routine:
+		0x7EB1:
+			_chase(a)
+		0x86E2:
+			# the dropper: within 8 pixels of the player it lets go ($853E picks it up)
+			if animate(a) != 0:
+				if absi(a.x - player.x) < 8:
+					mem.put(L4_DROP, a.x & 0xFF)
+					mem.put(L4_DROP + 1, a.x >> 8)
+					mem.put(L4_DROP + 2, a.y)
+				else:
+					mem.put(L4_DROP + 2, 0)
+				move(a)
+			draw_actor(a)
+		0xA1D6:
+			_faller(a, 4)
+		0xA24A:
+			# screen 0's beast: unhurtable while it is right of the player; it comes at
+			# the player, and backs off while they change character
+			if a.x >= player.x:
+				a.hp = 0xFE
+			if animate(a) != 0:
+				if player.morph:
+					a.vx = 2
+					a.facing = 1
+					a.anim = 0x7BCE
+				else:
+					a.vx = -2
+					a.facing = 0
+					a.anim = 0x7BC5
+				move(a)
+			draw_actor(a)
+		_:
+			return false
+	return true
 
 
 ## Level 2's $8763: every actor blows up, leaving nothing.

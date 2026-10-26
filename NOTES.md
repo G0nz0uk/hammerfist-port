@@ -154,8 +154,13 @@ Godot actor and level code reads tables from by address).
   is electrified until the screen's progress reaches $14 (computers + kills).
 - Shots ($7D-$84) and the sparkle where something is struck ($80, $9923).
 - Not yet: the energy machine ($13D4), messages ($13C0/$13C7), the soldier
-  ducking shots ($961E), enemies opening doors ($C0 states use a timer), the
-  level end sequence (a short pause, then the next level).
+  ducking shots ($961E), enemies opening doors ($C0 states use a timer).
+- Level end (every level): the boss routine ($A19A) removes the actors, plays the end
+  music and sets $13DC = 1. The spawner ($8801) then sets off an explosion every 8
+  frames at the next place in a table (record and tables found by the LDY $13DC
+  signature; counts 11/26/1/46 for levels 1-4); when $13DC reaches the count, or the
+  player leaves by an exit meanwhile ($AFF5), $13DB/$3E end the level.
+  (Actors._blast, LevelState.start_ending / finish_level.)
 
 ## Next: levels 2-4 (their AI, init and screen routines), sound and music
 Status (2026-10-25): levels 2-4 load and play; their doors and lifts work.
@@ -184,8 +189,23 @@ Status (2026-10-25): levels 2-4 load and play; their doors and lifts work.
   - Screen 5: $8B80 sinks to line $87, then chases like $7560 (= level 1 $7DE1).
   - Screen 7: the end monster's parts are breakables chained by switches 29-35;
     switch $22 (34) ends the level ($76FC / $9809).
-  Not checked against VICE yet. Screens 5-8 are underwater: check whether the player
-  moves differently there.
+  Not checked against VICE yet. The owner thinks movement underwater is the same.
+- Level 3 (2026-10-26): inits gated by switches ($91B8/$91C2/$91CC), a drop from
+  above the player ($9EBF; $9CBD once a group of screen 5 is broken), crates ($83DE,
+  4 shelves), $8414, $9EEC; fallers $9E4B (2 lines a step above line $5A, 8 below)
+  and $9E5F. Screen routines: jets ($B170, table $B1B6: group, half-x range) burn the
+  player for 8 when their tile animation fires (screens 2-4, and screen 7's version
+  $7AC9 with a height limit, ducked by crouching, forcing Metalisis to change);
+  screens 6/7 put a lift where the player arrives by some entrances ($7A3A table),
+  screen 7 sets lift limits from switches $1F-$21 and group 0.
+- Level 4: the dropper ($86E2) lets go of a path follower ($853E) over the player;
+  screen 0's beast ($A24A) cannot be hurt while it is right of the player and backs
+  off while the player changes character; screen 3's lift snaps top/bottom by the
+  player's height ($7D0E); screen 7: switches $23-$26 set $28, $27 beats the boss;
+  the closing explosions repeat until the player is at the energy machine, then the
+  game is won ($13DD; $A0DD beam-out). Still to do: the closing text after it
+  ($67F4: score bonus, "SO DIE ALL ..." message), then back to the title.
+- The entrance list now also covers objects' respawn entrances (level 4 has 28).
 - Object groups live at $02C0 in the memory image (actor code reads them).
 - To do with the owner: put the repo on their GitHub as a PRIVATE repository
   (it holds data from the original game), merging level-viewer into main first;

@@ -839,6 +839,25 @@ func knocked(direction: int, damage: int) -> void:
 	add_score(-10)
 
 
+## Burnt by a jet of the scenery (level 3, $B1B6 then $9724): thrown back, no points lost.
+func scorched(direction: int, damage: int) -> void:
+	Sound.effect(Sound.KNOCKED)
+	hit_dir = direction
+	hit_steps = 2
+	_hurt(damage)
+
+
+## Level 3's $88A8: Metalisis is made to change into Hammerfist (if he has the energy).
+func force_morph() -> void:
+	if morph:
+		return
+	if energy[character ^ 1] >= 0x21:
+		morph = 6
+		hold = true
+		Sound.effect(Sound.MORPH)
+	edges &= ~UP
+
+
 ## $178D / $17B0 (BCD there, capped at 0 and 999999).
 func add_score(points: int) -> void:
 	score = clampi(score + points, 0, 999999)

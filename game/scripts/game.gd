@@ -206,6 +206,9 @@ func _enter_screen(n: int) -> void:
 
 
 func _go_to_entrance(n: int) -> void:
+	if state.ending:
+		state.finish_level()                   # $AFF5: leaving while the level ends
+		return
 	var e: Dictionary = level.data.entrances[n]
 	if int(e.screen) >= level.screen_count():
 		_next_level()                          # the level's last exit ($AFF1 entrance $25)
@@ -234,6 +237,9 @@ func _next_level() -> void:
 		start_level += 1
 		start_screen = -1
 		get_tree().reload_current_scene.call_deferred()
+	else:
+		start_level = 0                        # the game is won (its closing text is to do)
+		get_tree().change_scene_to_file.call_deferred(TITLE_SCENE)
 
 
 ## A small corner note while a dev option is on.

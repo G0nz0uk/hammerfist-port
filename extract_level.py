@@ -267,9 +267,12 @@ def extract_screen(mem, t, s, tile_count):
 
 
 def extract_entrances(mem, t, screens):
-    """Where exit zones lead: zone type (bit 7 clear) = entrance number.
+    """Where exit zones lead: zone type (bit 7 clear) = entrance number; objects respawn
+    through the entrance in their parameter's bits 0-5 (0: none).
     Entry: screen, x / 2 (x = 2 * v + 256), y, unknown."""
-    count = 1 + max(z["type"] for sc in screens for z in sc["zones"] if z["type"] < 0x80)
+    used = [z["type"] for sc in screens for z in sc["zones"] if z["type"] < 0x80]
+    used += [o["param"] & 0x3F for sc in screens for o in sc["objects"] if o["param"]]
+    count = 1 + max(used)
     return [{"screen": mem[a], "x": mem[a + 1] * 2 + 256, "y": mem[a + 2], "extra": mem[a + 3]}
             for a in range(t["entrances"], t["entrances"] + 4 * count, 4)]
 
