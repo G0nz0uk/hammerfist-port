@@ -1342,7 +1342,7 @@ func draw_actor(a: Actor) -> void:
 			at + Vector2(0, 21), mirror)
 		n += 1
 	a.hide_pieces(n * 2)
-	a.glide(clock)
+	a.glide(clock, mirror)
 	if a.hit_time > 0:
 		a.hit_time -= 1
 
@@ -1405,6 +1405,13 @@ class Actor:
 	var _glide := Vector2.ZERO           # offset at the start of the glide
 	var _glide_len := 1
 	var _glide_t := 0
+	var _off := Vector2.ZERO             # the glide's offset now
+	var _mirror := false                 # facing of the last draw
+	var _pivot := 0.0                    # screen x of the actor's middle
+	var _turn_t := 99                    # frames into a turn (past TURN: none)
+	## The squash of a turn, frame by frame: the new facing seen from behind, flattened
+	## to a line, then opened out.
+	const TURN := [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75]
 
 	## $A920: copy the record into the actor.
 	func _init(owner: Actors, i: int, s: Dictionary, r: int) -> void:
@@ -1492,34 +1499,48 @@ class Actor:
 
 	## v2: drawn at a new position: start sliding there from where the view is now. The
 	## glide lasts as long as the gap since the last draw (how often this actor moves).
-	func glide(now: int) -> void:
+	func glide(now: int, mirror: bool) -> void:
+		if mirror != _mirror and _drawn_at.x >= 0 and Smooth.enabled:
+			_turn_t = 0                      # turned round: squash through the middle
+		_mirror = mirror
+		_pivot = (left + right) / 2.0 - 280
 		var d := Vector2(x - _drawn_at.x, y - _drawn_at.y)
 		if d.y > 128:
 			d.y -= 256
 		elif d.y < -128:
 			d.y += 256
 		if d == Vector2.ZERO:
-			return                           # redrawn in place: the glide goes on
-		var off := view.position
+			_set_view()                         # redrawn in place: the glide goes on
+			return
 		_glide_len = clampi(now - _drawn_clock, 1, 8)
 		_drawn_clock = now
 		_drawn_at = Vector2i(x, y)
 		_glide_t = 0
 		if not Smooth.enabled or d.length() > Smooth.MAX_GLIDE:
 			_glide = Vector2.ZERO
+			_off = Vector2.ZERO
 		else:
-			_glide = off - d
-		view.position = _glide.round()
+			_glide = _off - d
+			_off = _glide
+		_set_view()
 
-	## v2: one frame of the glide.
+	## v2: one frame of the glide and the turn.
 	func present() -> void:
-		if _glide == Vector2.ZERO:
-			return
-		_glide_t += 1
-		var k := minf(1.0, float(_glide_t) / _glide_len)
-		view.position = (_glide * (1.0 - k)).round()
-		if k >= 1.0:
-			_glide = Vector2.ZERO
+		if _glide != Vector2.ZERO:
+			_glide_t += 1
+			var k := minf(1.0, float(_glide_t) / _glide_len)
+			_off = _glide * (1.0 - k)
+			if k >= 1.0:
+				_glide = Vector2.ZERO
+		if _turn_t < TURN.size():
+			_turn_t += 1
+		_set_view()
+
+	## The view's offset and squash: the glide, and the turn about the actor's middle.
+	func _set_view() -> void:
+		var s: float = TURN[_turn_t - 1] if _turn_t > 0 and _turn_t <= TURN.size() else 1.0
+		view.scale.x = s
+		view.position = Vector2(roundf(_off.x + _pivot * (1.0 - s)), roundf(_off.y))
 
 	func hide_pieces(from: int) -> void:
 		for k in range(from, _pieces.size()):

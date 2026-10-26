@@ -1,0 +1,25 @@
+{
+	"_about": "v2: computer screens that come alive. level -> tile id -> [[x0, y0, x1, y1, kind], ...] in the tile's 32x32 pixels. Kinds: text, bars, graph. Every tile of a monitor's C64 colour cycle is listed, with its screens in the same order, so what they show carries on while the colour changes.",
+	"level1": {
+		"23": [[4, 8, 28, 24, "text"]],
+		"25": [[4, 8, 28, 24, "text"]],
+		"26": [[4, 8, 28, 24, "text"]],
+		"27": [[4, 8, 28, 24, "text"]],
+		"211": [[10, 17, 19, 23, "bars"], [21, 17, 30, 23, "graph"]],
+		"173": [[10, 17, 19, 23, "bars"], [21, 17, 30, 23, "graph"]],
+		"176": [[10, 17, 18, 23, "bars"], [22, 17, 30, 23, "graph"]],
+		"169": [[2, 17, 11, 23, "graph"], [13, 17, 22, 23, "bars"]],
+		"170": [[2, 17, 11, 23, "graph"], [13, 17, 22, 23, "bars"]]
+	},
+	"level2": {
+		"23": [[4, 8, 28, 24, "text"]],
+		"25": [[4, 8, 28, 24, "text"]],
+		"26": [[4, 8, 28, 24, "text"]],
+		"27": [[4, 8, 28, 24, "text"]],
+		"7": [[10, 17, 19, 23, "bars"], [21, 17, 30, 23, "graph"]],
+		"251": [[10, 17, 19, 23, "bars"], [24, 17, 30, 23, "graph"]],
+		"252": [[10, 17, 19, 23, "bars"], [24, 17, 30, 23, "graph"]],
+		"6": [[2, 17, 11, 23, "graph"], [13, 17, 22, 23, "bars"]],
+		"5": [[2, 17, 11, 23, "graph"], [13, 17, 22, 23, "bars"]]
+	}
+}

@@ -26,6 +26,9 @@ var debug_lines := false
 @onready var dev_label: Label = $DevLabel
 @onready var label: Label = $Label
 @onready var lines: Node2D = $Lines
+var foreground := Foreground.new()     # v2: pillars in front of the sprites
+var debris := Debris.new()             # v2: shards of what gets smashed
+var displays := Displays.new()         # v2: computer screens that show something
 
 
 func _ready() -> void:
@@ -49,6 +52,16 @@ func _ready() -> void:
 	player.actors = actors
 	player.state = state
 	lines.draw.connect(_draw_lines)
+	add_child(foreground)
+	move_child(foreground, actors.get_index() + 1)
+	foreground.setup(level)
+	add_child(displays)
+	move_child(displays, map.get_index() + 1)
+	displays.setup(level)
+	add_child(debris)
+	move_child(debris, foreground.get_index() + 1)
+	debris.glass = displays.is_glass
+	state.tiles_broken.connect(func(changes): debris.burst(map, changes))
 	if start_screen >= 0:
 		_enter_screen(start_screen)
 		player.x = 400
@@ -72,6 +85,8 @@ var _script: Array = []
 var _trace_path := ""
 var _shots := ""
 var _shot_every := 10
+var _smash := []                       # test: [handler arg, frame] - break it then
+var _destroy := []                     # test: [group, frame] - destroy the group then
 var _trace: Array = []
 var _frame := 0
 var _kill_at := -1                     # test: every actor dies every this many frames
@@ -104,6 +119,10 @@ func _parse_test_args() -> void:
 				player.riding = false
 			"debug":
 				debug_lines = true
+			"destroy":
+				_destroy = Array(kv[1].split("@")).map(func(v): return int(v))
+			"smash":
+				_smash = Array(kv[1].split("@")).map(func(v): return int(v))
 			"shot-every":
 				_shot_every = maxi(1, int(kv[1]))
 			"smooth":
@@ -123,7 +142,7 @@ func _parse_test_args() -> void:
 
 
 func _actor_trace(a: Actors.Actor) -> Variant:
-	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp}
+	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp, "face": a.facing}
 
 
 func _scripted_joystick() -> int:
@@ -160,6 +179,15 @@ func _physics_process(_delta: float) -> void:
 	actors.tick()
 	state.tick()
 	status.tick()
+	foreground.sync(map)
+	debris.floors = level.screen(screen).walls.floors   # live: doors and lifts move them
+	debris.tick()
+	displays.tick(map)
+	if not _destroy.is_empty() and _frame == _destroy[1]:
+		state.destroy_group(_destroy[0])
+	if not _smash.is_empty() and _frame == _smash[1]:
+		for k in 8:                        # hit it until it breaks
+			state._breakable(_smash[0], 0xFF)
 	if not _script.is_empty():
 		_trace.append({"f": _frame, "in": j, "x": player.x, "y": player.y, "pose": player.view.pose,
 			"act": player.action, "st": player.step, "face": player.facing, "ph": player.phase,
@@ -215,6 +243,7 @@ func _key(k: Key) -> bool:
 func _enter_screen(n: int) -> void:
 	screen = n
 	level.fill(map, n)
+	debris.clear()
 	state.enter_screen(n)
 	player.screen = level.screen(n)
 	actors.enter_screen(n)

@@ -1,0 +1,13 @@
+{
+	"_about": "v2: parts of tiles drawn again in front of the sprites. level -> tile id -> [[x0, y0, x1, y1], ...] in the tile's 32x32 pixels.",
+	"level1": {
+		"318": [[8, 0, 16, 32]],
+		"263": [[8, 0, 16, 24]]
+	},
+	"level2": {
+		"79": [[8, 0, 16, 32]],
+		"169": [[8, 0, 16, 32]],
+		"224": [[8, 0, 16, 24]],
+		"194": [[8, 0, 16, 24]]
+	}
+}

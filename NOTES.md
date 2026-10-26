@@ -35,7 +35,23 @@ off gives the same trace frame for frame).
   the handsprings, doors and knock-backs glide only, until they get drawn in-betweens.
 - Enemies: glide only. Each move starts a slide from where the view is now, lasting as
   long as the gap since the actor's previous move (1-8 frames).
+- Enemies turning round squash through a line and open out the other way over 6 frames
+  (Actor.TURN), about the middle of their hit box: a stand-in for drawn turn frames.
 - Next: hand-drawn in-betweens (PNG overrides per pose pair) for what can't be mixed.
+
+**Scenery (also display only, also off with F6).**
+- Pillars in front (scripts/foreground.gd, v2/foreground.json): listed tiles have strips
+  drawn again above the sprites. Level 1 tiles 318/263, level 2 79/169/224/194 (the white
+  pillars, x 8-16 of the tile, down to the floor line).
+- Computer screens (scripts/displays.gd, v2/displays.json): each monitor tile's screen face
+  shows scrolling text, a level meter or a trace, in shades of its colour. Every tile of a
+  monitor's C64 colour cycle (level.json anims) is listed with the same faces, so the
+  content carries on while the C64 flashes the colour. Found with a solid-colour-block
+  search of the tiles; levels 1 and 2 so far.
+- Debris (scripts/debris.gd): when destroy_group swaps tiles (LevelState.tiles_broken),
+  the pixels that vanish fall out as 2x2 shards, bounce on the floor lines and fade;
+  shards from a screen face come out as glass.
+- Test helpers: `--destroy=group@frame`, `--smash=handler arg@frame`.
 - Test helpers: `--shot-every=N` saves every Nth frame; scripted runs seed the RNG.
 
 ## Running it

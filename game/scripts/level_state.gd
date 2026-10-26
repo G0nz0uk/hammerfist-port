@@ -9,6 +9,8 @@ extends Node2D
 ## The node draws the door characters (rows 5-24 of the C64 screen).
 
 signal level_complete
+## v2: map tiles swapped because something broke: [cell, old atlas coords, new ones].
+signal tiles_broken(changes: Array)
 
 const WALL_KINDS := ["left", "right", "floors", "ceilings"]
 const SPEED_DOORS := 5          # doors move every 5 frames ($B5E4)
@@ -190,7 +192,7 @@ func destroy_group(g: int) -> int:
 			if mem.byte(0x0100 + int(o.flag)) == 0:
 				fresh += 1
 			mem.put(0x0100 + int(o.flag), 0xFF)
-	draw_overrides()
+	draw_overrides(true)
 	return fresh
 
 
@@ -199,10 +201,19 @@ func _group_of(o: Dictionary) -> int:
 
 
 ## Map tiles of destroyed groups (the screen draw at $C68A does the same).
-func draw_overrides() -> void:
+## `broken`: the tiles change because something was just smashed (v2: tiles_broken).
+func draw_overrides(broken := false) -> void:
+	var changes := []
 	for o in level.screen(screen).tile_overrides:
 		if mem.byte(0x0100 + int(o.flag)):
-			_map.set_cell(Vector2i(int(o.col), int(o.row)), 0, level.atlas_coords(int(o.tile)))
+			var cell := Vector2i(int(o.col), int(o.row))
+			var now := level.atlas_coords(int(o.tile))
+			var was := _map.get_cell_atlas_coords(cell)
+			if broken and was != now and was != Vector2i(-1, -1):
+				changes.append([cell, was, now])
+			_map.set_cell(cell, 0, now)
+	if not changes.is_empty():
+		tiles_broken.emit(changes)
 
 
 # --- screens ---
