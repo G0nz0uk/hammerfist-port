@@ -1,0 +1,8 @@
+{
+	"_about": "v2 per-level screen settings. organic: screens whose breakables bleed (green) instead of burning. hires: screens drawn from finer, smoothed tiles that blend from one animation frame to the next. water: the colour (C64 colour number) of open water seen through windows; big areas of it get depth, fish, weed and bubbles.",
+	"level1": {
+		"organic": [2],
+		"hires": [2],
+		"water": 6
+	}
+}

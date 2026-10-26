@@ -3,7 +3,8 @@
 	"level1": {
 		"65": 15, "67": 15, "69": 15,
 		"66": 16, "68": 16, "70": 16,
-		"71": 45, "72": 45, "73": 45
+		"71": 45, "72": 45, "73": 45,
+		"63": 64
 	},
 	"_pulses": "level -> screen -> [[x, top y, bottom y], ...]: pipes (map pixels) that energy runs down; tile -> plain tile for the C64's own pulse frames, which are rubbed out.",
 	"pulses": {
