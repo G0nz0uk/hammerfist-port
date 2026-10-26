@@ -18,6 +18,11 @@ var _shapes := []           # per bolt: the points of its current shape (and its
 var _clock := 0
 var _glow := Node2D.new()
 var _found := {}            # [tile set, arc tile] -> its bolts, worked out once
+## Pipes energy runs down (arcs.json "pulses"), and the C64's own pulse frames to rub out.
+var _pipes := {}            # screen -> [[x, top, bottom], ...]
+var _pulse_plain := {}      # pulse tile -> plain tile
+var _rub := []              # [[pixel, colour], ...] rubbing out the C64 pulse on screen now
+var _screen := -1
 
 
 func setup(level: LevelData) -> void:
@@ -27,6 +32,12 @@ func setup(level: LevelData) -> void:
 	for k in mine:
 		if not k.begins_with("_"):
 			_plain[int(k)] = int(mine[k])
+	var pipes: Dictionary = all.get("pulses", {}).get(level.name, {})
+	for k in pipes:
+		_pipes[int(k)] = pipes[k]
+	var tiles: Dictionary = all.get("pulse_tiles", {}).get(level.name, {})
+	for k in tiles:
+		_pulse_plain[int(k)] = int(tiles[k])
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_glow.material = add
@@ -34,19 +45,24 @@ func setup(level: LevelData) -> void:
 	add_child(_glow)
 
 
-func tick(map: TileMapLayer) -> void:
+func tick(map: TileMapLayer, screen: int) -> void:
 	_clock += 1
+	_screen = screen
 	visible = Smooth.enabled
 	position = map.position
 	var now := [map.tile_set]
+	var pulses := []
 	for cell in map.get_used_cells():
 		var at := map.get_cell_atlas_coords(cell)
 		var id := at.y * _columns + at.x
 		if _plain.has(id):
 			now.append_array([cell, id])
+		elif _pulse_plain.has(id):
+			pulses.append_array([cell, id])
 	if now != _shown:
 		_shown = now
 		_build(map)
+	_rub_pulses(map, pulses)
 	if _clock % RESHAPE == 0 or _shapes.size() != _bolts.size():
 		_shapes = _bolts.map(func(b): return _shape(b[0]))
 	queue_redraw()
@@ -163,7 +179,58 @@ func _shape(path: Array) -> Array:
 	return [pts, fork]
 
 
+## Rub out the C64's pulse on the pipes (only near the pipe: the lamps keep theirs).
+func _rub_pulses(map: TileMapLayer, cells: Array) -> void:
+	_rub.clear()
+	if map.tile_set == null or not _pipes.has(_screen):
+		return
+	var img := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+	for i in range(0, cells.size(), 2):
+		var cell: Vector2i = cells[i]
+		var id: int = cells[i + 1]
+		var a := Vector2i(id % _columns, id / _columns) * TILE
+		var plain: int = _pulse_plain[id]
+		var p := Vector2i(plain % _columns, plain / _columns) * TILE
+		for pipe in _pipes[_screen]:
+			for y in TILE:
+				for x in range(int(pipe[0]) - 2, int(pipe[0]) + 3):
+					var lx: int = x - cell.x * TILE
+					if lx < 0 or lx >= TILE:
+						continue
+					var plain_c := img.get_pixel(p.x + lx, p.y + y)
+					if img.get_pixel(a.x + lx, a.y + y) != plain_c:
+						_rub.append([Vector2(x, cell.y * TILE + y), plain_c])
+
+
+## Where the pulse in a pipe is: its head's y, or -1 between pulses.
+func _pulse_at(pipe: Array, k: int) -> float:
+	var travel := 40.0
+	var t := float((_clock + k * 23) % 64)
+	if t > travel:
+		return -1
+	return lerpf(float(pipe[1]), float(pipe[2]), t / travel)
+
+
 func _draw() -> void:
+	for r in _rub:
+		draw_rect(Rect2(r[0], Vector2.ONE), r[1])
+	if _pipes.has(_screen):
+		for k in _pipes[_screen].size():
+			var pipe: Array = _pipes[_screen][k]
+			var head := _pulse_at(pipe, k)
+			if head < 0:
+				continue
+			var x := float(pipe[0]) - 1
+			for i in 8:                                   # a bright head and a fading tail
+				var y := head - i
+				if y < float(pipe[1]):
+					break
+				draw_rect(Rect2(x, roundf(y), 3, 1), Color(1, 1, 1, 1.0 - i / 8.0))
+			if randf() < 0.4:                             # a spark jumps off it
+				var side := 1.0 if randf() < 0.5 else -1.0
+				var a := Vector2(x + 1 + side * 2, roundf(head))
+				var b := a + Vector2(side * randf_range(2, 4), randf_range(-3, 1)).round()
+				draw_line(a + Vector2(0.5, 0.5), b + Vector2(0.5, 0.5), Color(0.85, 0.95, 1.0), 1.0)
 	for i in _bolts.size():
 		var b: Array = _bolts[i]
 		for e in b[2]:
@@ -177,6 +244,14 @@ func _draw() -> void:
 
 
 func _draw_glow() -> void:
+	if _pipes.has(_screen):
+		for k in _pipes[_screen].size():
+			var pipe: Array = _pipes[_screen][k]
+			var head := _pulse_at(pipe, k)
+			if head >= 0:
+				for g in [5, 3, 2]:
+					_glow.draw_rect(Rect2(float(pipe[0]) - 1 - g, head - 6 - g, 3 + g * 2, 8 + g * 2),
+						Color(0.6, 0.85, 1.0, 0.06))
 	for i in _bolts.size():
 		var b: Array = _bolts[i]
 		var c: Color = b[1]

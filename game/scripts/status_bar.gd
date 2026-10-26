@@ -133,7 +133,7 @@ const FACES := [
 		"eyes": [[Rect2i(249, 11, 8, 2), Rect2i(252, 11, 3, 2)], [Rect2i(264, 11, 8, 2), Rect2i(267, 11, 3, 2)]]},
 ]
 ## The monster between the meters: its two green pupils.
-const MONSTER_EYES := [Rect2i(144, 14, 5, 2), Rect2i(171, 14, 5, 2)]
+const MONSTER_EYES := [Rect2i(145, 14, 5, 2), Rect2i(171, 14, 5, 2)]
 var _glance := [0, 0]           # where each face is looking: -1, 0, 1
 var _glance_time := [60, 200]
 const SKIN := Color8(0x6F, 0x4F, 0x25)
