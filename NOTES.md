@@ -55,6 +55,27 @@ off gives the same trace frame for frame).
   the pixels that vanish fall out as 2x2 shards, bounce on the floor lines and fade;
   shards from a screen face come out as glass.
 - Test helpers: `--destroy=group@frame`, `--smash=handler arg@frame`.
+
+**Also done (2026-10-26):** screen light pools, crackling arcs with shadows (v2/arcs.json,
+incl. tile 63 to the engine), the engine's pipe pulse and a wreckable engine (shoot it;
+v2-only, no gameplay change), smashed screens crack/spark/smoke, broken equipment burns
+in random sizes (fires only on glass, lamps, bright fittings; never walls), the plant
+monster (level 1 screen 3) bleeds green instead (v2/screens.json "organic"), shadows,
+lamp/shot/explosion glows, robot beacons, robots break up, robots face the player as they
+turn, status bar: weapon highlight, flame and hammer (heat, glint, sparks, steam), faces
+with depth, eyes, blinks and a flinch, the monster's eyes follow the player, tape reels.
+
+**Next, asked for on 2026-10-26 (do these first):**
+- Shooting the engine: the shots stop at the ceiling line below it; make them visibly
+  hit the engine's underside.
+- Water (v2/screens.json "water": 6, not used yet): the blue windows on level 1 (screen 2
+  and 3 by the owner's count) are ocean: dark at the bottom blending to light at the top,
+  fish, swaying weed, bubbles; make it feel alive. Level 2's purple is night sky: leave it.
+- The plant monster: finer resolution (Scale3x on the true pixels, widened 2x, drawn at
+  1/3: one texel per window pixel at 960x600) and smoother animation (blend between its
+  C64 tile frames). v2/screens.json "hires" is reserved for it.
+- GitHub for v1 (with the owner; see the main NOTES): merge level-viewer into main,
+  private repo, owner pushes.
 - Test helpers: `--shot-every=N` saves every Nth frame; scripted runs seed the RNG.
 
 ## Running it

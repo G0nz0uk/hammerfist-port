@@ -41,18 +41,21 @@ func _ready() -> void:
 	back.draw.connect(_draw_spots)
 
 
-## Leave something burning or crackling at `at` (screen pixels) on this screen.
+## Leave something burning or crackling at `at` (screen pixels) on this screen; fires
+## come in all sizes.
 func smoulder(at: Vector2, kind: String) -> void:
 	if not _spots.has(screen):
 		_spots[screen] = []
-	_spots[screen].append([at.round(), kind, 0, randi() % 1000])
+	_spots[screen].append([at.round(), kind, 0, randi() % 1000, randf_range(0.6, 1.9)])
 
 
 ## A few random spots of what just broke start to smoulder.
 func _smoulder_some(blocks: Array) -> void:
 	var bleeds := screen in organic
-	for k in randi_range(1, 3):
-		var b: Array = blocks[randi() % blocks.size()]
+	# fires only where equipment broke (screen glass, lamps, bright fittings), not walls
+	var kit := blocks if bleeds else blocks.filter(func(b): return b.size() > 2 and b[2])
+	for k in (randi_range(1, 3) if not kit.is_empty() else 0):
+		var b: Array = kit[randi() % kit.size()]
 		smoulder(b[0], "blood" if bleeds else ("fire" if randf() < 0.6 else "sparks"))
 	if bleeds:                                           # a spray of green blood
 		var middle: Vector2 = blocks[blocks.size() / 2][0]
@@ -78,9 +81,11 @@ func burst(map: TileMapLayer, changes: Array) -> void:
 				var was := img.get_pixel(o.x + bx, o.y + by)
 				if was == img.get_pixel(n.x + bx, n.y + by) or was.a == 0 or was.v < 0.05:
 					continue
+				var kit: bool = was.get_luminance() > 0.55        # lamps and bright fittings
 				if glass.call(at + Vector2(bx, by)):
 					was = Color(0.82, 0.92, 1.0, 0.8) if randf() < 0.75 else Color(1, 1, 1, 0.95)
-				blocks.append([at + Vector2(bx, by), was])
+					kit = true
+				blocks.append([at + Vector2(bx, by), was, kit])
 				middle += at + Vector2(bx, by)
 	if blocks.is_empty():
 		return
@@ -273,10 +278,11 @@ func _draw_spots() -> void:
 			continue
 		var burning: bool = s[1] == "fire" and s[2] < FIRE_LIFE
 		if burning:                                          # a small flickering flame
-			var tall := 3.0 + 2.0 * sin(_t * 0.4 + s[3]) + randf() * 1.5
+			var size: float = s[4] if s.size() > 4 else 1.0
+			var tall := (3.0 + 2.0 * sin(_t * 0.4 + s[3]) + randf() * 1.5) * size
 			for row in int(tall):
 				var t := row / tall
-				var half := floorf((1.0 - t) * 1.6 + randf() * 0.6)
+				var half := floorf(((1.0 - t) * 1.6 + randf() * 0.6) * size)
 				var c := Color(1, 0.95, 0.6) if t < 0.3 else (Color(1, 0.65, 0.15) if t < 0.7 else Color(0.9, 0.25, 0.08))
 				back.draw_rect(Rect2(at.x - half + (randi() % 2 if t > 0.5 else 0), at.y - row, half * 2 + 1, 1), c)
 		# smoke rising off it, thicker over a fire
@@ -294,8 +300,10 @@ func _draw_glow() -> void:
 	for s in _spots.get(screen, []):
 		if s[1] == "fire" and s[2] < FIRE_LIFE:
 			var f := 0.7 + 0.3 * randf()
+			var size: float = s[4] if s.size() > 4 else 1.0
 			for g in [6, 4, 2]:
-				_glow.draw_rect(Rect2(s[0] - Vector2(g, g + 2), Vector2(g * 2 + 1, g * 2)), Color(1, 0.5, 0.15, 0.05 * f))
+				var gs: float = g * size
+				_glow.draw_rect(Rect2(s[0] - Vector2(gs, gs + 2), Vector2(gs * 2 + 1, gs * 2)), Color(1, 0.5, 0.15, 0.05 * f))
 
 
 var _t := 0

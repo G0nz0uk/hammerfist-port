@@ -79,6 +79,8 @@ func _build(map: TileMapLayer) -> void:
 func _draw_glow() -> void:
 	for s in _screens:
 		var r: Rect2 = s[0]
+		if s[1] == "reels":
+			continue
 		if s[1] == "broken":
 			if _spark_now(s[3]):                  # a spark lights it up for a moment
 				for g in [6, 3]:
@@ -151,6 +153,31 @@ func _broken(r: Rect2, seed: int) -> void:
 		draw_rect(Rect2(Vector2(x, y).round(), Vector2(size, size)), Color(0.55, 0.55, 0.58, 0.28 * (1.0 - phase / 44.0)))
 
 
+## Two tape reels side by side, turning: a ring, a hub and three spokes each, the
+## second a touch faster as the tape winds on to it.
+func _reels(r: Rect2) -> void:
+	var yellow := C64Sprites.PALETTE[7]
+	for k in 2:
+		var box := Rect2(r.position + Vector2(1 + k * 8, 1), Vector2(8, 8))
+		var mid := box.position + Vector2(3.5, 3.5)
+		var turn := _clock * (0.16 + k * 0.03)
+		for y in 8:
+			for x in 8:
+				var d := Vector2(x, y) + box.position - mid
+				var dist := d.length()
+				var on := false
+				if dist >= 2.6 and dist <= 3.9:
+					on = true                                    # the rim
+				elif dist <= 0.9:
+					on = true                                    # the hub
+				elif dist < 2.6:
+					for spoke in 3:
+						var a := angle_difference(d.angle(), turn + spoke * TAU / 3)
+						if absf(a) < 0.42:
+							on = true
+				draw_rect(Rect2(box.position + Vector2(x, y), Vector2.ONE), yellow if on else Color.BLACK)
+
+
 ## Where a smashed screen was hit (the same place every time for that screen).
 func _impact(r: Rect2, seed: int) -> Vector2:
 	var rng := RandomNumberGenerator.new()
@@ -177,6 +204,9 @@ func _draw() -> void:
 		var c: Color = s[2]
 		if s[1] == "broken":
 			_broken(r, s[3])
+			continue
+		if s[1] == "reels":
+			_reels(r)
 			continue
 		var ink := c.lightened(0.6)
 		draw_rect(r, c.darkened(0.55))
