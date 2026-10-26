@@ -1433,6 +1433,13 @@ class Actor:
 	## The squash of a turn, frame by frame: the new facing seen from behind, flattened
 	## to a line, then opened out.
 	const TURN := [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75]
+	## A robot's turn: squash, then a few frames facing out of the screen (a front view
+	## made from its own picture), then open out the other way. [squash, front view?]
+	const ROBOT_TURN := [[-0.7, false], [-0.4, false], [0.6, true], [0.95, true], [0.95, true],
+		[0.95, true], [0.6, true], [0.4, false], [0.7, false]]
+	var _steps: Array = []               # the turn going on: [squash, front view?] per frame
+	var _front: Sprite2D = null
+	var _hidden: Array[Sprite2D] = []    # pieces hidden behind the front view
 
 	## $A920: copy the record into the actor.
 	func _init(owner: Actors, i: int, s: Dictionary, r: int) -> void:
@@ -1523,6 +1530,7 @@ class Actor:
 	func glide(now: int, mirror: bool) -> void:
 		if mirror != _mirror and _drawn_at.x >= 0 and Smooth.enabled:
 			_turn_t = 0                      # turned round: squash through the middle
+			_start_turn()
 		_mirror = mirror
 		_pivot = (left + right) / 2.0 - 280
 		var d := Vector2(x - _drawn_at.x, y - _drawn_at.y)
@@ -1553,13 +1561,78 @@ class Actor:
 			_off = _glide * (1.0 - k)
 			if k >= 1.0:
 				_glide = Vector2.ZERO
-		if _turn_t < TURN.size():
+		if _turn_t < _steps.size():
 			_turn_t += 1
+			if _turn_t == _steps.size():
+				_end_front()
 		_set_view()
+
+	## A person squashes through the middle; a robot turns to face the player on the way.
+	func _start_turn() -> void:
+		_end_front()
+		var human := system.level.level1_routine(ai_routine) == 0x9566
+		_steps = TURN.map(func(v): return [v, false]) if human else ROBOT_TURN
+		if human:
+			return
+		var shot := picture()
+		if shot.is_empty():
+			_steps = TURN.map(func(v): return [v, false])
+			return
+		_front = Sprite2D.new()
+		_front.centered = false
+		_front.texture = ImageTexture.create_from_image(_facing_out(shot[0]))
+		_front.position = shot[1] - view.position
+		_front.visible = false
+		view.add_child(_front)
+
+	## A front view from a side view: the half with more bright detail (the eye side),
+	## mirrored onto the other half.
+	static func _facing_out(img: Image) -> Image:
+		var w := img.get_width()
+		var h := img.get_height()
+		var half := w / 2
+		var bright := [0, 0]
+		for y in h:
+			for x in w:
+				var c := img.get_pixel(x, y)
+				if c.a > 0 and c.get_luminance() > 0.55:
+					bright[0 if x < half else 1] += 1
+		var out := img.duplicate() as Image
+		for y in h:
+			for x in half:
+				if bright[0] >= bright[1]:
+					out.set_pixel(w - 1 - x, y, img.get_pixel(x, y))
+				else:
+					out.set_pixel(x, y, img.get_pixel(w - 1 - x, y))
+		return out
+
+	func _end_front() -> void:
+		for p in _hidden:
+			if is_instance_valid(p):
+				p.visible = true
+		_hidden.clear()
+		if _front and is_instance_valid(_front):
+			_front.queue_free()
+		_front = null
 
 	## The view's offset and squash: the glide, and the turn about the actor's middle.
 	func _set_view() -> void:
-		var s: float = TURN[_turn_t - 1] if _turn_t > 0 and _turn_t <= TURN.size() else 1.0
+		var s := 1.0
+		var front := false
+		if _turn_t > 0 and _turn_t <= _steps.size():
+			s = _steps[_turn_t - 1][0]
+			front = _steps[_turn_t - 1][1]
+		if _front and is_instance_valid(_front):
+			_front.visible = front
+			for p in _pieces:
+				if front and p.visible:
+					p.visible = false
+					if p not in _hidden:
+						_hidden.append(p)
+				elif not front and p in _hidden:
+					p.visible = true
+			if not front:
+				_hidden.clear()
 		view.scale.x = s
 		view.position = Vector2(roundf(_off.x + _pivot * (1.0 - s)), roundf(_off.y))
 
