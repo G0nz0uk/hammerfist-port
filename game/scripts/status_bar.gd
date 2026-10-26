@@ -145,6 +145,7 @@ var _hurt := [0, 0]             # frames left of a flinch
 var _last_energy := [-1, -1]
 var _face_normal := [PackedByteArray(), PackedByteArray()]   # the portrait when not flashing
 var _sparks := []               # off the hammer: [position, velocity, age]
+var _steam := []                # off the hammer: [position, velocity, age]
 
 
 func _v2_setup() -> void:
@@ -343,6 +344,21 @@ func _hammer() -> void:
 			_v2_over.draw_rect(Rect2(sp[0].round(), Vector2.ONE), Color(1, 0.7 - sp[2] * 0.03, 0.2))
 			keep.append(sp)
 	_sparks = keep
+	# steam curling off the hot head, out to the sides and up
+	if clock % 5 == 0:
+		var side := -1.0 if randf() < 0.5 else 1.0
+		_steam.append([Vector2(288 + 16 + side * 7, randf_range(5, 9)),
+			Vector2(side * randf_range(0.12, 0.3), -randf_range(0.08, 0.2)), 0])
+	keep = []
+	for st in _steam:
+		st[2] += 1
+		st[0] += st[1] + Vector2(sin(st[2] * 0.3) * 0.08, 0)
+		if st[2] < 40:
+			var size := 1.0 + floorf(st[2] / 14.0)
+			_v2_over.draw_rect(Rect2(st[0].round(), Vector2(size, size)),
+				Color(0.88, 0.9, 0.92, 0.45 * (1.0 - st[2] / 40.0)))
+			keep.append(st)
+	_steam = keep
 
 
 ## Where the monster's pupils are now: drawn towards the player.

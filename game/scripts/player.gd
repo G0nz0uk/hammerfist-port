@@ -8,6 +8,9 @@ extends Node2D
 
 signal exit_zone(entrance: int)
 signal out_of_energy
+## v2: an attack or a shot reached this box (game coordinates), whatever it hit. Only
+## the v2 scenery listens (things the C64 can't break, like level 1's engine).
+signal struck(box: Rect2i)
 
 enum { HAMMERFIST, METALISIS }
 enum { LEFT, RIGHT }
@@ -614,6 +617,8 @@ func _attack_step() -> void:
 						Sound.effect(Sound.THUD)                 # $8D96
 						state.hit_entry(entry[4], 0x44)      # $803F / $8043
 					break
+	if ATTACKS.get(action, {}).has(step):
+		struck.emit(probe_box(ATTACKS[action][step][0]))
 	if _wall_hit or actors == null or not ATTACKS.get(action, {}).has(step):
 		return
 	var a: Array = ATTACKS[action][step]
@@ -695,6 +700,7 @@ func _shot_update() -> void:
 				hit = line
 	if hit.is_empty() and nx != shot_x:
 		hit = _shot_wall(nx, ny)
+	struck.emit(_shot_box(nx, ny))
 	if not hit.is_empty():
 		if state and state.hit_entry(hit[4], 0x84):
 			return                               # $8047 took it: the sparkle follows

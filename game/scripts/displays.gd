@@ -79,6 +79,11 @@ func _build(map: TileMapLayer) -> void:
 func _draw_glow() -> void:
 	for s in _screens:
 		var r: Rect2 = s[0]
+		if s[1] == "broken":
+			if _spark_now(s[3]):                  # a spark lights it up for a moment
+				for g in [6, 3]:
+					_glow.draw_rect(Rect2(_impact(r, s[3]) - Vector2(g, g), Vector2(g, g) * 2), Color(1, 0.8, 0.4, 0.12))
+			continue
 		var c: Color = (s[2] as Color).lightened(0.35)
 		var k := 0.85 + 0.15 * sin(_clock * 0.37 + s[3]) * sin(_clock * 0.11)
 		for i in [3, 2, 1]:
@@ -110,6 +115,54 @@ func _floor_below(r: Rect2) -> float:
 	return best
 
 
+## A smashed screen: cracks running out from where it was hit, holes in the glass, now
+## and then a spark spitting out, and smoke curling up from it.
+func _broken(r: Rect2, seed: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var hit := _impact(r, seed)
+	var crack := Color(0.78, 0.82, 0.86, 0.75)
+	for k in rng.randi_range(6, 9):
+		var dir := Vector2.from_angle(rng.randf() * TAU)
+		var reach := rng.randf_range(0.4, 1.0) * r.size.length() * 0.5
+		var p := hit
+		var steps := int(reach / 2)
+		for i in steps:
+			var q := (p + dir * 2 + Vector2(rng.randi_range(-1, 1), rng.randi_range(-1, 1)) * 0.6).round()
+			if not r.has_point(q):
+				break
+			draw_line(p + Vector2(0.5, 0.5), q + Vector2(0.5, 0.5), crack, 1.0)
+			p = q
+	for k in rng.randi_range(2, 4):                         # holes punched through
+		var at := (hit + Vector2(rng.randf_range(-5, 5), rng.randf_range(-4, 4))).round()
+		var size := Vector2(rng.randi_range(2, 5), rng.randi_range(2, 4))
+		draw_rect(Rect2(at - size / 2, size).intersection(r), Color(0.02, 0.02, 0.03))
+	if _spark_now(seed):
+		for k in 5:
+			var sp := hit + Vector2(randf_range(-4, 4), randf_range(-4, 3))
+			draw_rect(Rect2(sp.round(), Vector2.ONE), Color(1, 0.9, 0.5) if k % 2 == 0 else Color(1, 1, 1))
+		var b := hit + Vector2(randf_range(-6, 6), randf_range(-5, 5))
+		draw_line(hit + Vector2(0.5, 0.5), b.round() + Vector2(0.5, 0.5), Color(0.85, 0.95, 1.0), 1.0)
+	for k in 7:                                             # smoke rising off the top
+		var phase := fmod(_clock * 0.5 + k * 13.0 + seed, 44.0)
+		var y := r.position.y - phase * 0.7
+		var x := hit.x + sin(phase * 0.18 + k) * 3.0 + phase * 0.08
+		var size := 1.0 + floorf(phase / 15.0)
+		draw_rect(Rect2(Vector2(x, y).round(), Vector2(size, size)), Color(0.55, 0.55, 0.58, 0.28 * (1.0 - phase / 44.0)))
+
+
+## Where a smashed screen was hit (the same place every time for that screen).
+func _impact(r: Rect2, seed: int) -> Vector2:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 7 + 3
+	return (r.get_center() + Vector2(rng.randf_range(-0.25, 0.25) * r.size.x, rng.randf_range(-0.2, 0.2) * r.size.y)).round()
+
+
+## Sparks come in short bursts, at a different moment for each screen.
+func _spark_now(seed: int) -> bool:
+	return (_clock + seed * 13) % 70 < 5 and randf() < 0.8
+
+
 ## Is screen point `p` (in the parent's coordinates) on the glass of one of the screens?
 func is_glass(p: Vector2) -> bool:
 	for s in _screens:
@@ -122,6 +175,9 @@ func _draw() -> void:
 	for s in _screens:
 		var r: Rect2 = s[0]
 		var c: Color = s[2]
+		if s[1] == "broken":
+			_broken(r, s[3])
+			continue
 		var ink := c.lightened(0.6)
 		draw_rect(r, c.darkened(0.55))
 		match s[1]:

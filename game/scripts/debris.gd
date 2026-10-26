@@ -42,7 +42,31 @@ func burst(map: TileMapLayer, changes: Array) -> void:
 				middle += at + Vector2(bx, by)
 	if blocks.is_empty():
 		return
-	middle /= blocks.size()
+	_launch(blocks, middle / blocks.size())
+
+
+## Pieces of the scenery in `area` (map pixels) knocked loose: some of its pixels fly out.
+func burst_area(map: TileMapLayer, area: Rect2) -> void:
+	if not Smooth.enabled or map.tile_set == null:
+		return
+	var img := _atlas(map.tile_set)
+	var blocks := []
+	var middle := Vector2.ZERO
+	for by in range(int(area.position.y), int(area.end.y), BLOCK):
+		for bx in range(int(area.position.x), int(area.end.x), BLOCK):
+			var at := map.get_cell_atlas_coords(Vector2i(bx / 32, by / 32))
+			if at.x < 0:
+				continue
+			var c := img.get_pixel(at.x * 32 + bx % 32, at.y * 32 + by % 32)
+			if c.v < 0.15 or randf() > 0.35:
+				continue
+			blocks.append([map.position + Vector2(bx, by), c])
+			middle += map.position + Vector2(bx, by)
+	if not blocks.is_empty():
+		_launch(blocks, middle / blocks.size())
+
+
+func _launch(blocks: Array, middle: Vector2) -> void:
 	blocks.shuffle()
 	for b in blocks.slice(0, MAX_SHARDS - _shards.size()):
 		var out: Vector2 = (b[0] - middle).normalized() * randf_range(0.2, 1.2)

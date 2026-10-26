@@ -20,6 +20,8 @@ var _shown := []
 var _found := {}                # [tile set, tile] -> lamps in it
 var _bright := {}               # texture -> its bright pixels
 var _clock := 0
+## Whether a screen point's lamps are out (Arcs.is_dark: wrecked machinery).
+var dark := func(_p: Vector2) -> bool: return false
 
 
 func setup(the_level: LevelData, the_player: Player, the_actors: Actors) -> void:
@@ -179,6 +181,8 @@ func _is_lamp_colour(c: Color) -> bool:
 
 func _draw_glow() -> void:
 	for l in _lamps:
+		if dark.call(l[0]):
+			continue
 		var pulse := 0.8 + 0.2 * sin(_clock * 0.07 + l[0].x * 0.3)
 		_halo(l[0], l[1], l[2], 0.10 * pulse)
 	if player and player.shot_view.visible and player.shot_view.texture:

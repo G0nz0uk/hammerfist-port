@@ -72,6 +72,10 @@ func _ready() -> void:
 	lights.setup(level, player, actors)
 	debris.glass = displays.is_glass
 	actors.debris = debris
+	arcs.debris = debris
+	arcs.map = map
+	player.struck.connect(arcs.struck)
+	lights.dark = arcs.is_dark
 	state.tiles_broken.connect(func(changes): debris.burst(map, changes))
 	if start_screen >= 0:
 		_enter_screen(start_screen)

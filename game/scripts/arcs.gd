@@ -23,6 +23,14 @@ var _pipes := {}            # screen -> [[x, top, bottom], ...]
 var _pulse_plain := {}      # pulse tile -> plain tile
 var _rub := []              # [[pixel, colour], ...] rubbing out the C64 pulse on screen now
 var _screen := -1
+## Machinery the player can wreck (arcs.json "engines"): screen -> its box, lamps, hits.
+var _engines := {}
+var _wrecked := {}          # screen -> true once its engine is broken
+var _dents := {}            # screen -> hits taken so far
+var _last_dent := -99
+var _sparks := []           # flying sparks: [position, velocity, age]
+var debris: Debris
+var map: TileMapLayer
 
 
 func setup(level: LevelData) -> void:
@@ -35,6 +43,9 @@ func setup(level: LevelData) -> void:
 	var pipes: Dictionary = all.get("pulses", {}).get(level.name, {})
 	for k in pipes:
 		_pipes[int(k)] = pipes[k]
+	var engines: Dictionary = all.get("engines", {}).get(level.name, {})
+	for k in engines:
+		_engines[int(k)] = engines[k]
 	var tiles: Dictionary = all.get("pulse_tiles", {}).get(level.name, {})
 	for k in tiles:
 		_pulse_plain[int(k)] = int(tiles[k])
@@ -179,6 +190,40 @@ func _shape(path: Array) -> Array:
 	return [pts, fork]
 
 
+## v2: a blow or a shot reached `box` (game coordinates). On machinery, it dents it and
+## throws sparks; enough of them and it's wrecked.
+func struck(box: Rect2i) -> void:
+	if not Smooth.enabled or not _engines.has(_screen) or _wrecked.has(_screen):
+		return
+	var e: Dictionary = _engines[_screen]
+	var area := Rect2(e.box[0], e.box[1], e.box[2] - e.box[0], e.box[3] - e.box[1])
+	var hit := Rect2(box.position.x - 280, box.position.y - 51 - position.y, box.size.x, box.size.y)
+	if not area.intersects(hit) or _clock - _last_dent < 10:
+		return
+	_last_dent = _clock
+	var at := hit.intersection(area).get_center()
+	for k in 10:
+		_sparks.append([at, Vector2(randf_range(-1.5, 1.5), randf_range(-2.0, 0.5)), 0])
+	Sound.effect(Sound.HURT)
+	_dents[_screen] = _dents.get(_screen, 0) + 1
+	if _dents[_screen] >= int(e.get("hits", 3)):
+		_wrecked[_screen] = true
+		Sound.effect(Sound.BREAK)
+		if debris and map:
+			debris.burst_area(map, area)
+		for k in 30:
+			_sparks.append([area.get_center() + Vector2(randf_range(-12, 12), randf_range(-8, 8)),
+				Vector2(randf_range(-2, 2), randf_range(-2.5, 0.5)), 0])
+
+
+## Is screen point `p` (parent coordinates) on wrecked machinery? Its lamps are out.
+func is_dark(p: Vector2) -> bool:
+	if not _wrecked.has(_screen):
+		return false
+	var e: Dictionary = _engines[_screen]
+	return Rect2(e.box[0], e.box[1], e.box[2] - e.box[0], e.box[3] - e.box[1]).has_point(p - position)
+
+
 ## Rub out the C64's pulse on the pipes (only near the pipe: the lamps keep theirs).
 func _rub_pulses(map: TileMapLayer, cells: Array) -> void:
 	_rub.clear()
@@ -214,11 +259,12 @@ func _pulse_at(pipe: Array, k: int) -> float:
 func _draw() -> void:
 	for r in _rub:
 		draw_rect(Rect2(r[0], Vector2.ONE), r[1])
+	_draw_wreck()
 	if _pipes.has(_screen):
 		for k in _pipes[_screen].size():
 			var pipe: Array = _pipes[_screen][k]
 			var head := _pulse_at(pipe, k)
-			if head < 0:
+			if head < 0 or _wrecked.has(_screen):
 				continue
 			var x := float(pipe[0]) - 1
 			for i in 8:                                   # a bright head and a fading tail
@@ -248,7 +294,7 @@ func _draw_glow() -> void:
 		for k in _pipes[_screen].size():
 			var pipe: Array = _pipes[_screen][k]
 			var head := _pulse_at(pipe, k)
-			if head >= 0:
+			if head >= 0 and not _wrecked.has(_screen):
 				for g in [5, 3, 2]:
 					_glow.draw_rect(Rect2(float(pipe[0]) - 1 - g, head - 6 - g, 3 + g * 2, 8 + g * 2),
 						Color(0.6, 0.85, 1.0, 0.06))
@@ -264,6 +310,40 @@ func _draw_glow() -> void:
 			box = box.expand(q)
 		for g in [6, 4, 2]:
 			_glow.draw_rect(box.grow(g), Color(c, 0.035 * flick))
+
+
+## A wrecked engine: its lamps out, scorch marks, sparks spitting now and then and smoke.
+func _draw_wreck() -> void:
+	var keep := []
+	for sp in _sparks:                                   # sparks from blows, either way
+		sp[2] += 1
+		sp[1].y += 0.15
+		sp[0] += sp[1]
+		if sp[2] < 22:
+			draw_rect(Rect2(sp[0].round(), Vector2.ONE), Color(1, 0.85 - sp[2] * 0.02, 0.3))
+			keep.append(sp)
+	_sparks = keep
+	if not _wrecked.has(_screen):
+		return
+	var e: Dictionary = _engines[_screen]
+	var area := Rect2(e.box[0], e.box[1], e.box[2] - e.box[0], e.box[3] - e.box[1])
+	for l in e.lamps:
+		draw_rect(Rect2(l[0] - 1, l[1], 3, 2), Color(0.08, 0.06, 0.04))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _screen * 31 + 7
+	for k in 6:
+		var spot := area.position + Vector2(rng.randf() * area.size.x, rng.randf() * area.size.y)
+		draw_rect(Rect2(spot.round(), Vector2(rng.randi_range(3, 7), rng.randi_range(2, 4))), Color(0, 0, 0, 0.35))
+	if (_clock % 50) < 4 and randf() < 0.7:
+		var from := area.position + Vector2(randf() * area.size.x, area.size.y * randf_range(0.5, 0.9))
+		for k in 4:
+			_sparks.append([from, Vector2(randf_range(-1.2, 1.2), randf_range(-1.6, 0.2)), 0])
+	for k in 8:                                          # smoke from the top
+		var phase := fmod(_clock * 0.45 + k * 11.0, 50.0)
+		var x := area.position.x + 8 + k * 5 + sin(phase * 0.15 + k) * 3.0
+		var y := area.position.y + 4 - phase * 0.6
+		var size := 1.0 + floorf(phase / 16.0)
+		draw_rect(Rect2(Vector2(x, y).round(), Vector2(size, size)), Color(0.5, 0.5, 0.52, 0.3 * (1.0 - phase / 50.0)))
 
 
 func _polyline(pts: Array, off: Vector2, c: Color, on: CanvasItem = self) -> void:
