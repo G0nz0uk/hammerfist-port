@@ -263,6 +263,7 @@ func _enter_screen(n: int) -> void:
 	screen = n
 	level.fill(map, n)
 	debris.clear()
+	debris.screen = n
 	state.enter_screen(n)
 	player.screen = level.screen(n)
 	actors.enter_screen(n)

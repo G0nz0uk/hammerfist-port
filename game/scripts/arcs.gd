@@ -29,6 +29,8 @@ var _wrecked := {}          # screen -> true once its engine is broken
 var _dents := {}            # screen -> hits taken so far
 var _last_dent := -99
 var _sparks := []           # flying sparks: [position, velocity, age]
+var _pops := []             # secondary explosions still to come: [frame, position]
+var _flashes := []          # explosions going off: [position, age]
 var debris: Debris
 var map: TileMapLayer
 
@@ -210,7 +212,14 @@ func struck(box: Rect2i) -> void:
 		_wrecked[_screen] = true
 		Sound.effect(Sound.BREAK)
 		if debris and map:
-			debris.burst_area(map, area)
+			debris.burst_area(map, area, 0.55)
+			for k in 4:                                  # it keeps burning and crackling
+				debris.smoulder(position + area.position + Vector2(randf() * area.size.x, area.size.y * randf_range(0.2, 0.95)),
+					"fire" if k % 2 == 0 else "sparks")
+		_flashes.append([area.get_center(), 0])
+		for k in 5:                                      # then goes off again, bit by bit
+			_pops.append([_clock + 12 + k * randi_range(10, 22),
+				area.position + Vector2(randf() * area.size.x, randf() * area.size.y)])
 		for k in 30:
 			_sparks.append([area.get_center() + Vector2(randf_range(-12, 12), randf_range(-8, 8)),
 				Vector2(randf_range(-2, 2), randf_range(-2.5, 0.5)), 0])
@@ -314,6 +323,27 @@ func _draw_glow() -> void:
 
 ## A wrecked engine: its lamps out, scorch marks, sparks spitting now and then and smoke.
 func _draw_wreck() -> void:
+	var due := []
+	for p in _pops:
+		if _clock >= p[0]:
+			_flashes.append([p[1], 0])
+			Sound.effect(Sound.HURT)
+			for k in 8:
+				_sparks.append([p[1], Vector2(randf_range(-1.8, 1.8), randf_range(-2.2, 0.4)), 0])
+			if debris and map:
+				debris.burst_area(map, Rect2(p[1] - Vector2(6, 6), Vector2(12, 12)), 0.6)
+		else:
+			due.append(p)
+	_pops = due
+	var lit := []
+	for f in _flashes:                                   # a white-hot puff, cooling as it grows
+		f[1] += 1
+		if f[1] < 10:
+			var r: float = 2.0 + f[1] * 0.9
+			var c := Color(1, 1, 0.85).lerp(Color(1, 0.45, 0.1), f[1] / 10.0)
+			draw_rect(Rect2(f[0] - Vector2(r, r * 0.8), Vector2(r * 2, r * 1.6)).abs(), Color(c, 0.85 - f[1] * 0.07))
+			lit.append(f)
+	_flashes = lit
 	var keep := []
 	for sp in _sparks:                                   # sparks from blows, either way
 		sp[2] += 1
@@ -329,11 +359,31 @@ func _draw_wreck() -> void:
 	var area := Rect2(e.box[0], e.box[1], e.box[2] - e.box[0], e.box[3] - e.box[1])
 	for l in e.lamps:
 		draw_rect(Rect2(l[0] - 1, l[1], 3, 2), Color(0.08, 0.06, 0.04))
+		if randf() < 0.01:                               # a dying lamp flickers once in a while
+			draw_rect(Rect2(l[0], l[1], 1, 1), Color(1, 0.9, 0.5))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _screen * 31 + 7
-	for k in 6:
+	for k in 6:                                          # scorch marks
 		var spot := area.position + Vector2(rng.randf() * area.size.x, rng.randf() * area.size.y)
 		draw_rect(Rect2(spot.round(), Vector2(rng.randi_range(3, 7), rng.randi_range(2, 4))), Color(0, 0, 0, 0.35))
+	for k in 3:                                          # holes torn in it, with ragged edges
+		var hole := area.position + Vector2(rng.randf_range(4, area.size.x - 10), rng.randf_range(4, area.size.y - 10))
+		var w := rng.randi_range(4, 8)
+		for row in rng.randi_range(3, 6):
+			var cut := rng.randi_range(0, 2)
+			draw_rect(Rect2(hole.x + cut, hole.y + row, w - cut - rng.randi_range(0, 2), 1), Color(0.02, 0.02, 0.02))
+	if e.has("pipe_break") and _pipes.has(_screen):     # the pipe snapped, arcing across the gap
+		for pipe in _pipes[_screen]:
+			var gy := float(e.pipe_break)
+			draw_rect(Rect2(float(pipe[0]) - 2, gy, 5, 5), Color(0.05, 0.04, 0.02))
+			draw_rect(Rect2(float(pipe[0]) - 1, gy - 1, 3, 1), Color(0.6, 0.5, 0.35))
+			draw_rect(Rect2(float(pipe[0]) - 1, gy + 5, 3, 1), Color(0.6, 0.5, 0.35))
+			if (_clock / 3) % 5 < 2:
+				var a := Vector2(float(pipe[0]) + 0.5, gy - 0.5)
+				var b := Vector2(float(pipe[0]) + 0.5, gy + 5.5)
+				var mid := (a + b) / 2 + Vector2(randf_range(-2, 2), 0).round()
+				draw_line(a, mid, Color(0.85, 0.95, 1.0), 1.0)
+				draw_line(mid, b, Color(0.85, 0.95, 1.0), 1.0)
 	if (_clock % 50) < 4 and randf() < 0.7:
 		var from := area.position + Vector2(randf() * area.size.x, area.size.y * randf_range(0.5, 0.9))
 		for k in 4:

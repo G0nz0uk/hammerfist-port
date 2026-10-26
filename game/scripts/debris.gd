@@ -17,7 +17,35 @@ var glass := func(_p: Vector2) -> bool: return false
 var _shards: Array = []     # [pos, vel, colour, age, resting]
 var _images := {}           # tile set -> Image of its atlas
 var _bodies := []           # people falling: [sprite, age, direction, width, feet y]
+## What is left smouldering where things broke, per screen: [position, kind, age, seed],
+## kind "fire" (a small flame that dies down to smoke) or "sparks" (crackles now and then).
+var _spots := {}
+var screen := 0
+var _glow := Node2D.new()
+const FIRE_LIFE := 1500     # frames a fire burns before only smoke is left
 var _chunks := []           # robot pieces: [sprite, velocity, spin, age, resting]
+
+
+func _ready() -> void:
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_glow.material = add
+	_glow.draw.connect(_draw_glow)
+	add_child(_glow)
+
+
+## Leave something burning or crackling at `at` (screen pixels) on this screen.
+func smoulder(at: Vector2, kind: String) -> void:
+	if not _spots.has(screen):
+		_spots[screen] = []
+	_spots[screen].append([at.round(), kind, 0, randi() % 1000])
+
+
+## A few random spots of what just broke start to smoulder.
+func _smoulder_some(blocks: Array) -> void:
+	for k in randi_range(1, 3):
+		var b: Array = blocks[randi() % blocks.size()]
+		smoulder(b[0], "fire" if randf() < 0.6 else "sparks")
 
 
 ## `changes`: [cell, old atlas coords, new atlas coords] for each tile swapped.
@@ -43,10 +71,11 @@ func burst(map: TileMapLayer, changes: Array) -> void:
 	if blocks.is_empty():
 		return
 	_launch(blocks, middle / blocks.size())
+	_smoulder_some(blocks)
 
 
 ## Pieces of the scenery in `area` (map pixels) knocked loose: some of its pixels fly out.
-func burst_area(map: TileMapLayer, area: Rect2) -> void:
+func burst_area(map: TileMapLayer, area: Rect2, share := 0.35) -> void:
 	if not Smooth.enabled or map.tile_set == null:
 		return
 	var img := _atlas(map.tile_set)
@@ -58,7 +87,7 @@ func burst_area(map: TileMapLayer, area: Rect2) -> void:
 			if at.x < 0:
 				continue
 			var c := img.get_pixel(at.x * 32 + bx % 32, at.y * 32 + by % 32)
-			if c.v < 0.15 or randf() > 0.35:
+			if c.v < 0.15 or randf() > share:
 				continue
 			blocks.append([map.position + Vector2(bx, by), c])
 			middle += map.position + Vector2(bx, by)
@@ -108,6 +137,8 @@ func body(img: Image, at: Vector2, human: bool, away: int) -> void:
 func tick() -> void:
 	_tick_bodies()
 	_tick_chunks()
+	_tick_spots()
+	_glow.queue_redraw()
 	if _shards.is_empty():
 		return
 	var keep := []
@@ -202,7 +233,54 @@ func _tick_chunks() -> void:
 	_chunks = keep
 
 
+func _tick_spots() -> void:
+	for s in _spots.get(screen, []):
+		s[2] += 1
+		if s[1] == "sparks" and (s[2] + s[3]) % 60 < 1 and randf() < 0.8 and Smooth.enabled:
+			for k in randi_range(3, 6):
+				_shards.append([s[0], Vector2(randf_range(-1.2, 1.2), randf_range(-1.8, -0.2)),
+					Color(1, randf_range(0.7, 1.0), 0.35), LIFE - 22, false])
+	if not _spots.get(screen, []).is_empty():
+		queue_redraw()
+
+
+func _draw_spots() -> void:
+	for s in _spots.get(screen, []):
+		var at: Vector2 = s[0]
+		var burning: bool = s[1] == "fire" and s[2] < FIRE_LIFE
+		if burning:                                          # a small flickering flame
+			var tall := 3.0 + 2.0 * sin(_t * 0.4 + s[3]) + randf() * 1.5
+			for row in int(tall):
+				var t := row / tall
+				var half := floorf((1.0 - t) * 1.6 + randf() * 0.6)
+				var c := Color(1, 0.95, 0.6) if t < 0.3 else (Color(1, 0.65, 0.15) if t < 0.7 else Color(0.9, 0.25, 0.08))
+				draw_rect(Rect2(at.x - half + (randi() % 2 if t > 0.5 else 0), at.y - row, half * 2 + 1, 1), c)
+		# smoke rising off it, thicker over a fire
+		var puffs := 5 if burning or s[1] == "sparks" else 3
+		for k in puffs:
+			var phase := fmod(_t * 0.4 + k * 9.0 + s[3], 45.0)
+			var p := at + Vector2(sin(phase * 0.17 + k + s[3]) * 2.5, -4 - phase * 0.7)
+			var size := 1.0 + floorf(phase / 15.0)
+			draw_rect(Rect2(p.round(), Vector2(size, size)), Color(0.45, 0.45, 0.48, 0.3 * (1.0 - phase / 45.0)))
+
+
+func _draw_glow() -> void:
+	if not Smooth.enabled:
+		return
+	for s in _spots.get(screen, []):
+		if s[1] == "fire" and s[2] < FIRE_LIFE:
+			var f := 0.7 + 0.3 * randf()
+			for g in [6, 4, 2]:
+				_glow.draw_rect(Rect2(s[0] - Vector2(g, g + 2), Vector2(g * 2 + 1, g * 2)), Color(1, 0.5, 0.15, 0.05 * f))
+
+
+var _t := 0
+
+
 func _draw() -> void:
+	_t += 1
+	if Smooth.enabled:
+		_draw_spots()
 	for s in _shards:
 		var c: Color = s[2]
 		if s[3] > LIFE - FADE:
