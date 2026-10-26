@@ -65,7 +65,11 @@ lamp/shot/explosion glows, robot beacons, robots break up, robots face the playe
 turn, status bar: weapon highlight, flame and hammer (heat, glint, sparks, steam), faces
 with depth, eyes, blinks and a flinch, the monster's eyes follow the player, tape reels.
 
-**Next, asked for on 2026-10-26 (do these first):**
+**Order (owner, 2026-10-26): v1 first.** The owner play-tests v1 (C:\c64-port, branch
+level-viewer); fix what they find there, then do GitHub for v1 together. Only then come
+back to this v2 list.
+
+**v2 list, asked for on 2026-10-26:**
 - Shooting the engine: the shots stop at the ceiling line below it; make them visibly
   hit the engine's underside.
 - Water (v2/screens.json "water": 6, not used yet): the blue windows on level 1 (screen 2
