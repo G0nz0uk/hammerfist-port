@@ -127,10 +127,10 @@ var _v2_glow := Node2D.new()
 const FACES := [
 	{"box": Rect2i(40, 0, 40, 32), "middle": Vector2(58, 13), "iris": Color(0.3, 0.42, 0.62),
 		"white": Color(0.86, 0.8, 0.72),
-		"eyes": [[Rect2i(49, 11, 8, 2), Rect2i(52, 11, 3, 2)], [Rect2i(63, 11, 8, 2), Rect2i(66, 11, 3, 2)]]},
+		"eyes": [[Rect2i(50, 12, 6, 2), Rect2i(52, 12, 2, 2)], [Rect2i(64, 12, 6, 2), Rect2i(66, 12, 2, 2)]]},
 	{"box": Rect2i(232, 0, 48, 32), "middle": Vector2(260, 13), "iris": Color(0.36, 0.26, 0.16),
 		"white": Color(0.66, 0.58, 0.48),
-		"eyes": [[Rect2i(249, 11, 8, 2), Rect2i(252, 11, 3, 2)], [Rect2i(264, 11, 8, 2), Rect2i(267, 11, 3, 2)]]},
+		"eyes": [[Rect2i(250, 12, 6, 2), Rect2i(252, 12, 2, 2)], [Rect2i(265, 12, 6, 2), Rect2i(267, 12, 2, 2)]]},
 ]
 ## The monster between the meters: its two green pupils.
 const MONSTER_EYES := [Rect2i(145, 14, 5, 2), Rect2i(171, 14, 5, 2)]
@@ -143,6 +143,8 @@ var _blink := [0, 0]            # frames left of a blink
 var _next_blink := [90, 150]    # frames to the next one
 var _hurt := [0, 0]             # frames left of a flinch
 var _last_energy := [-1, -1]
+var _face_normal := [PackedByteArray(), PackedByteArray()]   # the portrait when not flashing
+var _sparks := []               # off the hammer: [position, velocity, age]
 
 
 func _v2_setup() -> void:
@@ -167,6 +169,8 @@ func _v2_tick() -> void:
 	for x in 2:
 		_face_views[x].visible = Smooth.enabled
 		var key := _face_key(x)
+		if _face_normal[x].is_empty():
+			_face_normal[x] = key
 		if key != _face_keys[x]:
 			_face_keys[x] = key
 			_face_views[x].texture = ImageTexture.create_from_image(_face_image(x))
@@ -235,28 +239,36 @@ func _face_image(x: int) -> Image:
 
 func _v2_draw() -> void:
 	_monster()
+	_flame()
+	_hammer()
 	for x in 2:
 		var at := Vector2(_face_views[x].position) - Vector2(FACES[x].box.position)
+		if _face_keys[x] != _face_normal[x]:
+			continue                     # flashing: the portrait shows no face
 		for eye in FACES[x].eyes:
-			var white := Rect2(Vector2(eye[0].position) + at, Vector2(eye[0].size))
+			var w: Rect2i = eye[0]
+			var o := Vector2(w.position) + at
+			var lash := Color(0.16, 0.09, 0.05)
+			if _blink[x] > 0 and _blink[x] not in [1, 6]:
+				# shut: lid over both rows, the lashes along the bottom
+				_v2_over.draw_rect(Rect2(o + Vector2(0, -1), Vector2(w.size.x, 2)), SKIN)
+				_v2_over.draw_rect(Rect2(o + Vector2(1, 1), Vector2(w.size.x - 2, 1)), lash)
+				continue
+			var half: bool = _blink[x] > 0
+			var white: Color = FACES[x].white
+			# the white: rounded, the top row shorter than the bottom one
+			if not half:
+				_v2_over.draw_rect(Rect2(o + Vector2(1, 0), Vector2(w.size.x - 2, 1)), white)
+			_v2_over.draw_rect(Rect2(o + Vector2(0, 1), Vector2(w.size.x, 1)), white.darkened(0.12))
 			var iris := Rect2(Vector2(eye[1].position) + at + Vector2(_glance[x], 0), Vector2(eye[1].size))
-			if _blink[x] > 0:
-				var shut: bool = _blink[x] not in [1, 6]                 # half shut, then shut
-				var lid := white.grow_individual(0, 1, 0, 0 if shut else -1)
-				_v2_over.draw_rect(lid, SKIN.lightened(0.05))
-				_v2_over.draw_rect(Rect2(lid.position.x, lid.end.y, lid.size.x, 1), Color(0.14, 0.08, 0.04))
-				if shut:
-					continue
-				white = Rect2(white.position.x, lid.end.y, white.size.x, white.end.y - lid.end.y)
-				iris = iris.intersection(white)
-			_v2_over.draw_rect(white, FACES[x].white)
-			_v2_over.draw_rect(Rect2(white.position.x, white.position.y, 1, white.size.y), Color(0.55, 0.42, 0.33))
-			_v2_over.draw_rect(Rect2(white.end.x - 1, white.position.y, 1, white.size.y), Color(0.55, 0.42, 0.33))
-			if iris.size.y > 0:
-				_v2_over.draw_rect(iris, FACES[x].iris)
-				_v2_over.draw_rect(Rect2(iris.position + Vector2(1, iris.size.y - 1), Vector2(1, 1)), Color(0.05, 0.03, 0.03))
-				_v2_over.draw_rect(Rect2(iris.position, Vector2.ONE), Color(1, 1, 1, 0.9))   # the glint
-			_v2_over.draw_rect(Rect2(white.position.x, white.position.y - 1, white.size.x, 1), Color(0.18, 0.1, 0.05))
+			if half:
+				iris = Rect2(iris.position + Vector2(0, 1), Vector2(iris.size.x, 1))
+			_v2_over.draw_rect(iris, FACES[x].iris)
+			_v2_over.draw_rect(Rect2(iris.end - Vector2.ONE, Vector2.ONE), Color(0.04, 0.03, 0.03))   # pupil
+			if not half:
+				_v2_over.draw_rect(Rect2(iris.position, Vector2.ONE), Color(1, 1, 1, 0.85))         # glint
+			# upper lid and lashes, lower when half shut
+			_v2_over.draw_rect(Rect2(o + Vector2(0, 0 if half else -1), Vector2(w.size.x, 1)), lash)
 		if _hurt[x] > 0:
 			var box: Rect2i = FACES[x].box
 			_v2_over.draw_rect(Rect2(Vector2(box.position) + at, Vector2(box.size)),
@@ -276,6 +288,59 @@ func _v2_draw() -> void:
 	# corner studs, a pixel out from the frame
 	for k in [Vector2(0, 0), Vector2(on.size.x - 2, 0), Vector2(0, on.size.y - 2), on.size - Vector2(2, 2)]:
 		_v2_over.draw_rect(Rect2(on.position + k, Vector2(2, 2)), Color.WHITE)
+
+
+## The flame on the gun's panel: drawn fresh each frame, swaying and flickering, white
+## at the heart and red at the tips. Brighter while the gun is in use.
+const FLAME := Rect2i(9, 0, 15, 18)
+## The hammer's head on the power punch's panel: it glows hot, a glint runs across it and
+## now and then a spark flies off.
+const HAMMER_HEAD := Rect2i(9, 4, 15, 8)
+
+
+func _flame() -> void:
+	_v2_over.draw_rect(Rect2(FLAME), Color.BLACK)
+	var base := Vector2(16.5, 17)
+	var tall := 15.0 + 1.5 * sin(clock * 0.31) + randf() * 1.2
+	for row in int(tall):
+		var t := row / tall
+		var sway := sin(clock * 0.17 + t * 3.0) * t * 1.6
+		# a teardrop: round at the bottom, licking up to a point
+		var half := 5.5 * sqrt(1.0 - t) * minf(1.0, 0.45 + t * 3.0) * (0.85 + 0.3 * randf())
+		var cx := base.x + sway
+		var y := base.y - row
+		for x in range(int(cx - half), int(cx + half) + 1):
+			var d := absf(x + 0.5 - cx) / maxf(half, 0.5)
+			var c: Color
+			if d < 0.35 and t < 0.55:
+				c = Color(1, 1, 0.85)
+			elif d < 0.7 and t < 0.8:
+				c = Color(1, 0.85, 0.3)
+			elif t < 0.85:
+				c = Color(1, 0.5, 0.12)
+			else:
+				c = Color(0.85, 0.2, 0.08)
+			_v2_over.draw_rect(Rect2(x + FLAME.position.x - 9 + 0.0, y, 1, 1), c)
+
+
+func _hammer() -> void:
+	var on := player != null and player.weapon == 2
+	var t := clock % 120
+	if t < 12:                                           # a glint sliding across the head
+		var gx := HAMMER_HEAD.position.x + 288 + t * 1.4
+		for k in 3:
+			_v2_over.draw_rect(Rect2(gx + k, HAMMER_HEAD.position.y + 5 - k * 2, 1, 2), Color(1, 1, 1, 0.75))
+	if randf() < (0.08 if on else 0.02):
+		_sparks.append([Vector2(288 + randf_range(10, 22), 4), Vector2(randf_range(-0.5, 0.5), -randf_range(0.6, 1.2)), 0])
+	var keep := []
+	for sp in _sparks:
+		sp[2] += 1
+		sp[1].y += 0.08
+		sp[0] += sp[1]
+		if sp[2] < 18 and sp[0].y < 22:
+			_v2_over.draw_rect(Rect2(sp[0].round(), Vector2.ONE), Color(1, 0.7 - sp[2] * 0.03, 0.2))
+			keep.append(sp)
+	_sparks = keep
 
 
 ## Where the monster's pupils are now: drawn towards the player.
@@ -311,6 +376,14 @@ func _v2_draw_glow() -> void:
 		for g in [3, 2, 1]:
 			_v2_glow.draw_rect(p.grow(g), Color(c, 0.07 * throb))
 	var w: int = player.weapon if player else 0
+	# the flame lights its panel; the hammer's head glows hot
+	var fl := 0.8 + 0.2 * randf()
+	for g in [6, 4, 2]:
+		_v2_glow.draw_rect(Rect2(FLAME).grow(g - 3), Color(1, 0.6, 0.2, (0.05 if w == 1 else 0.03) * fl))
+	var heat := (0.5 + 0.5 * sin(clock * 0.06)) * (1.0 if w == 2 else 0.5)
+	var head := Rect2(HAMMER_HEAD.position + Vector2i(288, 0), HAMMER_HEAD.size)
+	for g in [3, 1, 0]:
+		_v2_glow.draw_rect(head.grow(g), Color(1, 0.3, 0.08, 0.07 * heat))
 	if w == 0:
 		return
 	var on: Rect2 = WEAPON_PANELS[w - 1]

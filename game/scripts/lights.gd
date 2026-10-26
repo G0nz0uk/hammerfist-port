@@ -62,9 +62,32 @@ func _draw_shadows() -> void:
 	for a in actors.actors:
 		if a == null or not is_instance_valid(a.view) or not a.view.visible or a.state >= 0xF0 and a.state != 0xFC:
 			continue
-		var cx := (a.left + a.right) / 2.0 - 280 + a.view.position.x
-		var feet := float(a.bottom) - 51 + a.view.position.y
-		_shadow(cx, feet, clampf(a.right - a.left, 8, 26))
+		# from what is drawn: the lowest coloured pixel row and the middle of the pieces
+		var box := Rect2()
+		var any := false
+		for p in a.view.get_children():
+			var sp := p as Sprite2D
+			if sp == null or not sp.visible or sp.texture == null:
+				continue
+			var used := _used_rect(sp.texture)
+			if used.size == Vector2.ZERO:
+				continue
+			if sp.flip_h:
+				used.position.x = sp.texture.get_width() - used.end.x
+			var r := Rect2(sp.global_position + used.position, used.size)
+			box = r if not any else box.merge(r)
+			any = true
+		if any:
+			_shadow(box.get_center().x, box.end.y, clampf(box.size.x, 8, 26))
+
+
+var _used := {}                 # texture -> the rectangle of its coloured pixels
+
+
+func _used_rect(t: Texture2D) -> Rect2:
+	if not _used.has(t):
+		_used[t] = Rect2(t.get_image().get_used_rect())
+	return _used[t]
 
 
 ## A shadow on the first floor at or below `feet`, under `cx`.
