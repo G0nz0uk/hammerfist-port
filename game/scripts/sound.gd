@@ -28,6 +28,10 @@ const SIREN := 0x0E           # effects mode switched on, the strong door bursts
 
 var mode := Mode.MUSIC
 var on_title := false
+## The level's end overrides F1 ($13B3): the closing explosions always sound ($80), and
+## the end screen's tune plays as well ($81).
+var forced_effects := false
+var forced_music := false
 var _info: Dictionary
 var _music := AudioStreamPlayer.new()
 var _tune := ""
@@ -60,7 +64,7 @@ func stop_music() -> void:
 
 
 func _music_allowed() -> bool:
-	return mode == Mode.MUSIC or (mode == Mode.EFFECTS and on_title)
+	return mode == Mode.MUSIC or (mode == Mode.EFFECTS and on_title) or forced_music
 
 
 func _start_music() -> void:
@@ -83,7 +87,7 @@ func _start_music() -> void:
 
 ## $32DA: play effect `n` on a voice.
 func effect(n: int) -> void:
-	if mode != Mode.EFFECTS or n >= _effects.size():
+	if (mode != Mode.EFFECTS and not forced_effects) or n >= _effects.size():
 		return
 	var p := int(_info.sfx[n].priority)
 	var voice := -1

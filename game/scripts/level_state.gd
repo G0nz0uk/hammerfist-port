@@ -340,13 +340,15 @@ func _on_update() -> void:
 
 
 ## $A19A (level 1; $9809, $A158 in levels 2 and 4): the boss is beaten. The actors go, the
-## end music plays and the closing explosions start (Actors._blast).
+## music stops and the sound is switched to effects ($13B3 = $80) for the closing
+## explosions (Actors._blast) and their siren.
 func start_ending() -> void:
 	for a in actors.actors:
 		if a:
 			a.state = 0xFF
 	ending = 1
-	Sound.music("level_end")
+	Sound.stop_music()
+	Sound.forced_effects = true
 
 
 ## $8852: the last explosion has gone off, or ($AFF5) the player left by an exit while

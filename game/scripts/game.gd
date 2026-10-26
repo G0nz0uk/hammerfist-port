@@ -38,7 +38,7 @@ func _ready() -> void:
 	player.sprites = C64Sprites.load_level(name)
 	player.exit_zone.connect(_on_exit)
 	player.out_of_energy.connect(_on_out_of_energy)
-	state.level_complete.connect(_next_level)
+	state.level_complete.connect(_level_done)
 	var mem := Memory.load_level(name)
 	state.setup(level, mem, player, actors, map)
 	actors.setup(level, mem, player.sprites, player)
@@ -60,6 +60,8 @@ func _ready() -> void:
 
 	_show_dev_flags()
 	Sound.on_title = false
+	Sound.forced_effects = false
+	Sound.forced_music = false
 	Sound.music("game")
 	_parse_test_args()
 
@@ -136,6 +138,14 @@ func _physics_process(_delta: float) -> void:
 				FileAccess.open(_trace_path, FileAccess.WRITE).store_string(JSON.stringify(_trace))
 			get_tree().quit()
 			return
+	if not _end.is_empty():
+		_end_tick()
+		status.tick()
+		if _shots and _frame % 10 == 0:
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
+		_frame += 1
+		return
 	if _kill_at > 0 and _frame % _kill_at == _kill_at - 1:
 		for a in actors.actors:
 			if a and a.state & 0x80 == 0 and a.hp != 0xFF:
@@ -211,7 +221,7 @@ func _go_to_entrance(n: int) -> void:
 		return
 	var e: Dictionary = level.data.entrances[n]
 	if int(e.screen) >= level.screen_count():
-		_next_level()                          # the level's last exit ($AFF1 entrance $25)
+		state.finish_level()                   # the level's last exit ($AFF1 entrance $25)
 		return
 	state.entrance = n                         # $A7A2
 	_enter_screen(int(e.screen))
@@ -229,6 +239,104 @@ func _skip_screen(step: int) -> void:
 			player.riding = false
 			_go_to_entrance(i)
 			return
+
+
+## $6660: the level is over. The play area is cleared, the end tune plays, the score
+## gets 1000 and the level's closing lines are typed in ("EXITING ... NOW LOADING");
+## 250 frames after the score has caught up, the next level loads.
+const END_HOLD := 250
+const TYPE_FRAMES := 2                  # $1CF0: a character every 2 frames
+var _end := {}
+
+
+func _level_done() -> void:
+	if not _end.is_empty():
+		return
+	_end = {"chars": [], "typed": 0, "clock": 0, "hold": -1}
+	for line in _closing_lines():
+		var cell: int = line[1]
+		for code in line[2]:
+			_end.chars.append([cell, code, line[0]])
+			cell += 1
+		_end.chars.append([-1, 0, 0])           # the terminator waits too
+	for n in [map, player, actors, state, lines]:
+		n.visible = false
+	var back := ColorRect.new()
+	back.color = C64Sprites.PALETTE[0]
+	back.position = Vector2(0, 40)
+	back.size = Vector2(320, 160)
+	add_child(back)
+	_end.node = back
+	player.add_score(1000)                  # $178F: A = 0, Y = $10
+	Sound.forced_music = true               # $13B3 | 1
+	# $8740: tune 3, the end of a level; the game's last screen has tune 2
+	Sound.music("game" if start_level + 1 >= LevelData.names().size() else "level_end")
+
+
+## The closing lines in the level's code: after JSR $1FDC (sprites off, screen cleared),
+## LDA #colour / JSR $1CF0 / screen offset / text / 0, as many as there are.
+func _closing_lines() -> Array:
+	var b: PackedByteArray = actors.mem.bytes
+	var i := 0x3400
+	while true:
+		i = b.find(0x20, i + 1)
+		if i < 0:
+			return []
+		if b[i + 1] != 0xDC or b[i + 2] != 0x1F or b[i + 3] != 0xA9:
+			continue
+		var out := []
+		var a := i + 3
+		while b[a] == 0xA9 and b[a + 2] == 0x20 and b[a + 3] == 0xF0 and b[a + 4] == 0x1C:
+			var codes := []
+			var e := a + 7
+			while b[e] != 0:
+				codes.append(_screen_code(b[e]))
+				e += 1
+			out.append([b[a + 1], b[a + 5] | b[a + 6] << 8, codes])
+			a = e + 1
+		if not out.is_empty():
+			return out
+	return []
+
+
+## $1D26: text bytes to the title character set's codes.
+func _screen_code(c: int) -> int:
+	if c == 0x20:
+		return 0
+	return (c + (0xCA if c >= 0x40 else 0xD1)) & 0xFF
+
+
+func _end_tick() -> void:
+	_end.clock += 1
+	if _end.typed < _end.chars.size():
+		if _end.clock % TYPE_FRAMES == 0:
+			var c: Array = _end.chars[_end.typed]
+			_end.typed += 1
+			if c[0] >= 0 and c[1] != 0:
+				var sp := Sprite2D.new()
+				sp.centered = false
+				sp.position = Vector2((c[0] % 40) * 8, (c[0] / 40) * 8)
+				sp.texture = _title_char(c[1], c[2])
+				_end.node.add_child(sp)
+		return
+	if _end.hold < 0:
+		status.shown_score = player.score      # $1731 in a tight loop: it catches up at once
+		_end.hold = 0
+	_end.hold += 1
+	if _end.hold >= END_HOLD:
+		_next_level()
+
+
+## A character of the title / status bar set ($2000), hires in `colour` on black.
+func _title_char(code: int, colour: int) -> Texture2D:
+	var img := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
+	var b: PackedByteArray = actors.mem.bytes
+	for y in 8:
+		var bits := b[0x2000 + code * 8 + y]
+		for x in 8:
+			if (bits >> (7 - x)) & 1:
+				img.set_pixel(x, y, C64Sprites.PALETTE[colour & 15])
+	return ImageTexture.create_from_image(img)
 
 
 ## On to the next file, as "NOW LOADING" does.

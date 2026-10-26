@@ -160,7 +160,14 @@ Godot actor and level code reads tables from by address).
   frames at the next place in a table (record and tables found by the LDY $13DC
   signature; counts 11/26/1/46 for levels 1-4); when $13DC reaches the count, or the
   player leaves by an exit meanwhile ($AFF5), $13DB/$3E end the level.
-  (Actors._blast, LevelState.start_ending / finish_level.)
+  (Actors._blast, LevelState.start_ending / finish_level.) The boss switches the sound
+  to effects only ($13B3 = $80, whatever F1 says) so the siren is heard.
+- End screen ($6660, game.gd `_level_done`): play area cleared, tune 3 ($8740; the
+  game's last screen tune 2), score +1000, the level's closing lines typed a character
+  every 2 frames (read from the code after JSR $1FDC: LDA #colour / JSR $1CF0 /
+  offset / text / 0, title charset $2000), then 250 frames, then the next level.
+  The same code holds GAME OVER (100 frames, then on); not used yet: running out of
+  energy still restarts the level.
 
 ## Next: levels 2-4 (their AI, init and screen routines), sound and music
 Status (2026-10-25): levels 2-4 load and play; their doors and lifts work.
