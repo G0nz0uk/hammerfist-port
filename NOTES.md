@@ -85,9 +85,11 @@ back to this v2 list.
   screen. Tile numbers alone aren't enough: the same id is a different picture under
   another palette (level.json screen "palette"). Key displays (and foreground, arcs) by
   palette too, or check the face colour matches before drawing.
-- Colours: the remake can go past the C64's 16. Try a 32-colour palette first, then 64
-  (each C64 colour gets lighter/darker steps), and let the owner compare before going on
-  to the full 16-bit look.
+- Colours: the remake can go past the C64's 16. The owner likes the extra colours already
+  in the shadows, electricity and flames; next is the backgrounds: shade the tiles with
+  lighter and darker steps of their colours (light from above, shadow under ledges and
+  in corners, as the 16-bit sketch did). Try a 32-colour palette first, then 64, as
+  versions the owner can switch between and compare, before going further.
 - GitHub for v1 (with the owner; see the main NOTES): merge level-viewer into main,
   private repo, owner pushes.
 - Test helpers: `--shot-every=N` saves every Nth frame; scripted runs seed the RNG.
