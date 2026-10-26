@@ -219,10 +219,11 @@ func _go_to_entrance(n: int) -> void:
 	if state.ending:
 		state.finish_level()                   # $AFF5: leaving while the level ends
 		return
-	var e: Dictionary = level.data.entrances[n]
-	if int(e.screen) >= level.screen_count():
-		state.finish_level()                   # the level's last exit ($AFF1 entrance $25)
+	# $AFF5: CMP #exit - the level's last exit ($25, $16, $28, $1C for levels 1-4)
+	if n == actors.mem.byte(level.at(0xAFF5) + 6) or n >= level.data.entrances.size():
+		state.finish_level()
 		return
+	var e: Dictionary = level.data.entrances[n]
 	state.entrance = n                         # $A7A2
 	_enter_screen(int(e.screen))
 	player.x = int(e.x)
