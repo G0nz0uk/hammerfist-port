@@ -3,7 +3,7 @@ extends Node2D
 ## v2: shadows and lights. Under the sprites: a soft shadow on the floor below the player
 ## and each enemy, smaller and fainter the higher they are. Added on top: a halo round
 ## the scenery's little lamps (small white or yellow spots), round the player's shot,
-## round explosions, and on robots their bright bits glow and a beacon blinks.
+## round explosions, and a beacon blinks on robots.
 
 const TILE := 32
 
@@ -18,7 +18,6 @@ var _columns := 16
 var _lamps := []                # [middle, radius, colour] on the screen now
 var _shown := []
 var _found := {}                # [tile set, tile] -> lamps in it
-var _bright := {}               # texture -> its bright pixels
 var _clock := 0
 ## Whether a screen point's lamps are out (Arcs.is_dark: wrecked machinery).
 var dark := func(_p: Vector2) -> bool: return false
@@ -200,35 +199,12 @@ func _draw_glow() -> void:
 			_robot_lights(a)
 
 
-## A robot's bright pixels glow softly, and a red beacon blinks on its top.
+## A red beacon blinks on a robot's top now and then.
 func _robot_lights(a: Actors.Actor) -> void:
-	var pulse := 0.75 + 0.25 * sin(_clock * 0.12 + a.index)
-	for p in a.view.get_children():
-		var s := p as Sprite2D
-		if s == null or not s.visible or s.texture == null:
-			continue
-		for b in _bright_of(s.texture):
-			var at: Vector2 = b
-			if s.flip_h:
-				at.x = s.texture.get_width() - 1 - at.x
-			_glow.draw_rect(Rect2(s.global_position + at - Vector2(1, 1), Vector2(3, 3)), Color(1, 1, 1, 0.07 * pulse))
 	if (_clock + a.index * 17) % 60 < 6:
 		var top := Vector2(roundf((a.left + a.right) / 2.0 - 280 + a.view.position.x), a.top - 51 + a.view.position.y)
 		_glow.draw_rect(Rect2(top + Vector2(-1, -1), Vector2(3, 3)), Color(1, 0.2, 0.1, 0.35))
 		_glow.draw_rect(Rect2(top, Vector2.ONE), Color(1, 0.4, 0.3, 0.9))
-
-
-func _bright_of(t: Texture2D) -> Array:
-	if not _bright.has(t):
-		var img := t.get_image()
-		var out := []
-		for y in img.get_height():
-			for x in img.get_width():
-				var c := img.get_pixel(x, y)
-				if c.a > 0 and c.get_luminance() > 0.7:
-					out.append(Vector2(x, y))
-		_bright[t] = out.slice(0, 24)
-	return _bright[t]
 
 
 func _halo(mid: Vector2, radius: float, c: Color, strength: float) -> void:

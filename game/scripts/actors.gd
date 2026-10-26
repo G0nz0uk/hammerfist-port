@@ -1361,10 +1361,9 @@ func _v2_death(a: Actor) -> void:
 	if shot.is_empty():
 		return
 	var human := level.level1_routine(a.ai_routine) == 0x9566
-	var away := 1 if a.x >= player.x else -1
 	if human:
-		a.v2_body = true
-	debris.body(shot[0], shot[1], human, away)
+		return                           # people die as on the C64
+	debris.body(shot[0], shot[1], false, 0)
 
 
 ## One actor: the C64's per-actor table entries as fields.
@@ -1438,6 +1437,8 @@ class Actor:
 	const ROBOT_TURN := [[-0.7, false], [-0.4, false], [0.6, true], [0.95, true], [0.95, true],
 		[0.95, true], [0.6, true], [0.4, false], [0.7, false]]
 	var _steps: Array = []               # the turn going on: [squash, front view?] per frame
+	var _faced_at := -999                # when it last changed facing
+	const STEADY := 20                   # frames facing one way before a turn is animated
 	var _front: Sprite2D = null
 	var _hidden: Array[Sprite2D] = []    # pieces hidden behind the front view
 
@@ -1529,8 +1530,15 @@ class Actor:
 	## glide lasts as long as the gap since the last draw (how often this actor moves).
 	func glide(now: int, mirror: bool) -> void:
 		if mirror != _mirror and _drawn_at.x >= 0 and Smooth.enabled:
-			_turn_t = 0                      # turned round: squash through the middle
-			_start_turn()
+			# turned round: squash through the middle - unless it was facing the other way
+			# only a moment ago or is still turning (bunched up, they flip back and forth)
+			if now - _faced_at >= STEADY and _turn_t >= _steps.size():
+				_turn_t = 0
+				_start_turn()
+			else:
+				_end_front()
+				_turn_t = 99
+			_faced_at = now
 		_mirror = mirror
 		_pivot = (left + right) / 2.0 - 280
 		var d := Vector2(x - _drawn_at.x, y - _drawn_at.y)
