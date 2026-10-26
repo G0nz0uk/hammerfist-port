@@ -125,9 +125,9 @@ var _v2_glow := Node2D.new()
 ## their eyes (pixels of the bar) for blinking.
 ## Each eye: the white of it, and the iris inside (the iris moves when the face glances).
 const FACES := [
-	{"box": Rect2i(40, 0, 40, 32), "middle": Vector2(58, 13), "iris": Color(0.28, 0.33, 0.43),
-		"white": Color(0.72, 0.64, 0.56), "skin": [Rect2i(56, 13, 2, 1)],
-		"eyes": [[Rect2i(50, 12, 6, 2), Rect2i(52, 12, 2, 2)], [Rect2i(64, 12, 6, 2), Rect2i(66, 12, 2, 2)]]},
+	{"box": Rect2i(40, 0, 40, 32), "middle": Vector2(58, 13), "iris": Color(0.25, 0.27, 0.33),
+		"white": Color(0.6, 0.52, 0.45), "skin": [Rect2i(49, 13, 9, 1), Rect2i(63, 13, 8, 1)],
+		"eyes": [[Rect2i(50, 12, 6, 1), Rect2i(52, 12, 2, 1)], [Rect2i(64, 12, 6, 1), Rect2i(66, 12, 2, 1)]]},
 	{"box": Rect2i(232, 0, 48, 32), "middle": Vector2(260, 13), "iris": Color(0.36, 0.26, 0.16),
 		"white": Color(0.66, 0.58, 0.48),
 		"eyes": [[Rect2i(250, 12, 6, 2), Rect2i(252, 12, 2, 2)], [Rect2i(265, 12, 6, 2), Rect2i(267, 12, 2, 2)]]},
@@ -235,6 +235,13 @@ func _face_image(x: int) -> Image:
 				c = Color(clampf((c.r - 0.5) * 1.12 + 0.5, 0, 1), clampf((c.g - 0.5) * 1.12 + 0.5, 0, 1),
 					clampf((c.b - 0.5) * 1.12 + 0.5, 0, 1))
 			img.set_pixel(xx, y, c)
+	# the old dark eye pixels under the new eyes: filled with the skin just below
+	if _face_normal[x].is_empty() or _face_key(x) == _face_normal[x]:
+		for p: Rect2i in FACES[x].get("skin", []):
+			for py in range(p.position.y, p.end.y):
+				for px in range(p.position.x, p.end.x):
+					img.set_pixel(px - r.position.x, py - r.position.y,
+						img.get_pixel(px - r.position.x, py + 1 - r.position.y))
 	return img
 
 
@@ -246,12 +253,13 @@ func _v2_draw() -> void:
 		var at := Vector2(_face_views[x].position) - Vector2(FACES[x].box.position)
 		if _face_keys[x] != _face_normal[x]:
 			continue                     # flashing: the portrait shows no face
-		for r: Rect2i in FACES[x].get("skin", []):
-			_v2_over.draw_rect(Rect2(Vector2(r.position) + at, Vector2(r.size)), SKIN)   # old eye pixels left over
 		for eye in FACES[x].eyes:
 			var w: Rect2i = eye[0]
 			var o := Vector2(w.position) + at
 			var lash := Color(0.16, 0.09, 0.05)
+			if _blink[x] > 0 and _blink[x] not in [1, 6] and w.size.y == 1:
+				_v2_over.draw_rect(Rect2(o, Vector2(w.size.x, 1)), lash)   # a slit shut: just lashes
+				continue
 			if _blink[x] > 0 and _blink[x] not in [1, 6]:
 				# shut: lid over both rows, the lashes along the bottom
 				_v2_over.draw_rect(Rect2(o + Vector2(0, -1), Vector2(w.size.x, 2)), SKIN)
@@ -259,6 +267,16 @@ func _v2_draw() -> void:
 				continue
 			var half: bool = _blink[x] > 0
 			var white: Color = FACES[x].white
+			if w.size.y == 1:
+				# a narrow slit of an eye under a heavy lid
+				_v2_over.draw_rect(Rect2(o + Vector2(0, -1), Vector2(w.size.x, 1)), lash)
+				if half:
+					_v2_over.draw_rect(Rect2(o, Vector2(w.size.x, 1)), lash)
+					continue
+				_v2_over.draw_rect(Rect2(o + Vector2(1, 0), Vector2(w.size.x - 2, 1)), white)
+				var slit := Rect2(Vector2(eye[1].position) + at + Vector2(_glance[x], 0), Vector2(eye[1].size))
+				_v2_over.draw_rect(slit, FACES[x].iris)
+				continue
 			# the white: rounded, the top row shorter than the bottom one
 			if not half:
 				_v2_over.draw_rect(Rect2(o + Vector2(1, 0), Vector2(w.size.x - 2, 1)), white)
