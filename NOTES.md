@@ -77,6 +77,13 @@ with depth, eyes, blinks and a flinch, the monster's eyes follow the player, tap
 - The three pods on level 1's first screen: their dark shadows stay black. Let the arcs
   light them: when a bolt crackles above a pod, its shadowed parts flicker with the
   bolt's colour (an added glow over the pod, strongest near the bolt, gone with it).
+- Bug: the yellow tape reels (displays.json tile 283) also appear on the green monster's
+  screen. Tile numbers alone aren't enough: the same id is a different picture under
+  another palette (level.json screen "palette"). Key displays (and foreground, arcs) by
+  palette too, or check the face colour matches before drawing.
+- Colours: the remake can go past the C64's 16. Try a 32-colour palette first, then 64
+  (each C64 colour gets lighter/darker steps), and let the owner compare before going on
+  to the full 16-bit look.
 - GitHub for v1 (with the owner; see the main NOTES): merge level-viewer into main,
   private repo, owner pushes.
 - Test helpers: `--shot-every=N` saves every Nth frame; scripted runs seed the RNG.
