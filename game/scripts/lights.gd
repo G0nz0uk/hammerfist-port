@@ -63,26 +63,32 @@ func _draw_shadows() -> void:
 	for a in actors.actors:
 		if a == null or not is_instance_valid(a.view) or not a.view.visible or a.state >= 0xF0 and a.state != 0xFC:
 			continue
-		# from what is drawn: the lowest coloured pixel row and the middle of the pieces
-		var box := Rect2()
-		var any := false
-		for p in a.view.get_children():
-			var sp := p as Sprite2D
-			if sp == null or not sp.visible or sp.texture == null:
-				continue
-			var used := _used_rect(sp.texture)
-			if used.size == Vector2.ZERO:
-				continue
-			if sp.flip_h:
-				used.position.x = sp.texture.get_width() - used.end.x
-			var r := Rect2(sp.global_position + used.position, used.size)
-			box = r if not any else box.merge(r)
-			any = true
-		if any:
+		var box := _drawn_box(a)
+		if box.size != Vector2.ZERO:
 			_shadow(box.get_center().x, box.end.y, clampf(box.size.x, 8, 26))
 
 
 var _used := {}                 # texture -> the rectangle of its coloured pixels
+
+
+## Where an actor's coloured pixels are on screen now, as drawn (glide included), or an
+## empty rectangle.
+func _drawn_box(a: Actors.Actor) -> Rect2:
+	var box := Rect2()
+	var any := false
+	for p in a.view.get_children():
+		var sp := p as Sprite2D
+		if sp == null or not sp.visible or sp.texture == null:
+			continue
+		var used := _used_rect(sp.texture)
+		if used.size == Vector2.ZERO:
+			continue
+		if sp.flip_h:
+			used.position.x = sp.texture.get_width() - used.end.x
+		var r := Rect2(sp.global_position + used.position, used.size)
+		box = r if not any else box.merge(r)
+		any = true
+	return box
 
 
 func _used_rect(t: Texture2D) -> Rect2:
@@ -201,8 +207,11 @@ func _draw_glow() -> void:
 
 ## A red beacon blinks on a robot's top now and then.
 func _robot_lights(a: Actors.Actor) -> void:
-	if (_clock + a.index * 17) % 60 < 6:
-		var top := Vector2(roundf((a.left + a.right) / 2.0 - 280 + a.view.position.x), a.top - 51 + a.view.position.y)
+	if (_clock + a.index * 17) % 60 < 6 and a.view.scale.x == 1.0:
+		var box := _drawn_box(a)
+		if box.size == Vector2.ZERO:
+			return
+		var top := Vector2(roundf(box.get_center().x), box.position.y + 1)
 		_glow.draw_rect(Rect2(top + Vector2(-1, -1), Vector2(3, 3)), Color(1, 0.2, 0.1, 0.35))
 		_glow.draw_rect(Rect2(top, Vector2.ONE), Color(1, 0.4, 0.3, 0.9))
 

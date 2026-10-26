@@ -67,11 +67,15 @@ func _ready() -> void:
 	move_child(lights.shadows, arcs.get_index() + 1)
 	add_child(debris)
 	move_child(debris, foreground.get_index() + 1)
+	add_child(debris.back)
+	move_child(debris.back, lights.shadows.get_index() + 1)
 	add_child(lights)
 	move_child(lights, debris.get_index() + 1)
 	lights.setup(level, player, actors)
 	debris.glass = displays.is_glass
 	actors.debris = debris
+	var v2_screens: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
+	debris.organic = v2_screens.get("organic", []).map(func(v): return int(v))
 	arcs.debris = debris
 	arcs.map = map
 	player.struck.connect(arcs.struck)
@@ -182,7 +186,7 @@ func _physics_process(_delta: float) -> void:
 		_end_tick()
 		status.tick()
 		if _shots and _frame % _shot_every == 0:
-			await RenderingServer.frame_post_draw
+			# no waiting for the draw: a hidden window never draws, which would stall the replay
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
 		_frame += 1
 		return
@@ -216,7 +220,7 @@ func _physics_process(_delta: float) -> void:
 			"energy": player.energy.duplicate(),
 			"actors": actors.actors.map(_actor_trace)})
 		if _shots and _frame % _shot_every == 0:
-			await RenderingServer.frame_post_draw
+			# no waiting for the draw: a hidden window never draws, which would stall the replay
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
 	_frame += 1
 	label.text = "%s screen %d  x %d y %d  pose %d  %s  progress %d" % [level.name, screen + 1,

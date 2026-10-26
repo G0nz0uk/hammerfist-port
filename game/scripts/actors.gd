@@ -1589,7 +1589,7 @@ class Actor:
 		_front = Sprite2D.new()
 		_front.centered = false
 		_front.texture = ImageTexture.create_from_image(_facing_out(shot[0]))
-		_front.position = shot[1] - view.position
+		_front.position = view.to_local(shot[1])
 		_front.visible = false
 		view.add_child(_front)
 

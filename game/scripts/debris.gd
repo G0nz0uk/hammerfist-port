@@ -21,6 +21,12 @@ var _bodies := []           # people falling: [sprite, age, direction, width, fe
 ## kind "fire" (a small flame that dies down to smoke) or "sparks" (crackles now and then).
 var _spots := {}
 var screen := 0
+var organic: Array = []     # screens whose broken things bleed (v2/screens.json)
+const BLOOD := Color(0.42, 0.85, 0.22)
+const BLOOD_DARK := Color(0.16, 0.42, 0.08)
+## The smouldering spots are part of the scenery: drawn on `back`, which Game puts
+## behind the sprites (the flying pieces stay in front).
+var back := Node2D.new()
 var _glow := Node2D.new()
 const FIRE_LIFE := 1500     # frames a fire burns before only smoke is left
 var _chunks := []           # robot pieces: [sprite, velocity, spin, age, resting]
@@ -31,7 +37,8 @@ func _ready() -> void:
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_glow.material = add
 	_glow.draw.connect(_draw_glow)
-	add_child(_glow)
+	back.add_child(_glow)
+	back.draw.connect(_draw_spots)
 
 
 ## Leave something burning or crackling at `at` (screen pixels) on this screen.
@@ -43,9 +50,16 @@ func smoulder(at: Vector2, kind: String) -> void:
 
 ## A few random spots of what just broke start to smoulder.
 func _smoulder_some(blocks: Array) -> void:
+	var bleeds := screen in organic
 	for k in randi_range(1, 3):
 		var b: Array = blocks[randi() % blocks.size()]
-		smoulder(b[0], "fire" if randf() < 0.6 else "sparks")
+		smoulder(b[0], "blood" if bleeds else ("fire" if randf() < 0.6 else "sparks"))
+	if bleeds:                                           # a spray of green blood
+		var middle: Vector2 = blocks[blocks.size() / 2][0]
+		for k in 40:
+			_shards.append([middle + Vector2(randf_range(-6, 6), randf_range(-4, 4)),
+				Vector2(randf_range(-1.6, 1.6), randf_range(-2.2, 0.4)),
+				BLOOD if randf() < 0.6 else BLOOD_DARK, randi_range(0, 20), false])
 
 
 ## `changes`: [cell, old atlas coords, new atlas coords] for each tile swapped.
@@ -236,17 +250,27 @@ func _tick_chunks() -> void:
 func _tick_spots() -> void:
 	for s in _spots.get(screen, []):
 		s[2] += 1
+		if s[1] == "blood" and (s[2] + s[3]) % 37 == 0 and Smooth.enabled:
+			_shards.append([s[0] + Vector2(randi_range(-1, 1), 1), Vector2(0, 0.2),
+				BLOOD if randf() < 0.5 else BLOOD_DARK, 20, false])    # a drop falls
 		if s[1] == "sparks" and (s[2] + s[3]) % 60 < 1 and randf() < 0.8 and Smooth.enabled:
 			for k in randi_range(3, 6):
 				_shards.append([s[0], Vector2(randf_range(-1.2, 1.2), randf_range(-1.8, -0.2)),
 					Color(1, randf_range(0.7, 1.0), 0.35), LIFE - 22, false])
-	if not _spots.get(screen, []).is_empty():
-		queue_redraw()
+	back.visible = Smooth.enabled
+	back.queue_redraw()
 
 
 func _draw_spots() -> void:
 	for s in _spots.get(screen, []):
 		var at: Vector2 = s[0]
+		if s[1] == "blood":                                  # a wet green glob, glistening
+			back.draw_rect(Rect2(at + Vector2(-1, 0), Vector2(3, 2)), BLOOD_DARK)
+			back.draw_rect(Rect2(at, Vector2(1, 1)), BLOOD)
+			var swell: int = (s[2] + s[3]) % 37
+			if swell > 24:                                   # the next drop forming
+				back.draw_rect(Rect2(at + Vector2(0, 2), Vector2(1, 1 + (swell - 24) / 7)), BLOOD)
+			continue
 		var burning: bool = s[1] == "fire" and s[2] < FIRE_LIFE
 		if burning:                                          # a small flickering flame
 			var tall := 3.0 + 2.0 * sin(_t * 0.4 + s[3]) + randf() * 1.5
@@ -254,14 +278,14 @@ func _draw_spots() -> void:
 				var t := row / tall
 				var half := floorf((1.0 - t) * 1.6 + randf() * 0.6)
 				var c := Color(1, 0.95, 0.6) if t < 0.3 else (Color(1, 0.65, 0.15) if t < 0.7 else Color(0.9, 0.25, 0.08))
-				draw_rect(Rect2(at.x - half + (randi() % 2 if t > 0.5 else 0), at.y - row, half * 2 + 1, 1), c)
+				back.draw_rect(Rect2(at.x - half + (randi() % 2 if t > 0.5 else 0), at.y - row, half * 2 + 1, 1), c)
 		# smoke rising off it, thicker over a fire
 		var puffs := 5 if burning or s[1] == "sparks" else 3
 		for k in puffs:
 			var phase := fmod(_t * 0.4 + k * 9.0 + s[3], 45.0)
 			var p := at + Vector2(sin(phase * 0.17 + k + s[3]) * 2.5, -4 - phase * 0.7)
 			var size := 1.0 + floorf(phase / 15.0)
-			draw_rect(Rect2(p.round(), Vector2(size, size)), Color(0.45, 0.45, 0.48, 0.3 * (1.0 - phase / 45.0)))
+			back.draw_rect(Rect2(p.round(), Vector2(size, size)), Color(0.45, 0.45, 0.48, 0.3 * (1.0 - phase / 45.0)))
 
 
 func _draw_glow() -> void:
@@ -279,8 +303,6 @@ var _t := 0
 
 func _draw() -> void:
 	_t += 1
-	if Smooth.enabled:
-		_draw_spots()
 	for s in _shards:
 		var c: Color = s[2]
 		if s[3] > LIFE - FADE:

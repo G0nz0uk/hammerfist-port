@@ -125,9 +125,9 @@ var _v2_glow := Node2D.new()
 ## their eyes (pixels of the bar) for blinking.
 ## Each eye: the white of it, and the iris inside (the iris moves when the face glances).
 const FACES := [
-	{"box": Rect2i(40, 0, 40, 32), "middle": Vector2(58, 13), "iris": Color(0.25, 0.27, 0.33),
-		"white": Color(0.6, 0.52, 0.45), "skin": [Rect2i(49, 13, 9, 1), Rect2i(63, 13, 8, 1)],
-		"eyes": [[Rect2i(50, 12, 6, 1), Rect2i(52, 12, 2, 1)], [Rect2i(64, 12, 6, 1), Rect2i(66, 12, 2, 1)]]},
+	{"box": Rect2i(40, 0, 40, 32), "middle": Vector2(58, 13), "iris": Color(0.28, 0.33, 0.43),
+		"white": Color(0.56, 0.48, 0.41), "skin": [Rect2i(56, 13, 2, 1), Rect2i(49, 14, 11, 1), Rect2i(62, 14, 11, 1)],
+		"eyes": [[Rect2i(50, 12, 6, 2), Rect2i(52, 12, 2, 2)], [Rect2i(64, 12, 6, 2), Rect2i(66, 12, 2, 2)]]},
 	{"box": Rect2i(232, 0, 48, 32), "middle": Vector2(260, 13), "iris": Color(0.36, 0.26, 0.16),
 		"white": Color(0.66, 0.58, 0.48),
 		"eyes": [[Rect2i(250, 12, 6, 2), Rect2i(252, 12, 2, 2)], [Rect2i(265, 12, 6, 2), Rect2i(267, 12, 2, 2)]]},
@@ -235,13 +235,20 @@ func _face_image(x: int) -> Image:
 				c = Color(clampf((c.r - 0.5) * 1.12 + 0.5, 0, 1), clampf((c.g - 0.5) * 1.12 + 0.5, 0, 1),
 					clampf((c.b - 0.5) * 1.12 + 0.5, 0, 1))
 			img.set_pixel(xx, y, c)
-	# the old dark eye pixels under the new eyes: filled with the skin just below
+	# the old dark eye pixels round the new eyes: filled with the nearest skin
 	if _face_normal[x].is_empty() or _face_key(x) == _face_normal[x]:
 		for p: Rect2i in FACES[x].get("skin", []):
 			for py in range(p.position.y, p.end.y):
 				for px in range(p.position.x, p.end.x):
-					img.set_pixel(px - r.position.x, py - r.position.y,
-						img.get_pixel(px - r.position.x, py + 1 - r.position.y))
+					var lx := px - r.position.x
+					var ly := py - r.position.y
+					for d in [1, -1, 2, -2, 3, 4]:
+						if ly + d < 0 or ly + d >= r.size.y:
+							continue
+						var c := img.get_pixel(lx, ly + d)
+						if c.get_luminance() > 0.16 and py + d not in [12, 13]:
+							img.set_pixel(lx, ly, c)
+							break
 	return img
 
 
