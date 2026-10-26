@@ -1,6 +1,9 @@
 {
-	"_about": "v2: computer screens that come alive. level -> tile id -> [[x0, y0, x1, y1, kind], ...] in the tile's 32x32 pixels. Kinds: text, bars, graph. Every tile of a monitor's C64 colour cycle is listed, with its screens in the same order, so what they show carries on while the colour changes.",
+	"_about": "v2: computer screens that come alive. level -> tile id -> [[x0, y0, x1, y1, kind], ...] in the tile's 32x32 pixels. Kinds: text, bars, graph, vitals (life signs; params: the override flags of what it watches). A face may run on past its tile into the next ones. Every tile of a monitor's C64 colour cycle is listed, with its screens in the same order, so what they show carries on while the colour changes.",
 	"level1": {
+		"74": [[4, 8, 56, 48, "vitals", [1, 2, 3]]],
+		"30": [[8, 8, 28, 24, "graph"]],
+		"13": [[8, 8, 28, 24, "graph"]],
 		"23": [[4, 8, 28, 24, "text"]],
 		"25": [[4, 8, 28, 24, "text"]],
 		"26": [[4, 8, 28, 24, "text"]],

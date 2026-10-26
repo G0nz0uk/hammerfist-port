@@ -8,21 +8,24 @@ extends Node2D
 const DATA := "res://v2/displays.json"
 const TILE := 32
 
-var _faces := {}            # tile id -> [[Rect2i, kind], ...]
+var _faces := {}            # tile id -> [[Rect2i, kind, params], ...]
 var _columns := 16
 var _shown := []            # [tile set, cell, id, ...] as in Foreground
-var _screens := []          # [Rect2 on screen, kind, colour, seed]
+var _screens := []          # [Rect2 on screen, kind, colour, seed, params]
 var _clock := 0
+var _mem: Memory            # for screens that show the state of the level
 
 
-func setup(level: LevelData) -> void:
+func setup(level: LevelData, mem: Memory) -> void:
+	_mem = mem
 	_columns = int(level.data.atlas_columns)
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	var mine: Dictionary = all.get(level.name, {})
 	for k in mine:
 		var list := []
 		for f in mine[k]:
-			list.append([Rect2i(f[0], f[1], f[2] - f[0], f[3] - f[1]), f[4]])
+			list.append([Rect2i(f[0], f[1], f[2] - f[0], f[3] - f[1]), f[4],
+				f[5] if f.size() > 5 else []])
 		_faces[int(k)] = list
 
 
@@ -57,7 +60,7 @@ func _build(map: TileMapLayer) -> void:
 			var r: Rect2i = f[0]
 			var colour := img.get_pixelv(origin + r.position)
 			_screens.append([Rect2(cell * TILE + r.position, r.size), f[1], colour,
-				(cell.x * 7919 + cell.y * 104729 + k * 31) & 0xFFFF])
+				(cell.x * 7919 + cell.y * 104729 + k * 31) & 0xFFFF, f[2]])
 
 
 ## Is screen point `p` (in the parent's coordinates) on the glass of one of the screens?
@@ -81,6 +84,8 @@ func _draw() -> void:
 				_bars(r, ink, s[3])
 			"graph":
 				_graph(r, ink, s[3])
+			"vitals":
+				_vitals(r, s[4])
 		# glass: a bright corner and a faint line across it
 		draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(2, 1)), Color(1, 1, 1, 0.55))
 		draw_rect(Rect2(r.position + Vector2(1, 2), Vector2(1, 1)), Color(1, 1, 1, 0.35))
@@ -117,13 +122,60 @@ func _bars(r: Rect2, ink: Color, seed: int) -> void:
 		draw_rect(Rect2(r.position.x + i * 2 + 1, r.end.y - h, 1, h), ink)
 
 
+## Life signs, one row per capsule: a heartbeat running across, and a light. `flags` are
+## the capsules' tile override flags: once one is smashed its line goes flat and red.
+func _vitals(r: Rect2, flags: Array) -> void:
+	var n := flags.size()
+	var h := floorf((r.size.y - 2) / n)
+	var live := Color(0.55, 1.0, 0.6)
+	var dead := Color(1.0, 0.3, 0.25)
+	for i in n:
+		var top := r.position.y + 1 + i * h
+		var base := top + h - 3
+		var gone := _mem != null and _mem.byte(0x0100 + int(flags[i])) != 0
+		var lamp := dead if gone else (live if (_clock / 25 + i) % 2 == 0 else live.darkened(0.5))
+		draw_rect(Rect2(r.position.x + 2, top + 1, 3, 2), lamp)
+		var prev := base
+		for x in range(7, int(r.size.x) - 1):
+			var y := base
+			if not gone:
+				var period := 26 + i * 5
+				var p := (x + _clock / (2 + i % 2) + i * 11) % period
+				y = base - _beat(p, h - 4)
+			var ink := (dead.darkened(0.3) if gone else live)
+			var a := minf(y, prev)
+			draw_rect(Rect2(r.position.x + x, a, 1, absf(y - prev) + 1), ink)
+			prev = y
+		draw_rect(Rect2(r.position.x + 1, top + h - 1, r.size.x - 2, 1), Color(1, 1, 1, 0.07))
+
+
+## The height of a heartbeat at step `p` of its cycle.
+func _beat(p: int, tall: float) -> float:
+	match p:
+		2, 3:
+			return 1.0
+		7:
+			return -1.0
+		8:
+			return tall
+		9:
+			return -2.0
+		13, 14, 15:
+			return 1.5
+	return 0.0
+
+
 ## A trace running across the screen.
 func _graph(r: Rect2, ink: Color, seed: int) -> void:
 	var mid := r.size.y / 2.0
+	var prev := -1.0
 	for x in int(r.size.x):
-		var t := (x + _clock * 0.5 + seed) * 0.7
-		var y := mid + (mid - 1.2) * sin(t) * (0.6 + 0.4 * sin(t * 0.21))
-		draw_rect(Rect2(r.position.x + x, r.position.y + clampf(round(y), 0, r.size.y - 1), 1, 1), ink)
+		var t := (x + _clock * 0.25 + seed) * 0.35
+		var y := clampf(round(mid + (mid - 1.2) * sin(t) * (0.6 + 0.4 * sin(t * 0.21))), 0, r.size.y - 1)
+		if prev < 0:
+			prev = y
+		draw_rect(Rect2(r.position.x + x, r.position.y + minf(y, prev), 1, absf(y - prev) + 1), ink)
+		prev = y
 
 
 func _hash(v: int) -> int:

@@ -47,7 +47,10 @@ off gives the same trace frame for frame).
   shows scrolling text, a level meter or a trace, in shades of its colour. Every tile of a
   monitor's C64 colour cycle (level.json anims) is listed with the same faces, so the
   content carries on while the C64 flashes the colour. Found with a solid-colour-block
-  search of the tiles; levels 1 and 2 so far.
+  search of the tiles; levels 1 and 2 so far. A face may run past its tile into the next
+  ones (level 1 screen 0's wall screen, 2x2 tiles, listed on its top-left tile 74). Kind
+  `vitals` reads the level: one heartbeat per capsule (override flags 1-3), flat and red
+  once that capsule is smashed.
 - Debris (scripts/debris.gd): when destroy_group swaps tiles (LevelState.tiles_broken),
   the pixels that vanish fall out as 2x2 shards, bounce on the floor lines and fade;
   shards from a screen face come out as glass.

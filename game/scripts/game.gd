@@ -57,7 +57,7 @@ func _ready() -> void:
 	foreground.setup(level)
 	add_child(displays)
 	move_child(displays, map.get_index() + 1)
-	displays.setup(level)
+	displays.setup(level, actors.mem)
 	add_child(debris)
 	move_child(debris, foreground.get_index() + 1)
 	debris.glass = displays.is_glass
