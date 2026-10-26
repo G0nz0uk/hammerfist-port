@@ -74,6 +74,9 @@ with depth, eyes, blinks and a flinch, the monster's eyes follow the player, tap
 - The plant monster: finer resolution (Scale3x on the true pixels, widened 2x, drawn at
   1/3: one texel per window pixel at 960x600) and smoother animation (blend between its
   C64 tile frames). v2/screens.json "hires" is reserved for it.
+- The three pods on level 1's first screen: their dark shadows stay black. Let the arcs
+  light them: when a bolt crackles above a pod, its shadowed parts flicker with the
+  bolt's colour (an added glow over the pod, strongest near the bolt, gone with it).
 - GitHub for v1 (with the owner; see the main NOTES): merge level-viewer into main,
   private repo, owner pushes.
 - Test helpers: `--shot-every=N` saves every Nth frame; scripted runs seed the RNG.
