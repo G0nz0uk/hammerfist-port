@@ -133,7 +133,7 @@ const FACES := [
 		"eyes": [[Rect2i(250, 12, 6, 2), Rect2i(252, 12, 2, 2)], [Rect2i(265, 12, 6, 2), Rect2i(267, 12, 2, 2)]]},
 ]
 ## The monster between the meters: its two green pupils.
-const MONSTER_EYES := [Rect2i(145, 14, 5, 2), Rect2i(171, 14, 5, 2)]
+const MONSTER_EYES := [Rect2i(144, 14, 5, 2), Rect2i(171, 14, 5, 2)]
 var _glance := [0, 0]           # where each face is looking: -1, 0, 1
 var _glance_time := [60, 200]
 const SKIN := Color8(0x6F, 0x4F, 0x25)
@@ -385,7 +385,7 @@ func _hammer() -> void:
 func _monster_look() -> Vector2:
 	if player == null:
 		return Vector2.ZERO
-	return Vector2(clampf(roundf((player.x - 280 - 160) / 50.0), -2, 2),
+	return Vector2(clampf(roundf((player.x - 280 - 160) / 70.0), -1, 1),
 		clampf(roundf((player.y - 51 - 100) / 50.0), -1, 1))
 
 
