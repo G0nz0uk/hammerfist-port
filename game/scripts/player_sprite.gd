@@ -31,6 +31,14 @@ var flash_fill := false:
 		flash_fill = v
 		_update()
 
+## v2: the pose this one is changing from, -1 for none. While set, an in-between of the
+## two is drawn when there is one (Smooth.tween_pose).
+var tween_from := -1:
+	set(v):
+		if v != tween_from:
+			tween_from = v
+			_update()
+
 var _parts: Array[Sprite2D] = []   # effect, top fill, top outline, legs fill, legs outline
 
 
@@ -46,6 +54,10 @@ func _update() -> void:
 	if sprites == null:
 		return
 	var p: Dictionary = sprites.player_poses()[pose]
+	if tween_from >= 0:
+		var t := Smooth.player_tween(sprites.player_poses(), tween_from, pose)
+		if not t.is_empty():
+			p = t
 	var dir := -1 if facing_left else 1
 	var origin := Vector2(dir * int(p.dx), int(p.dy))
 	var effect = p.effect

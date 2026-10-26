@@ -150,6 +150,11 @@ var _probe := 0                # $72 / $73
 var _history: Array[Vector2i] = []   # flip positions for bouncing back off walls
 var _wall_hit := false               # $A1: this move has struck a wall or an enemy
 var _last_wall: Array = []           # the wall entry the last move stopped at
+## v2 (Smooth): what is drawn between the C64's updates.
+var _drawn := Vector2.ZERO           # where the sprite was drawn last frame
+var _glide_from := Vector2.ZERO      # where it was drawn when the pose last changed
+var _shown_at := 0                   # _clock of the last _show
+var _prev_pose := -1                 # the pose before, for the in-between
 
 @onready var view := PlayerSprite.new()
 var shot_view := Sprite2D.new()
@@ -174,7 +179,20 @@ func tick(input: int) -> void:
 	_update(input)
 	_shot_update()
 	position = Vector2(x - 280, y - 51)
+	_present()
 	_check_exits()
+
+
+## v2: glide the sprite towards the player's position over the pose's delay, and show
+## the in-between for the first part of it. The game's own position is not touched.
+func _present() -> void:
+	var since := _clock - _shown_at
+	var at := position
+	if Smooth.enabled and delay > 0 and _glide_from.distance_to(position) <= Smooth.MAX_GLIDE:
+		at = _glide_from.lerp(position, minf(1.0, float(since + 1) / delay))
+	view.position = (at - position).round()
+	_drawn = at
+	view.tween_from = _prev_pose if Smooth.enabled and since < Smooth.tween_frames(delay) else -1
 
 
 func _update(input: int) -> void:
@@ -1172,7 +1190,12 @@ func _show(pose: int, frames: int) -> void:
 		morph -= 1
 	view.outline_colour = 7 if flash >= 3 else 0
 	view.flash_fill = flash == 4 or flash == 5
-	view.facing_left = facing == LEFT
+	var left := facing == LEFT
+	_prev_pose = view.pose if pose != view.pose and left == view.facing_left else -1
+	_glide_from = _drawn
+	_shown_at = _clock
+	view.tween_from = -1
+	view.facing_left = left
 	view.pose = pose
 
 

@@ -71,6 +71,7 @@ func _ready() -> void:
 var _script: Array = []
 var _trace_path := ""
 var _shots := ""
+var _shot_every := 10
 var _trace: Array = []
 var _frame := 0
 var _kill_at := -1                     # test: every actor dies every this many frames
@@ -82,6 +83,7 @@ func _parse_test_args() -> void:
 		match kv[0]:
 			"input":
 				_script = JSON.parse_string(FileAccess.get_file_as_string(kv[1]))
+				seed(1)                        # replays come out the same every run
 			"trace":
 				_trace_path = kv[1]
 			"shots":
@@ -102,6 +104,10 @@ func _parse_test_args() -> void:
 				player.riding = false
 			"debug":
 				debug_lines = true
+			"shot-every":
+				_shot_every = maxi(1, int(kv[1]))
+			"smooth":
+				Smooth.enabled = kv[1] != "0"
 			"weapon":
 				player.weapon = int(kv[1])
 			"no-actors":
@@ -141,7 +147,7 @@ func _physics_process(_delta: float) -> void:
 	if not _end.is_empty():
 		_end_tick()
 		status.tick()
-		if _shots and _frame % 10 == 0:
+		if _shots and _frame % _shot_every == 0:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
 		_frame += 1
@@ -162,7 +168,7 @@ func _physics_process(_delta: float) -> void:
 			"doors": range(state.first_door, state.end_door).map(func(i): return actors.mem.byte(0x1240 + i)),
 			"energy": player.energy.duplicate(),
 			"actors": actors.actors.map(_actor_trace)})
-		if _shots and _frame % 10 == 0:
+		if _shots and _frame % _shot_every == 0:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
 	_frame += 1
@@ -353,7 +359,12 @@ func _next_level() -> void:
 
 ## A small corner note while a dev option is on.
 func _show_dev_flags() -> void:
-	dev_label.text = "UNLIMITED ENERGY AND AMMO" if Player.unlimited_energy else ""
+	var flags := []
+	if Player.unlimited_energy:
+		flags.append("UNLIMITED ENERGY AND AMMO")
+	if not Smooth.enabled:
+		flags.append("ORIGINAL ANIMATION")
+	dev_label.text = "  ".join(flags)
 
 
 func _on_exit(entrance: int) -> void:
@@ -396,6 +407,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F2:
 		debug_lines = not debug_lines
 		lines.queue_redraw()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_F6:
+		Smooth.enabled = not Smooth.enabled    # v2: smoother animation on / off
+		_show_dev_flags()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F9:
 		Player.unlimited_energy = not Player.unlimited_energy
 		if Player.unlimited_energy:

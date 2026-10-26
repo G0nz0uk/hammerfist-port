@@ -93,6 +93,9 @@ func tick() -> void:
 			_run_ai(a)
 		if a.state == 0xFF:
 			_remove(a)
+	for a in actors:
+		if a:
+			a.present()
 
 
 # --- spawning ($87D3, $A38F, $A920) ---
@@ -1339,6 +1342,7 @@ func draw_actor(a: Actor) -> void:
 			at + Vector2(0, 21), mirror)
 		n += 1
 	a.hide_pieces(n * 2)
+	a.glide(clock)
 	if a.hit_time > 0:
 		a.hit_time -= 1
 
@@ -1394,6 +1398,13 @@ class Actor:
 	var right := 0               # $12FA/$12FE
 	var view := Node2D.new()
 	var _pieces: Array[Sprite2D] = []
+	## v2 (Smooth): the pieces are placed at the C64 position; the view is offset so the
+	## actor slides there from where it was drawn, over the time between its updates.
+	var _drawn_at := Vector2i(-1, -1)    # x, y of the last draw
+	var _drawn_clock := 0                # when it last moved
+	var _glide := Vector2.ZERO           # offset at the start of the glide
+	var _glide_len := 1
+	var _glide_t := 0
 
 	## $A920: copy the record into the actor.
 	func _init(owner: Actors, i: int, s: Dictionary, r: int) -> void:
@@ -1478,6 +1489,37 @@ class Actor:
 		s.visible = tex != null
 		s.position = at
 		s.flip_h = mirror
+
+	## v2: drawn at a new position: start sliding there from where the view is now. The
+	## glide lasts as long as the gap since the last draw (how often this actor moves).
+	func glide(now: int) -> void:
+		var d := Vector2(x - _drawn_at.x, y - _drawn_at.y)
+		if d.y > 128:
+			d.y -= 256
+		elif d.y < -128:
+			d.y += 256
+		if d == Vector2.ZERO:
+			return                           # redrawn in place: the glide goes on
+		var off := view.position
+		_glide_len = clampi(now - _drawn_clock, 1, 8)
+		_drawn_clock = now
+		_drawn_at = Vector2i(x, y)
+		_glide_t = 0
+		if not Smooth.enabled or d.length() > Smooth.MAX_GLIDE:
+			_glide = Vector2.ZERO
+		else:
+			_glide = off - d
+		view.position = _glide.round()
+
+	## v2: one frame of the glide.
+	func present() -> void:
+		if _glide == Vector2.ZERO:
+			return
+		_glide_t += 1
+		var k := minf(1.0, float(_glide_t) / _glide_len)
+		view.position = (_glide * (1.0 - k)).round()
+		if k >= 1.0:
+			_glide = Vector2.ZERO
 
 	func hide_pieces(from: int) -> void:
 		for k in range(from, _pieces.size()):

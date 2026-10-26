@@ -20,6 +20,24 @@ game and render them for Godot) → title-to-game flow, game over, high scores.
 When v1 is done: tag it in git (v1.0), make a backup zip, and branch v2 and any
 other experiments from that tag, so the faithful port stays the template.
 
+## v2 (branch `v2`, worktree C:\c64-port-v2)
+Started before v1 was tagged, at the owner's request (2026-10-26), while v1 is play-tested
+on `level-viewer`; merge v1's fixes into `v2` as they come. Target look: a 16-bit game
+(Amiga 1200 AGA / SNES / Mega Drive). First job: smoother animation.
+
+**Smoother animation (scripts/smooth.gd; F6 toggles, `--smooth=0` in tests).** Display only:
+the C64's poses, delays, positions and collisions are untouched (a replay with it on and
+off gives the same trace frame for frame).
+- Player: the sprite glides from where it was drawn to the new position over the pose's
+  delay (moves over 40 px are jumps and snap). For the first half of a new pose's delay an
+  in-between is shown: the old pose's top on the new pose's legs, at half the offsets.
+  Only between upright poses (Smooth.UPRIGHT: walk, punch, kick); crouches, the low punch,
+  the handsprings, doors and knock-backs glide only, until they get drawn in-betweens.
+- Enemies: glide only. Each move starts a slide from where the view is now, lasting as
+  long as the gap since the actor's previous move (1-8 frames).
+- Next: hand-drawn in-betweens (PNG overrides per pose pair) for what can't be mixed.
+- Test helpers: `--shot-every=N` saves every Nth frame; scripted runs seed the RNG.
+
 ## Running it
 - Open Godot 4.7.2, import `game/project.godot`, press F5.
 - Title screen (credits / high scores alternate) → any key → play level 1;
