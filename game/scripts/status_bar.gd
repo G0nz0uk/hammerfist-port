@@ -125,8 +125,8 @@ var _v2_glow := Node2D.new()
 ## their eyes (pixels of the bar) for blinking.
 ## Each eye: the white of it, and the iris inside (the iris moves when the face glances).
 const FACES := [
-	{"box": Rect2i(40, 0, 40, 32), "middle": Vector2(58, 13), "iris": Color(0.3, 0.42, 0.62),
-		"white": Color(0.86, 0.8, 0.72),
+	{"box": Rect2i(40, 0, 40, 32), "middle": Vector2(58, 13), "iris": Color(0.28, 0.33, 0.43),
+		"white": Color(0.72, 0.64, 0.56), "skin": [Rect2i(56, 13, 2, 1)],
 		"eyes": [[Rect2i(50, 12, 6, 2), Rect2i(52, 12, 2, 2)], [Rect2i(64, 12, 6, 2), Rect2i(66, 12, 2, 2)]]},
 	{"box": Rect2i(232, 0, 48, 32), "middle": Vector2(260, 13), "iris": Color(0.36, 0.26, 0.16),
 		"white": Color(0.66, 0.58, 0.48),
@@ -245,6 +245,8 @@ func _v2_draw() -> void:
 		var at := Vector2(_face_views[x].position) - Vector2(FACES[x].box.position)
 		if _face_keys[x] != _face_normal[x]:
 			continue                     # flashing: the portrait shows no face
+		for r: Rect2i in FACES[x].get("skin", []):
+			_v2_over.draw_rect(Rect2(Vector2(r.position) + at, Vector2(r.size)), SKIN)   # old eye pixels left over
 		for eye in FACES[x].eyes:
 			var w: Rect2i = eye[0]
 			var o := Vector2(w.position) + at
@@ -266,7 +268,7 @@ func _v2_draw() -> void:
 			_v2_over.draw_rect(iris, FACES[x].iris)
 			_v2_over.draw_rect(Rect2(iris.end - Vector2.ONE, Vector2.ONE), Color(0.04, 0.03, 0.03))   # pupil
 			if not half:
-				_v2_over.draw_rect(Rect2(iris.position, Vector2.ONE), Color(1, 1, 1, 0.85))         # glint
+				_v2_over.draw_rect(Rect2(iris.position, Vector2.ONE), Color(1, 1, 1, 0.55))         # glint
 			# upper lid and lashes, lower when half shut
 			_v2_over.draw_rect(Rect2(o + Vector2(0, 0 if half else -1), Vector2(w.size.x, 1)), lash)
 		if _hurt[x] > 0:
