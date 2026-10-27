@@ -84,11 +84,13 @@ func _ready() -> void:
 	player.struck.connect(arcs.struck)
 	lights.dark = arcs.is_dark
 	state.tiles_broken.connect(func(changes): debris.burst(map, changes))
-	if start_screen >= 0:
+	if start_screen > 0:
+		# from the viewer: in by the screen's first entrance, as Page Up / Page Down do
 		_enter_screen(start_screen)
-		player.x = 400
+		player.x = 400                         # (stays if the screen has no entrance)
 		player.y = 100
-	else:
+		_skip_screen(0)
+	else:                                      # (screen 0 from the viewer too)
 		_go_to_entrance(0)
 		player.riding = true                   # $69C7: beamed in at the level start
 
