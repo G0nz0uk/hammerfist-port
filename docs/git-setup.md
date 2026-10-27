@@ -146,13 +146,88 @@ Each branch should show `[origin/<name>]` next to it. Then refresh the page on G
 | --- | --- | --- |
 | Before starting work | `git pull` | each folder you'll use |
 | After changing things | `git add .` then `git commit -m "what changed"` | the folder you worked in |
-| End of the session | `git push` | each folder you committed in |
+| End of the session | `git push origin main v1-dev v2` | `C:\c64-port` |
 | v1 fixes into v2 | `git merge v1-dev` | `C:\c64-port-v2` |
 | v1 tested and good | `git fetch . v1-dev:main` then `git push origin main` | `C:\c64-port` |
 | A new branch, first push | `git push -u origin <branch>` | |
 
 `git status` shows which branch you're on and what has changed. Run it whenever
 you're unsure.
+
+## Useful commands
+
+### Push everything at once
+
+```
+cd C:\c64-port
+git push origin main v1-dev v2
+```
+
+All three branches live in the one repository, so this works from either folder.
+Git only sends branches that have new commits; the rest say "Everything up-to-date".
+
+### What is `origin`, and what does `-u` do?
+
+- `origin` is this repository's nickname for the copy on GitHub
+  (`https://github.com/G0nz0uk/hammerfist-port.git`). Any command with `origin` in it
+  talks to GitHub. `git remote -v` shows the address.
+- `-u` (short for `--set-upstream`) links a local branch to its GitHub copy. It's
+  needed once per branch, on its first push. After that, `git status` says whether
+  the branch is ahead of or behind GitHub, and plain `git push` / `git pull` know
+  where to go.
+
+### What hasn't been pushed yet?
+
+```
+git fetch
+git branch -vv
+```
+
+`git fetch` asks GitHub for its latest state without changing your files. Then
+`git branch -vv` shows each branch with `[origin/v1-dev: ahead 2]` and similar.
+"Ahead" means commits GitHub doesn't have yet; "behind" means GitHub has commits
+you don't. To list the commits themselves:
+
+```
+git log --oneline origin/v1-dev..v1-dev
+```
+
+### Why doesn't GitHub's front page show the latest changes?
+
+The front page shows `main`, and `main` only moves when v1 has been tested
+(`git fetch . v1-dev:main`, see the table above). The day-to-day work is on
+`v1-dev` and `v2`: pick them in the branch dropdown (top left) to see it.
+
+### Rename a branch (as `level-viewer` became `v1-dev`, 2026-10-27)
+
+```
+cd C:\c64-port
+git branch -m level-viewer v1-dev           # rename it here
+git push -u origin v1-dev                   # put the new name on GitHub, linked
+git push origin --delete level-viewer       # remove the old name from GitHub
+```
+
+Then change the name wherever the docs and notes mention it. If the old name was
+linked to GitHub, `git branch --unset-upstream v1-dev` drops that old link before the
+push makes the new one.
+
+### Throw away changes you haven't committed
+
+```
+git restore game/scripts/c64_sprites.gd     # one file back to its last commit
+git restore .                               # every file (careful: no undo)
+```
+
+`git diff <file>` first shows what you'd be throwing away.
+
+### Look around
+
+| What | Command |
+| --- | --- |
+| Recent commits | `git log --oneline -10` |
+| What a commit changed | `git show <commit>` (e.g. `git show HEAD`) |
+| Which folder has which branch | `git worktree list` |
+| All branches, here and on GitHub | `git branch -a` |
 
 ## If something goes wrong
 
