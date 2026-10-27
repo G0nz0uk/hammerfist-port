@@ -71,6 +71,9 @@ func _ready() -> void:
 	move_child(debris.back, lights.shadows.get_index() + 1)
 	add_child(lights)
 	move_child(lights, debris.get_index() + 1)
+	# drawn over the sprites, which are at z 1 (z 0 behind the scenery)
+	for n in [foreground, debris, lights]:
+		n.z_index = 1
 	lights.setup(level, player, actors)
 	debris.glass = displays.is_glass
 	actors.debris = debris

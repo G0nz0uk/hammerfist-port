@@ -1339,9 +1339,11 @@ func draw_actor(a: Actor) -> void:
 		if a.state == 0xFC and a.anim_i == 0 and n == 0 and tex:
 			var item := a.item - 8 if a.item >= 8 else a.item
 			tex = sprites.texture_from(_lettered(frame, item), colour, "a%d_item%d" % [frame, item])
-		a.show_piece(n * 2, tex, at, mirror)
+		# $9925: in one of the screen's boxes the piece goes behind the scenery
+		var z := 0 if state and state.behind((a.x + dx - 256) >> 1, (a.y + dy) & 0xFF) else 1
+		a.show_piece(n * 2, tex, at, mirror, z)
 		a.show_piece(n * 2 + 1, sprites.texture("a", below, colour) if below >= 0 else null,
-			at + Vector2(0, 21), mirror)
+			at + Vector2(0, 21), mirror, z)
 		n += 1
 	a.hide_pieces(n * 2)
 	a.glide(clock, mirror)
@@ -1514,7 +1516,7 @@ class Actor:
 	func half_right() -> int:
 		return clampi((right - 256) >> 1, 0, 255)
 
-	func show_piece(i: int, tex: Texture2D, at: Vector2, mirror: bool) -> void:
+	func show_piece(i: int, tex: Texture2D, at: Vector2, mirror: bool, z := 1) -> void:
 		while _pieces.size() <= i:
 			var s := Sprite2D.new()
 			s.centered = false
@@ -1525,6 +1527,7 @@ class Actor:
 		s.visible = tex != null
 		s.position = at
 		s.flip_h = mirror
+		s.z_index = z
 
 	## v2: drawn at a new position: start sliding there from where the view is now. The
 	## glide lasts as long as the gap since the last draw (how often this actor moves).
