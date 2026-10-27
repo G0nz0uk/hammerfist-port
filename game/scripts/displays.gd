@@ -166,12 +166,12 @@ const HUB := Color(0.78, 0.78, 0.80)
 func _reels(r: Rect2) -> void:
 	var yellow := C64Sprites.PALETTE[7]
 	var px := Vector2.ONE / REEL_SUB
-	draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(16, 8)), Color(0.04, 0.04, 0.05))
+	draw_rect(r, Color(0.04, 0.04, 0.05))                          # over the C64's reels
 	var wound := 0.5 + 0.5 * sin(_clock * 0.0015)                  # 0..1: tape on the right
 	var packs := [lerpf(3.2, 1.6, wound), lerpf(1.6, 3.2, wound)]
 	var mids := []
 	for k in 2:
-		var mid := r.position + Vector2(5 + k * 8, 5)
+		var mid := r.position + Vector2(4 + k * 8, r.size.y / 2)     # where the C64's are
 		mids.append(mid)
 		var turn: float = _clock * 0.32 / packs[k]
 		for j in 8 * REEL_SUB:
@@ -207,16 +207,16 @@ func _reels(r: Rect2) -> void:
 						c = Color(0.06, 0.05, 0.04)
 				draw_rect(Rect2(p - px / 2, px), c)
 	# the tape from the bottom of one pack, under the head, to the bottom of the other
-	var y: float = r.position.y + 8.4
+	var y: float = r.position.y + r.size.y - 0.6
 	var left: Vector2 = mids[0] + Vector2(0, packs[0])
 	var right: Vector2 = mids[1] + Vector2(0, packs[1])
 	for s in 16 * REEL_SUB:
-		var x := r.position.x + 1 + float(s) / REEL_SUB
+		var x := r.position.x + float(s) / REEL_SUB
 		var t := clampf((x - left.x) / (right.x - left.x), 0, 1)
-		var ty := minf(lerpf(left.y, right.y, t), y) if absf(x - r.position.x - 9) > 1.2 else y
+		var ty := minf(lerpf(left.y, right.y, t), y) if absf(x - r.position.x - 8) > 1.2 else y
 		if x >= left.x and x <= right.x:
 			draw_rect(Rect2(Vector2(x, ty), px), TAPE)
-	draw_rect(Rect2(r.position + Vector2(8, 7.7), Vector2(2, 1.3)), Color(0.55, 0.56, 0.6))   # the head
+	draw_rect(Rect2(r.position + Vector2(7, r.size.y - 1.3), Vector2(2, 1.3)), Color(0.55, 0.56, 0.6))   # the head
 
 
 ## Where a smashed screen was hit (the same place every time for that screen).
