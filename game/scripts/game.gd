@@ -104,6 +104,12 @@ func _ready() -> void:
 	Sound.forced_music = false
 	Sound.music("game")
 	_parse_test_args()
+	# v2: the screens and arcs go over LevelState's copy of the C64's foreground pixels
+	# (added deferred, for sprites behind the scenery), or it covers them with the C64's
+	# picture (the tape reels on level 1 screen 1); sprites in front stay above (z 1)
+	(func():
+		for n in [displays, arcs]:
+			n.get_parent().move_child(n, -1)).call_deferred()
 
 
 ## Test mode: `-- --input=<json [[frames, joy], ...]> --trace=<out.json> --start=x,y,facing,char,phase

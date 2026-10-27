@@ -108,6 +108,9 @@ back to this v2 list.
   like a real light (bigger and brighter = wider halo, lighting the nearby wall and
   floor). lights.gd already finds some lamps by colour and halos them: check it finds
   them all, and size the glow from each light's area.
+- Screens with sprite-priority boxes (LevelState._fg, a copy of the C64 foreground
+  pixels over the scenery) used to cover v2's screens and arcs with the C64 picture;
+  game.gd now moves displays and arcs above it (fixed 2026-10-27).
 - Tape reels (displays.gd _reels): redrawn 2026-10-27 at 1/3 of a C64 pixel: shaded
   yellow flanges with windows, brown tape packs that trade size, grey hubs, tape and
   head between them. Owner to check; the palette bug below still shows them elsewhere.
@@ -122,6 +125,8 @@ back to this v2 list.
   (Debris.electric: screen glass, near a lamp, an arc's ends or the engine); sizes 0.5-1.3
   mostly, sometimes 1.5-2.8, and only those big ones smoke while burning.
   Each fire burns 200-1500 frames, then leaves a dark ragged scorch mark its size.
+  Next (owner): some fires much bigger, and fires that spread to nearby equipment
+  (and burn out, scorched, as now).
 - Loose wires: done 2026-10-27. 1-3 hang from the top of each electrical break, swing
   from the blast as damped pendulums (far half trailing) and slow to a stop; coloured
   insulation, a copper tip that sparks now and then while swinging.
