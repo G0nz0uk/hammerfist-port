@@ -185,18 +185,26 @@ func _reels(r: Rect2) -> void:
 				var lit := -d.normalized().dot(Vector2(0.7, 0.7)) if dist > 0.01 else 0.0
 				if dist > 3.35:                                    # the flange's rim
 					c = yellow.darkened(0.3 - 0.3 * lit)
-				elif dist <= 1.1:                                  # the hub and its notches
-					c = HUB.darkened(0.15 - 0.15 * lit)
+				elif dist <= 1.4:                                  # the hub: three bright spokes
+					c = Color(0.35, 0.35, 0.38)
 					for n in 3:
-						if dist > 0.55 and absf(angle_difference(d.angle(), turn + n * TAU / 3)) < 0.5:
-							c = Color(0.2, 0.2, 0.22)
-				elif dist <= packs[k]:                             # tape wound on
-					c = TAPE_LIGHT if int(dist * REEL_SUB) % 2 == 0 else TAPE
-				else:                                              # the flange, with windows
-					c = yellow.darkened(0.45 - 0.25 * lit)
+						if absf(angle_difference(d.angle(), turn + n * TAU / 3)) < 0.45:
+							c = HUB.lightened(0.2 * lit)
+					if dist < 0.4:
+						c = Color(0.15, 0.15, 0.17)                # the spindle
+				else:
+					# the flange covers the reel, except three windows that go round with
+					# it: through them, the tape wound on (or the dark beyond it)
+					var window := false
 					for n in 3:
-						if dist > 1.5 and absf(angle_difference(d.angle(), turn + n * TAU / 3 + PI / 3)) < 0.55:
-							c = Color(0.08, 0.07, 0.05)
+						if dist > 1.7 and dist < 3.1 and absf(angle_difference(d.angle(), turn + n * TAU / 3 + PI / 3)) < 0.62:
+							window = true
+					if not window:
+						c = yellow.darkened(0.4 - 0.25 * lit)
+					elif dist <= packs[k]:
+						c = TAPE_LIGHT if int(dist * REEL_SUB) % 2 == 0 else TAPE
+					else:
+						c = Color(0.06, 0.05, 0.04)
 				draw_rect(Rect2(p - px / 2, px), c)
 	# the tape from the bottom of one pack, under the head, to the bottom of the other
 	var y: float = r.position.y + 8.4
