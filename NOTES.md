@@ -114,6 +114,10 @@ back to this v2 list.
   (see the 32/64-colour test above).
 - Water: the outside water areas (level 1's ocean windows) come alive: fish, plants,
   darker blue at the bottom of the ocean (see Water above).
+- Shadows on level 1 screen 0's walls (the dark shadows the three pods cast on the
+  wall behind them): when the electricity flashes they should react, lit by each
+  flash and gone with it (see the pods item above). Shade them with a few steps up
+  from black instead of flat black, so they read as shadow, not holes.
 
 ## Running it
 - Open Godot 4.7.2, import `game/project.godot`, press F5.
