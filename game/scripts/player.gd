@@ -1281,7 +1281,9 @@ func _move_to(nx: int, ny: int) -> bool:
 		var floor_y := _floor_below(y + _bottom(), ny + _bottom())
 		if floor_y >= 0:
 			ny = floor_y - _bottom() - 1
-	elif ny < y:
+	elif ny < y or action == Act.FLIP:
+		# $BB61: CMP sets carry for a level move too, so the handsprings' level steps
+		# test ceilings as well (their taller boxes can reach one); walking ($BA61) doesn't
 		b = _box(x, ny)
 		for c in screen.walls.ceilings:
 			if b.end.x >= c[0] and b.position.x < c[2] and b.end.y >= c[1] \
