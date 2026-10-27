@@ -8,7 +8,7 @@ Run the commands in a terminal: PowerShell, or Git Bash.
 
 - One Git repository in `C:\c64-port`, with three branches:
   - `main`: the start of the project
-  - `level-viewer`: where all the v1 work was done
+  - `v1-dev`: where all the v1 work was done
   - `v2`: the remake
 - `v2` is checked out in a second folder, `C:\c64-port-v2`. This is a *worktree*:
   a second working folder that shares the same repository. It was made with:
@@ -25,7 +25,7 @@ Run the commands in a terminal: PowerShell, or Git Bash.
   `C:\c64-port-v2\.git` is just a small file pointing to `C:\c64-port\.git`. On
   GitHub there is one repo, and the branch dropdown (top left) shows `v2`. This is on
   purpose: v2 is built on v1, so sharing one history lets every v1 fix go into v2
-  with a single `git merge level-viewer`. It also keeps the door open for v3, one
+  with a single `git merge v1-dev`. It also keeps the door open for v3, one
   build that switches between both looks. Separate repos would mean copying fixes
   across by hand. Split v2 off only if it becomes a different game that no longer
   takes v1's fixes.
@@ -69,12 +69,12 @@ own data belongs to its owners.
 
 ## 2. Bring `main` up to date
 
-`main` was 37 commits behind `level-viewer`. To move `main` forward without
+`main` was 37 commits behind `v1-dev`. To move `main` forward without
 switching branches:
 
 ```
 cd C:\c64-port
-git fetch . level-viewer:main
+git fetch . v1-dev:main
 ```
 
 The `.` means "this repository". This only works if `main` can simply move forward
@@ -84,8 +84,8 @@ The longer way does the same thing:
 
 ```
 git switch main
-git merge level-viewer
-git switch level-viewer
+git merge v1-dev
+git switch v1-dev
 ```
 
 ## 3. Write the README and commit it
@@ -95,7 +95,7 @@ Edit `README.md`, then:
 ```
 git add README.md
 git commit -m "README: what the project is, how to play, setup"
-git fetch . level-viewer:main
+git fetch . v1-dev:main
 ```
 
 The last line moves `main` up again so it has the README too.
@@ -104,7 +104,7 @@ The last line moves `main` up again so it has the README too.
 
 ```
 cd C:\c64-port-v2
-git merge level-viewer
+git merge v1-dev
 ```
 
 Git makes a merge commit (it opens an editor for the message; save and close it,
@@ -124,7 +124,7 @@ because a worktree shares its repository's settings.
 ## 6. First push
 
 ```
-git push -u origin main level-viewer v2
+git push -u origin main v1-dev v2
 ```
 
 - The first time, Git Credential Manager (installed with Git for Windows) opens a
@@ -147,8 +147,8 @@ Each branch should show `[origin/<name>]` next to it. Then refresh the page on G
 | Before starting work | `git pull` | each folder you'll use |
 | After changing things | `git add .` then `git commit -m "what changed"` | the folder you worked in |
 | End of the session | `git push` | each folder you committed in |
-| v1 fixes into v2 | `git merge level-viewer` | `C:\c64-port-v2` |
-| v1 tested and good | `git fetch . level-viewer:main` then `git push origin main` | `C:\c64-port` |
+| v1 fixes into v2 | `git merge v1-dev` | `C:\c64-port-v2` |
+| v1 tested and good | `git fetch . v1-dev:main` then `git push origin main` | `C:\c64-port` |
 | A new branch, first push | `git push -u origin <branch>` | |
 
 `git status` shows which branch you're on and what has changed. Run it whenever
@@ -161,7 +161,7 @@ you're unsure.
 - **A merge conflict:** Git lists the files. Open each one, choose between the
   `<<<<<<<` / `=======` / `>>>>>>>` sections, delete the markers, then
   `git add <file>` and `git commit`. To give up instead: `git merge --abort`.
-- **`fatal: 'level-viewer' is already checked out`:** a branch can be open in
+- **`fatal: 'v1-dev' is already checked out`:** a branch can be open in
   only one folder at a time. Work on it in the folder that has it.
 - **Committed something you shouldn't have, not pushed yet:** `git reset --soft HEAD~1`
   undoes the commit and keeps your changes. If it's already pushed, ask before
