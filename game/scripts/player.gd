@@ -575,6 +575,22 @@ func _flip() -> void:
 			x = ox
 	if not landed:
 		blocked = _move_to(target.x, target.y)
+	if step == 6 and _floor_below(y + _bottom(), y + _bottom() + 1) < 0:
+		# $9BDC / $9DD0: the first hop comes down over a drop: she goes down to what is
+		# below and lands on her hands there (pose $52, a thud and a spark), and the second
+		# hop starts from that height (level 4 screen 5: ledge, box, roof); nothing below,
+		# and she just falls
+		var floor_y := _floor_below(y + _bottom(), 255)
+		if floor_y < 0:
+			action = Act.NONE
+			return
+		y = floor_y - _bottom() - 1
+		_show(0x52, 5)
+		Sound.effect(Sound.THUD)
+		show_effect(0x0A, x + dir * 10, y + _bottom() - 8)
+		_history.append(Vector2i(x, y))
+		step += 2
+		return
 	var i := step + (1 if phase & 4 else 0)
 	_show(FLIP_POSES[i], FLIP_DELAYS[i])
 	# the handsprings' feet hurt what they land on, and she bounces off it ($A5C2)
