@@ -80,8 +80,7 @@ v1-dev); fix what they find there (GitHub is done, 2026-10-27). Only then come
 back to this v2 list.
 
 **v2 list, asked for on 2026-10-26:**
-- Shooting the engine: the shots stop at the ceiling line below it; make them visibly
-  hit the engine's underside.
+- Shooting the engine: done 2026-10-27 (arcs.json "underside": map line 40).
 - Water (v2/screens.json "water": 6, not used yet): the blue windows on level 1 (screen 2
   and 3 by the owner's count) are ocean: dark at the bottom blending to light at the top,
   fish, swaying weed, bubbles; make it feel alive. Level 2's purple is night sky: leave it.
@@ -101,6 +100,19 @@ back to this v2 list.
   in corners, as the 16-bit sketch did). Try a 32-colour palette first, then 64, as
   versions the owner can switch between and compare, before going further.
 - Test helpers: `--shot-every=N` saves every Nth frame; scripted runs seed the RNG.
+
+**v2 list, owner, 2026-10-27 (after v1's handspring animation and the game's end):**
+- Fires: random places and random sizes; a large one also smokes. Never on plain walls:
+  only on and around electrical equipment (screens, lamps, fittings, the engine).
+- Monitors: every screen shows something running, and they all differ. Keep level 1
+  screen 0's big wall screen, but split it into quarters: four different monitoring
+  sections, one of them keeping the red lines (the capsules' life signs).
+- Enemies and robots: the player characters are more detailed and less blocky; give
+  the enemies more pixels too (finer than the C64's double-wide pixels) so they match.
+- Colours: more colours for shading, 64 or more in places, but keep the pixel-art look
+  (see the 32/64-colour test above).
+- Water: the outside water areas (level 1's ocean windows) come alive: fish, plants,
+  darker blue at the bottom of the ocean (see Water above).
 
 ## Running it
 - Open Godot 4.7.2, import `game/project.godot`, press F5.
