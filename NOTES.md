@@ -80,7 +80,7 @@ v1-dev); fix what they find there (GitHub is done, 2026-10-27). Only then come
 back to this v2 list.
 
 **v2 list, asked for on 2026-10-26:**
-- Shooting the engine: done 2026-10-27 (arcs.json "underside": map line 40).
+- Shooting the engine: done 2026-10-27 (arcs.json "underside": map line 32, where the drawn shot and its sparks meet the bar).
 - Water (v2/screens.json "water": 6, not used yet): the blue windows on level 1 (screen 2
   and 3 by the owner's count) are ocean: dark at the bottom blending to light at the top,
   fish, swaying weed, bubbles; make it feel alive. Level 2's purple is night sky: leave it.
