@@ -762,13 +762,30 @@ func _shot_spark(sx: int, sy: int) -> void:
 
 
 ## A struck object's sparkle ($80 set by the handler): a short run of table A frames.
-const EFFECT_FRAMES := [0, 0x88, 0x8A, 0x8C, 0x88, 0x8B, 0, 0x88, 0x8C, 0, 0x88, 0x8A, 0x8B, 0,
-	0x96, 0x97, 0x98, 0]
+## The attributes ($99AB) are the same in every level. The frames ($999A, read with
+## index 1-16; index 17 is the attributes' first byte, 0) are not: level 1 uses
+## $88-$98, level 3 $80-$90, level 4 $74-$84, so they are read from the level.
 const EFFECT_ATTRS := [0, 0x14, 0x1C, 0x14, 0x14, 0x1C, 0xFF, 0x14, 0x14, 0xFF, 0x14, 0x1C, 0x1C,
 	0xFF, 0x14, 0x14, 0x14, 0xFF]
+var _effect_frames := PackedByteArray()
+
+
+func _find_effect_frames() -> void:
+	var b: PackedByteArray = actors.mem.bytes
+	var attrs := PackedByteArray(EFFECT_ATTRS)
+	var at := b.find(EFFECT_ATTRS[1])
+	while at >= 0:
+		if at > 17 and b.slice(at - 1, at - 1 + attrs.size()) == attrs:
+			_effect_frames = b.slice(at - 18, at)
+			_effect_frames[0] = 0
+			return
+		at = b.find(EFFECT_ATTRS[1], at + 1)
+	push_error("effect frames not found")
 
 
 func show_effect(kind: int, ex: int, ey: int) -> void:
+	if _effect_frames.is_empty():
+		_find_effect_frames()
 	shot_effect = kind
 	shot_x = ex
 	shot_y = ey
@@ -780,7 +797,7 @@ func _effect_update() -> void:
 	if _clock - _shot_time >= attr & 7:
 		_shot_time = _clock
 		shot_effect += 1
-	var frame: int = EFFECT_FRAMES[shot_effect]
+	var frame: int = _effect_frames[shot_effect]
 	if frame == 0:
 		shot_y = 0
 		shot_effect = 0
