@@ -20,6 +20,15 @@ Run the commands in a terminal: PowerShell, or Git Bash.
 
   `-b v2` creates the branch, starting from whatever was checked out at the time.
   Leave `-b` out to open a branch that already exists: `git worktree add C:\c64-port-v2 v2`.
+
+  So v2 has its own folder and its own branch, but not its own repository:
+  `C:\c64-port-v2\.git` is just a small file pointing to `C:\c64-port\.git`. On
+  GitHub there is one repo, and the branch dropdown (top left) shows `v2`. This is on
+  purpose: v2 is built on v1, so sharing one history lets every v1 fix go into v2
+  with a single `git merge level-viewer`. It also keeps the door open for v3, one
+  build that switches between both looks. Separate repos would mean copying fixes
+  across by hand. Split v2 off only if it becomes a different game that no longer
+  takes v1's fixes.
 - A `.gitignore` that keeps the original game's files and generated files out of Git:
 
   ```
