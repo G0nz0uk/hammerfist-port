@@ -11,6 +11,9 @@ signal out_of_energy
 ## v2: an attack or a shot reached this box (game coordinates), whatever it hit. Only
 ## the v2 scenery listens (things the C64 can't break, like level 1's engine).
 signal struck(box: Rect2i)
+## v2: the game line of solid scenery's underside over a shot's box rising to it, or -1
+## (level 1's engine hangs below the C64's ceiling line; set by game.gd).
+var underside := Callable()
 
 enum { HAMMERFIST, METALISIS }
 enum { LEFT, RIGHT }
@@ -721,6 +724,14 @@ func _shot_update() -> void:
 			ny += SHOT_DOWN[k]
 		nx += SHOT_ACROSS[k] if shot_dir & 1 else -SHOT_ACROSS[k]
 	var hit: Array = []
+	if shot_dir >= 4 and Smooth.enabled and underside.is_valid():
+		# v2: a shot going up stops at the engine's underside, not inside it
+		var under: int = underside.call(_shot_box(nx, ny))
+		if under >= 0:
+			ny = under - PROBE_TOP[0x0B]
+			struck.emit(_shot_box(nx, ny))
+			_shot_spark(nx, ny)
+			return
 	if ny != shot_y:
 		var line := _shot_line(nx, shot_y, ny)
 		if not line.is_empty():

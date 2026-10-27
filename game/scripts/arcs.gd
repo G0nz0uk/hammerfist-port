@@ -225,6 +225,20 @@ func struck(box: Rect2i) -> void:
 				Vector2(randf_range(-2, 2), randf_range(-2.5, 0.5)), 0])
 
 
+## The game line of this screen's engine's underside if `box` (game coordinates) is under
+## it and has risen to it, else -1 (wrecked or not, it's still there).
+func underside(box: Rect2i) -> int:
+	if not _engines.has(_screen):
+		return -1
+	var e: Dictionary = _engines[_screen]
+	var bottom := int(e.get("underside", e.box[3])) + 51 + int(position.y)
+	var left := int(e.box[0]) + 280
+	var right := int(e.box[2]) + 280
+	if box.end.x <= left or box.position.x >= right or box.position.y > bottom:
+		return -1
+	return bottom
+
+
 ## Is screen point `p` (parent coordinates) on wrecked machinery? Its lamps are out.
 func is_dark(p: Vector2) -> bool:
 	if not _wrecked.has(_screen):

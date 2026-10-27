@@ -83,6 +83,7 @@ func _ready() -> void:
 	arcs.map = map
 	player.struck.connect(arcs.struck)
 	lights.dark = arcs.is_dark
+	player.underside = arcs.underside
 	state.tiles_broken.connect(func(changes): debris.burst(map, changes))
 	if start_screen > 0:
 		# from the viewer: in by the screen's first entrance, as Page Up / Page Down do
