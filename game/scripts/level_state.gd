@@ -464,7 +464,7 @@ func hit_entry(address: int, code: int) -> bool:
 					door_timer(arg)
 					return false
 				"strong_door":
-					return _strong_door(arg, code)
+					return _strong_door(Memory.addr(h.handler), arg, code)
 				"tank":
 					# level 2 $8E5A: full, it opens the screen's second door; otherwise it
 					# starts filling
@@ -490,25 +490,30 @@ func _handler_kind(a: int) -> String:
 		return "kick_door"
 	if b[a] == 0x18 and b[a + 1] == 0x65 and b[a + 2] == 0x99:       # CLC / ADC $99
 		return "open_door"
-	if b[a] == 0xAE and b[a + 1] == 0x32 and b[a + 2] == 0xBC:       # LDX $BC32
+	if b[a] == 0xAE and b[a + 3] == 0xE0 and b[a + 5] == 0xB0 			and b[a + 7] == 0xA5 and b[a + 8] == 0xBF:               # LDX $BC32 / CPX #$80
 		return "strong_door"
 	if level.name == "level2" and a == 0x8E5A:
 		return "tank"
 	return ""
 
 
-## $9771: blows add up in $BC32 until 128, then the door bursts open.
-func _strong_door(arg: int, code: int) -> bool:
-	var hits := mem.byte(0xBC32)
-	if hits < 0x80:
+## $9771: blows add up in $BC32 until 128, then the door bursts open. Level 3's ($93E1)
+## counts in its own byte up to 48; the counter, the limit and where the sparks show are
+## read from the routine at `a`.
+func _strong_door(a: int, arg: int, code: int) -> bool:
+	var counter := mem.word(a + 1)
+	var at_x := mem.byte(a + 0x1F) | mem.byte(a + 0x23) << 8      # LDA #$08 / STA $7D / LDA #$02
+	var at_y := mem.byte(a + 0x27)                                # LDA #$AB / STA $7F
+	var hits := mem.byte(counter)
+	if hits < mem.byte(a + 4):
 		if code & 0x80:
 			return false
-		mem.put(0xBC32, hits + (code & 0x3F))
-		player.show_effect(0x0E, 0x208, 0xAB)
+		mem.put(counter, hits + (code & 0x3F))
+		player.show_effect(0x0E, at_x, at_y)
 		return true
 	var x := first_door + arg
 	mem.put(0x1240 + x, mem.byte(0x1260 + x) | 0x20)
-	player.show_effect(1, 0x208, 0xAB)
+	player.show_effect(1, at_x, at_y)
 	Sound.effect(Sound.SIREN)
 	return true
 
