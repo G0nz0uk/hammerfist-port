@@ -26,6 +26,11 @@ var end_door := 0               # $9A
 var _overlay := {}              # cell -> Sprite2D for characters drawn over the map
 var _chars := {}                # cell -> [char, colour] drawn by doors
 var _textures := {}
+## The scenery's foreground pixels (multicolour bit pairs 10 and 11, hires 1s), drawn over
+## sprites that stand in one of the screen's boxes ($9925): the C64's sprite priority.
+var _fg := Sprite2D.new()
+var _fg_image := Image.create_empty(320, 160, false, Image.FORMAT_RGBA8)
+var _fg_dirty := {}             # char cells to redraw in it
 var _door_clock := 0
 var ending := 0                 # $13DC: the level's closing explosions so far (0: not ending)
 var level_over := false         # $13DB / $3E: on to the next level
@@ -47,6 +52,9 @@ func setup(level_data: LevelData, memory: Memory, the_player: Player, the_actors
 	player = the_player
 	actors = the_actors
 	_map = map
+	_fg.centered = false
+	_fg.position = Vector2(0, 40)
+	map.get_parent().add_child.call_deferred(_fg)     # after the player and the actors
 	_find_tables()
 	_level_init()
 
@@ -210,7 +218,7 @@ func _group_of(o: Dictionary) -> int:
 func draw_overrides() -> void:
 	for o in level.screen(screen).tile_overrides:
 		if mem.byte(0x0100 + int(o.flag)):
-			_map.set_cell(Vector2i(int(o.col), int(o.row)), 0, level.atlas_coords(int(o.tile)))
+			_put_tile(Vector2i(int(o.col), int(o.row)), int(o.tile))
 
 
 # --- screens ---
@@ -229,6 +237,8 @@ func enter_screen(n: int) -> void:
 	_on_enter()
 	_lifts_enter()                  # after: level 3 puts lifts where the player arrives
 	refresh_walls()
+	for cell in range(200, 1000):
+		_fg_dirty[cell] = true
 
 
 func tick() -> void:
@@ -242,6 +252,58 @@ func tick() -> void:
 	_on_update()
 	_doors_auto_close()
 	_doors_redraw()
+	_fg_update()
+
+
+# --- sprites behind the scenery ---
+
+## $9925: a sprite (hardware x / 2, y) inside one of the screen's boxes goes behind the
+## scenery's foreground pixels.
+func behind(hx: int, y: int) -> bool:
+	for b in level.screen(screen).boxes:
+		if hx >= b.x[0] and hx < b.x[1] and y >= b.y[0] and y < b.y[1]:
+			return true
+	return false
+
+
+func _put_tile(at: Vector2i, tile: int) -> void:
+	_map.set_cell(at, 0, level.atlas_coords(tile))
+	var cell := 200 + at.y * 160 + at.x * 4
+	for r in 4:
+		for c in 4:
+			_fg_dirty[cell + r * 40 + c] = true
+
+
+func _fg_update() -> void:
+	_fg.visible = not level.screen(screen).boxes.is_empty()
+	if not _fg.visible or _fg_dirty.is_empty():
+		return
+	var s := level.screen(screen)
+	var charset: PackedByteArray = level.charset(int(s.gfx_set))
+	var pal := C64Sprites.PALETTE
+	var clear := Color(0, 0, 0, 0)
+	for cell: int in _fg_dirty:
+		var v: Array = _char_at(cell)
+		var code := int(v[0])
+		var colour := int(v[1]) & 15
+		var ox := (cell % 40) * 8
+		var oy := (cell / 40 - 5) * 8
+		for y in 8:
+			var bits := charset[code * 8 + y]
+			for px in 8:
+				var c := clear
+				if colour & 8:
+					var b := (bits >> (6 - (px & 6))) & 3
+					if b >= 2:
+						c = pal[int(s.colours[2]) if b == 2 else colour & 7]
+				elif (bits >> (7 - px)) & 1:
+					c = pal[colour]
+				_fg_image.set_pixel(ox + px, oy + y, c)
+	_fg_dirty.clear()
+	if _fg.texture:
+		(_fg.texture as ImageTexture).update(_fg_image)
+	else:
+		_fg.texture = ImageTexture.create_from_image(_fg_image)
 
 
 ## The screen routines (on_enter / on_update in level.json).
@@ -423,7 +485,7 @@ func _anims_tick() -> void:
 		if int(step.delay) == 0:
 			continue
 		var cell: int = a.cell
-		_map.set_cell(Vector2i(cell / 5, cell % 5), 0, level.atlas_coords(int(step.tile)))
+		_put_tile(Vector2i(cell / 5, cell % 5), int(step.tile))
 		a.timer = (a.timer + hold) & 0xFFFFFFF
 		if step.flag40 and link:
 			set_group(link & 0x3F, (a.cur + 1) | (group(link & 0x3F) & 0xE0))
@@ -926,6 +988,8 @@ func _char_at(cell: int) -> Array:
 
 func _set_char(cell: int, value: Array) -> void:
 	_chars[cell] = value
+	if cell >= 200:
+		_fg_dirty[cell] = true
 	if not _overlay.has(cell):
 		var sp := Sprite2D.new()
 		sp.centered = false

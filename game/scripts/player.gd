@@ -174,6 +174,8 @@ func tick(input: int) -> void:
 	_update(input)
 	_shot_update()
 	position = Vector2(x - 280, y - 51)
+	# $BCE5: in one of the screen's boxes the player goes behind the scenery
+	z_index = 0 if state and state.behind((x - 256) >> 1, y) else 1
 	_check_exits()
 
 

@@ -45,7 +45,7 @@ func setup(memory: Memory, the_player: Player) -> void:
 	player = the_player
 	# above the raster split the sprites belong to the status bar: the game's own sprites
 	# go behind it (a player riding a lift to the top is hidden but for the feet)
-	z_index = 1
+	z_index = 2                     # over the sprites (1) and the scenery's foreground (0)
 	var back := ColorRect.new()
 	back.color = Color.BLACK
 	back.size = Vector2(COLS * 8, ROWS * 8)
