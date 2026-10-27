@@ -105,6 +105,10 @@ back to this v2 list.
 - Fires: done 2026-10-27. 1-4 at random spots of what broke, only where it is electrical
   (Debris.electric: screen glass, near a lamp, an arc's ends or the engine); sizes 0.5-1.3
   mostly, sometimes 1.5-2.8, and only those big ones smoke while burning.
+  Each fire burns 200-1500 frames, then leaves a dark ragged scorch mark its size.
+- Loose wires: done 2026-10-27. 1-3 hang from the top of each electrical break, swing
+  from the blast as damped pendulums (far half trailing) and slow to a stop; coloured
+  insulation, a copper tip that sparks now and then while swinging.
 - Monitors: every screen shows something running, and they all differ. Keep level 1
   screen 0's big wall screen, but split it into quarters: four different monitoring
   sections, one of them keeping the red lines (the capsules' life signs).

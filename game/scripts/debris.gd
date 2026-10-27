@@ -31,7 +31,13 @@ const BLOOD_DARK := Color(0.16, 0.42, 0.08)
 ## behind the sprites (the flying pieces stay in front).
 var back := Node2D.new()
 var _glow := Node2D.new()
-const FIRE_LIFE := 1500     # frames a fire burns before only smoke is left
+const FIRE_LIFE := 1500     # frames a fire burns at most (each picks its own, shorter or not)
+## Loose wires hanging out of broken equipment, per screen: [anchor, length, angle, swing,
+## colour, seed, tail angle]. The blast sets them swinging; they slow to a stop.
+var _wires := {}
+const WIRE_COLOURS := [Color(0.85, 0.2, 0.15), Color(0.95, 0.8, 0.2), Color(0.55, 0.6, 0.7),
+	Color(0.25, 0.6, 0.3), Color(0.2, 0.35, 0.8)]
+const COPPER := Color(0.95, 0.6, 0.3)
 var _chunks := []           # robot pieces: [sprite, velocity, spin, age, resting]
 
 
@@ -50,7 +56,8 @@ func smoulder(at: Vector2, kind: String) -> void:
 	if not _spots.has(screen):
 		_spots[screen] = []
 	var size := randf_range(0.5, 1.3) if randf() < 0.7 else randf_range(1.5, 2.8)
-	_spots[screen].append([at.round(), kind, 0, randi() % 1000, size])
+	_spots[screen].append([at.round(), kind, 0, randi() % 1000, size,
+		randi_range(200, FIRE_LIFE)])
 
 
 const SMOKY := 1.5          # fires this big (smoke from smaller ones only once they're out)
@@ -64,6 +71,13 @@ func _smoulder_some(blocks: Array) -> void:
 	var kit := blocks if bleeds else blocks.filter(
 		func(b): return b.size() > 2 and b[2] and electric.call(b[0]))
 	kit.shuffle()
+	if not bleeds:                                       # wires hang from the top of the hole
+		var top := kit.duplicate()
+		top.sort_custom(func(p, q): return p[0].y < q[0].y)
+		top = top.slice(0, maxi(1, top.size() / 5))
+		top.shuffle()
+		for k in mini(randi_range(1, 3), top.size()):
+			_add_wire(top[k][0])
 	for k in mini(randi_range(1, 4), kit.size()):
 		var b: Array = kit[k]
 		var at: Vector2 = b[0] + Vector2(randi_range(0, BLOCK - 1), randi_range(0, BLOCK - 1))
@@ -74,6 +88,50 @@ func _smoulder_some(blocks: Array) -> void:
 			_shards.append([middle + Vector2(randf_range(-6, 6), randf_range(-4, 4)),
 				Vector2(randf_range(-1.6, 1.6), randf_range(-2.2, 0.4)),
 				BLOOD if randf() < 0.6 else BLOOD_DARK, randi_range(0, 20), false])
+
+
+## A wire left hanging from `at` (screen pixels), thrown sideways by the blast.
+func _add_wire(at: Vector2) -> void:
+	if not _wires.has(screen):
+		_wires[screen] = []
+	var a := randf_range(-1.1, 1.1)
+	_wires[screen].append([at.round(), randf_range(9, 18), a, randf_range(-0.12, 0.12),
+		WIRE_COLOURS[randi() % WIRE_COLOURS.size()], randi() % 1000, a])
+
+
+## Swing: a damped pendulum; the far half trails behind the near one.
+func _tick_wires() -> void:
+	for w in _wires.get(screen, []):
+		var swing: float = w[3] - 0.3 / w[1] * sin(w[2])
+		w[3] = swing * 0.985
+		w[2] += w[3]
+		w[6] += (w[2] - w[6]) * 0.25
+		if Smooth.enabled and absf(w[3]) > 0.03 and randf() < 0.04:
+			var tip := _wire_tip(w)
+			for k in randi_range(2, 4):
+				_shards.append([tip, Vector2(randf_range(-0.8, 0.8), randf_range(-1.2, 0.2)),
+					Color(1, randf_range(0.75, 1.0), 0.4), LIFE - 18, false])
+
+
+func _wire_tip(w: Array) -> Vector2:
+	var half: float = w[1] / 2
+	var knee: Vector2 = w[0] + Vector2(sin(w[2]), cos(w[2])) * half
+	return knee + Vector2(sin(w[6]), cos(w[6])) * half
+
+
+func _draw_wires() -> void:
+	for w in _wires.get(screen, []):
+		var half: float = w[1] / 2
+		var knee: Vector2 = w[0] + Vector2(sin(w[2]), cos(w[2])) * half
+		var tip := _wire_tip(w)
+		var c: Color = w[4]
+		for seg in [[w[0], knee], [knee, tip]]:
+			var a: Vector2 = seg[0]
+			var b: Vector2 = seg[1]
+			var steps := maxi(1, int(a.distance_to(b)))
+			for i in steps + 1:                        # one pixel at a time: no blur
+				back.draw_rect(Rect2(a.lerp(b, float(i) / steps).floor(), Vector2.ONE), c)
+		back.draw_rect(Rect2(tip.floor(), Vector2.ONE), COPPER)
 
 
 ## `changes`: [cell, old atlas coords, new atlas coords] for each tile swapped.
@@ -168,6 +226,7 @@ func tick() -> void:
 	_tick_bodies()
 	_tick_chunks()
 	_tick_spots()
+	_tick_wires()
 	_glow.queue_redraw()
 	if _shards.is_empty():
 		return
@@ -278,6 +337,7 @@ func _tick_spots() -> void:
 
 
 func _draw_spots() -> void:
+	_draw_wires()
 	for s in _spots.get(screen, []):
 		var at: Vector2 = s[0]
 		if s[1] == "blood":                                  # a wet green glob, glistening
@@ -287,7 +347,9 @@ func _draw_spots() -> void:
 			if swell > 24:                                   # the next drop forming
 				back.draw_rect(Rect2(at + Vector2(0, 2), Vector2(1, 1 + (swell - 24) / 7)), BLOOD)
 			continue
-		var burning: bool = s[1] == "fire" and s[2] < FIRE_LIFE
+		var burning: bool = s[1] == "fire" and s[2] < _fire_life(s)
+		if s[1] == "fire" and not burning:
+			_scorch(s)
 		if burning:                                          # a small flickering flame
 			var size: float = s[4] if s.size() > 4 else 1.0
 			var tall := (3.0 + 2.0 * sin(_t * 0.4 + s[3]) + randf() * 1.5) * size
@@ -308,11 +370,32 @@ func _draw_spots() -> void:
 			back.draw_rect(Rect2(p.round(), Vector2(size, size)), Color(0.45, 0.45, 0.48, 0.3 * (1.0 - phase / 45.0)))
 
 
+func _fire_life(s: Array) -> int:
+	return s[5] if s.size() > 5 else FIRE_LIFE
+
+
+## Where a fire has burnt out: a dark, ragged scorch mark the size of the fire, darkest
+## in the middle, the same shape every frame (from the spot's seed).
+func _scorch(s: Array) -> void:
+	var at: Vector2 = s[0]
+	var size: float = s[4] if s.size() > 4 else 1.0
+	var r := int(ceilf(1.5 + size * 1.5))
+	var seed: int = s[3]
+	for dy in range(-r, 2):
+		for dx in range(-r, r + 1):
+			var d := Vector2(dx, dy * 1.4).length() / r
+			var n := ((seed * 7 + dx * 13 + dy * 31) * 2654435761) % 100 / 100.0
+			if d + n * 0.45 > 1.0:
+				continue
+			var a := 0.75 if d < 0.45 else 0.45
+			back.draw_rect(Rect2(at + Vector2(dx, dy), Vector2.ONE), Color(0.06, 0.04, 0.03, a))
+
+
 func _draw_glow() -> void:
 	if not Smooth.enabled:
 		return
 	for s in _spots.get(screen, []):
-		if s[1] == "fire" and s[2] < FIRE_LIFE:
+		if s[1] == "fire" and s[2] < _fire_life(s):
 			var f := 0.7 + 0.3 * randf()
 			var size: float = s[4] if s.size() > 4 else 1.0
 			for g in [6, 4, 2]:
