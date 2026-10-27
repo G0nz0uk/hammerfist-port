@@ -76,6 +76,8 @@ func _ready() -> void:
 		n.z_index = 1
 	lights.setup(level, player, actors)
 	debris.glass = displays.is_glass
+	debris.electric = func(p: Vector2) -> bool:
+		return displays.is_glass(p) or lights.near_lamp(p, 6) or arcs.near_equipment(p, 10)
 	actors.debris = debris
 	var v2_screens: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	debris.organic = v2_screens.get("organic", []).map(func(v): return int(v))

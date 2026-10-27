@@ -14,6 +14,9 @@ var floors: Array = []      # the screen's floor lines (level.json walls.floors)
 ## Whether a screen point is on a computer screen's glass (Displays.is_glass): those
 ## shards come out as glass, pale and glinting, whatever colour the screen showed.
 var glass := func(_p: Vector2) -> bool: return false
+## Whether a screen point is on or by electrical equipment (screens, lamps, arcs, the
+## engine; set by Game). Fires only start there, never on plain walls.
+var electric := func(_p: Vector2) -> bool: return false
 var _shards: Array = []     # [pos, vel, colour, age, resting]
 var _images := {}           # tile set -> Image of its atlas
 var _bodies := []           # people falling: [sprite, age, direction, width, feet y]
@@ -42,21 +45,29 @@ func _ready() -> void:
 
 
 ## Leave something burning or crackling at `at` (screen pixels) on this screen; fires
-## come in all sizes.
+## come in all sizes, mostly small, now and then a big one (which smokes).
 func smoulder(at: Vector2, kind: String) -> void:
 	if not _spots.has(screen):
 		_spots[screen] = []
-	_spots[screen].append([at.round(), kind, 0, randi() % 1000, randf_range(0.6, 1.9)])
+	var size := randf_range(0.5, 1.3) if randf() < 0.7 else randf_range(1.5, 2.8)
+	_spots[screen].append([at.round(), kind, 0, randi() % 1000, size])
+
+
+const SMOKY := 1.5          # fires this big (smoke from smaller ones only once they're out)
 
 
 ## A few random spots of what just broke start to smoulder.
 func _smoulder_some(blocks: Array) -> void:
 	var bleeds := screen in organic
-	# fires only where equipment broke (screen glass, lamps, bright fittings), not walls
-	var kit := blocks if bleeds else blocks.filter(func(b): return b.size() > 2 and b[2])
-	for k in (randi_range(1, 3) if not kit.is_empty() else 0):
-		var b: Array = kit[randi() % kit.size()]
-		smoulder(b[0], "blood" if bleeds else ("fire" if randf() < 0.6 else "sparks"))
+	# fires only where electrical equipment broke (screens, lamps, arcs, the engine),
+	# never plain walls; a random few of its pieces, at random spots
+	var kit := blocks if bleeds else blocks.filter(
+		func(b): return b.size() > 2 and b[2] and electric.call(b[0]))
+	kit.shuffle()
+	for k in mini(randi_range(1, 4), kit.size()):
+		var b: Array = kit[k]
+		var at: Vector2 = b[0] + Vector2(randi_range(0, BLOCK - 1), randi_range(0, BLOCK - 1))
+		smoulder(at, "blood" if bleeds else ("fire" if randf() < 0.6 else "sparks"))
 	if bleeds:                                           # a spray of green blood
 		var middle: Vector2 = blocks[blocks.size() / 2][0]
 		for k in 40:
@@ -285,7 +296,10 @@ func _draw_spots() -> void:
 				var half := floorf(((1.0 - t) * 1.6 + randf() * 0.6) * size)
 				var c := Color(1, 0.95, 0.6) if t < 0.3 else (Color(1, 0.65, 0.15) if t < 0.7 else Color(0.9, 0.25, 0.08))
 				back.draw_rect(Rect2(at.x - half + (randi() % 2 if t > 0.5 else 0), at.y - row, half * 2 + 1, 1), c)
-		# smoke rising off it, thicker over a fire
+		# smoke: off big fires, and thinly once a fire is out
+		var big: bool = (s[4] if s.size() > 4 else 1.0) >= SMOKY
+		if burning and not big:
+			continue
 		var puffs := 5 if burning or s[1] == "sparks" else 3
 		for k in puffs:
 			var phase := fmod(_t * 0.4 + k * 9.0 + s[3], 45.0)

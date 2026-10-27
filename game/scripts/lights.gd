@@ -130,6 +130,14 @@ func _find_lamps(map: TileMapLayer) -> void:
 			_lamps.append([map.position + Vector2(cell * TILE) + l[0], l[1], l[2]])
 
 
+## Is screen point `p` within `reach` pixels of a lamp on this screen?
+func near_lamp(p: Vector2, reach: float) -> bool:
+	for l in _lamps:
+		if (l[0] as Vector2).distance_to(p) <= l[1] + reach:
+			return true
+	return false
+
+
 func _lamps_in(ts: TileSet, at: Vector2i) -> Array:
 	var key := [ts, at]
 	if _found.has(key):

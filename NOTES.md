@@ -102,8 +102,9 @@ back to this v2 list.
 - Test helpers: `--shot-every=N` saves every Nth frame; scripted runs seed the RNG.
 
 **v2 list, owner, 2026-10-27 (after v1's handspring animation and the game's end):**
-- Fires: random places and random sizes; a large one also smokes. Never on plain walls:
-  only on and around electrical equipment (screens, lamps, fittings, the engine).
+- Fires: done 2026-10-27. 1-4 at random spots of what broke, only where it is electrical
+  (Debris.electric: screen glass, near a lamp, an arc's ends or the engine); sizes 0.5-1.3
+  mostly, sometimes 1.5-2.8, and only those big ones smoke while burning.
 - Monitors: every screen shows something running, and they all differ. Keep level 1
   screen 0's big wall screen, but split it into quarters: four different monitoring
   sections, one of them keeping the red lines (the capsules' life signs).

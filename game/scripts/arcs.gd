@@ -239,6 +239,21 @@ func underside(box: Rect2i) -> int:
 	return bottom
 
 
+## Is screen point `p` (parent coordinates) by electrical gear: an arc's ends, or the
+## screen's engine?
+func near_equipment(p: Vector2, reach: float) -> bool:
+	var q := p - position
+	for b in _bolts:
+		var path: Array = b[0]
+		if (path[0] as Vector2).distance_to(q) <= reach or (path[-1] as Vector2).distance_to(q) <= reach:
+			return true
+	if _engines.has(_screen):
+		var e: Dictionary = _engines[_screen]
+		if Rect2(e.box[0], e.box[1], e.box[2] - e.box[0], e.box[3] - e.box[1]).grow(reach).has_point(q):
+			return true
+	return false
+
+
 ## Is screen point `p` (parent coordinates) on wrecked machinery? Its lamps are out.
 func is_dark(p: Vector2) -> bool:
 	if not _wrecked.has(_screen):
