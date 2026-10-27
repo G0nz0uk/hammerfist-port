@@ -77,6 +77,9 @@ Not in git (each machine makes its own): `roms/`, `dumps/`, `unpacked/`, `.venv/
 
 ## Keeping it up to date
 
+Step by step, how the repository was put on GitHub, plus fixes for common
+problems: [docs/git-setup.md](docs/git-setup.md).
+
 The branches:
 
 - `main`: the latest working v1. Tagged `v1.0` once v1 is finished.
