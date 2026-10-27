@@ -32,7 +32,7 @@ other experiments from that tag, so the faithful port stays the template.
 
 ## v2 (branch `v2`, worktree C:\c64-port-v2)
 Started before v1 was tagged, at the owner's request (2026-10-26), while v1 is play-tested
-on `level-viewer`; merge v1's fixes into `v2` as they come. Target look: a 16-bit game
+on `v1-dev`; merge v1's fixes into `v2` as they come. Target look: a 16-bit game
 (Amiga 1200 AGA / SNES / Mega Drive). First job: smoother animation.
 
 **Smoother animation (scripts/smooth.gd; F6 toggles, `--smooth=0` in tests).** Display only:
@@ -76,7 +76,7 @@ turn, status bar: weapon highlight, flame and hammer (heat, glint, sparks, steam
 with depth, eyes, blinks and a flinch, the monster's eyes follow the player, tape reels.
 
 **Order (owner, 2026-10-26): v1 first.** The owner play-tests v1 (C:\c64-port, branch
-level-viewer); fix what they find there (GitHub is done, 2026-10-27). Only then come
+v1-dev); fix what they find there (GitHub is done, 2026-10-27). Only then come
 back to this v2 list.
 
 **v2 list, asked for on 2026-10-26:**
