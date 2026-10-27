@@ -103,6 +103,9 @@ back to this v2 list.
 
 **v2 list, owner, 2026-10-27 (after v1's handspring animation and the game's end):**
 - Start of next session: the owner tests v2, then go through this list in order.
+- Tape reels (displays.gd _reels): redrawn 2026-10-27 at 1/3 of a C64 pixel: shaded
+  yellow flanges with windows, brown tape packs that trade size, grey hubs, tape and
+  head between them. Owner to check; the palette bug below still shows them elsewhere.
 - Shading: today shaded areas jump straight from black to the colour. Add in-between
   steps: test palettes of 64, 128 and 256 colours as switchable versions the owner
   can compare, keeping the pixel-art look (no smooth gradients).

@@ -153,29 +153,62 @@ func _broken(r: Rect2, seed: int) -> void:
 		draw_rect(Rect2(Vector2(x, y).round(), Vector2(size, size)), Color(0.55, 0.55, 0.58, 0.28 * (1.0 - phase / 44.0)))
 
 
-## Two tape reels side by side, turning: a ring, a hub and three spokes each, the
-## second a touch faster as the tape winds on to it.
+## Two tape reels side by side, drawn at a third of a C64 pixel (one window pixel at
+## 960x600): a yellow flange lit from the top left with three windows, the brown tape
+## wound on it (one pack shrinking as the other grows), a grey hub with notches. Each
+## turns faster the less tape it holds, so the tape between them runs at one speed.
+const REEL_SUB := 3
+const TAPE := Color(0.30, 0.17, 0.08)
+const TAPE_LIGHT := Color(0.40, 0.24, 0.12)
+const HUB := Color(0.78, 0.78, 0.80)
+
+
 func _reels(r: Rect2) -> void:
 	var yellow := C64Sprites.PALETTE[7]
+	var px := Vector2.ONE / REEL_SUB
+	draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(16, 8)), Color(0.04, 0.04, 0.05))
+	var wound := 0.5 + 0.5 * sin(_clock * 0.0015)                  # 0..1: tape on the right
+	var packs := [lerpf(3.2, 1.6, wound), lerpf(1.6, 3.2, wound)]
+	var mids := []
 	for k in 2:
-		var box := Rect2(r.position + Vector2(1 + k * 8, 1), Vector2(8, 8))
-		var mid := box.position + Vector2(3.5, 3.5)
-		var turn := _clock * (0.16 + k * 0.03)
-		for y in 8:
-			for x in 8:
-				var d := Vector2(x, y) + box.position - mid
+		var mid := r.position + Vector2(5 + k * 8, 5)
+		mids.append(mid)
+		var turn: float = _clock * 0.32 / packs[k]
+		for j in 8 * REEL_SUB:
+			for i in 8 * REEL_SUB:
+				var p := mid + (Vector2(i, j) + Vector2(0.5, 0.5)) / REEL_SUB - Vector2(4, 4)
+				var d := p - mid
 				var dist := d.length()
-				var on := false
-				if dist >= 2.6 and dist <= 3.9:
-					on = true                                    # the rim
-				elif dist <= 0.9:
-					on = true                                    # the hub
-				elif dist < 2.6:
-					for spoke in 3:
-						var a := angle_difference(d.angle(), turn + spoke * TAU / 3)
-						if absf(a) < 0.42:
-							on = true
-				draw_rect(Rect2(box.position + Vector2(x, y), Vector2.ONE), yellow if on else Color.BLACK)
+				if dist > 3.9:
+					continue
+				var c: Color
+				var lit := -d.normalized().dot(Vector2(0.7, 0.7)) if dist > 0.01 else 0.0
+				if dist > 3.35:                                    # the flange's rim
+					c = yellow.darkened(0.3 - 0.3 * lit)
+				elif dist <= 1.1:                                  # the hub and its notches
+					c = HUB.darkened(0.15 - 0.15 * lit)
+					for n in 3:
+						if dist > 0.55 and absf(angle_difference(d.angle(), turn + n * TAU / 3)) < 0.5:
+							c = Color(0.2, 0.2, 0.22)
+				elif dist <= packs[k]:                             # tape wound on
+					c = TAPE_LIGHT if int(dist * REEL_SUB) % 2 == 0 else TAPE
+				else:                                              # the flange, with windows
+					c = yellow.darkened(0.45 - 0.25 * lit)
+					for n in 3:
+						if dist > 1.5 and absf(angle_difference(d.angle(), turn + n * TAU / 3 + PI / 3)) < 0.55:
+							c = Color(0.08, 0.07, 0.05)
+				draw_rect(Rect2(p - px / 2, px), c)
+	# the tape from the bottom of one pack, under the head, to the bottom of the other
+	var y: float = r.position.y + 8.4
+	var left: Vector2 = mids[0] + Vector2(0, packs[0])
+	var right: Vector2 = mids[1] + Vector2(0, packs[1])
+	for s in 16 * REEL_SUB:
+		var x := r.position.x + 1 + float(s) / REEL_SUB
+		var t := clampf((x - left.x) / (right.x - left.x), 0, 1)
+		var ty := minf(lerpf(left.y, right.y, t), y) if absf(x - r.position.x - 9) > 1.2 else y
+		if x >= left.x and x <= right.x:
+			draw_rect(Rect2(Vector2(x, ty), px), TAPE)
+	draw_rect(Rect2(r.position + Vector2(8, 7.7), Vector2(2, 1.3)), Color(0.55, 0.56, 0.6))   # the head
 
 
 ## Where a smashed screen was hit (the same place every time for that screen).
