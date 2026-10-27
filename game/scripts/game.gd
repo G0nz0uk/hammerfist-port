@@ -424,7 +424,7 @@ func _show_dev_flags() -> void:
 	if Player.unlimited_energy:
 		flags.append("UNLIMITED ENERGY AND AMMO")
 	if not Smooth.enabled:
-		flags.append("ORIGINAL ANIMATION")
+		flags.append("C64 LOOK - F6 FOR V2")              # all of v2's look is off
 	dev_label.text = "  ".join(flags)
 
 
@@ -469,7 +469,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		debug_lines = not debug_lines
 		lines.queue_redraw()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F6:
-		Smooth.enabled = not Smooth.enabled    # v2: smoother animation on / off
+		Smooth.enabled = not Smooth.enabled    # v2: its whole look on / off
 		_show_dev_flags()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F9:
 		Player.unlimited_energy = not Player.unlimited_energy
