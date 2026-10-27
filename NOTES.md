@@ -66,7 +66,7 @@ turn, status bar: weapon highlight, flame and hammer (heat, glint, sparks, steam
 with depth, eyes, blinks and a flinch, the monster's eyes follow the player, tape reels.
 
 **Order (owner, 2026-10-26): v1 first.** The owner play-tests v1 (C:\c64-port, branch
-level-viewer); fix what they find there, then do GitHub for v1 together. Only then come
+level-viewer); fix what they find there (GitHub is done, 2026-10-27). Only then come
 back to this v2 list.
 
 **v2 list, asked for on 2026-10-26:**
@@ -90,8 +90,6 @@ back to this v2 list.
   lighter and darker steps of their colours (light from above, shadow under ledges and
   in corners, as the 16-bit sketch did). Try a 32-colour palette first, then 64, as
   versions the owner can switch between and compare, before going further.
-- GitHub for v1 (with the owner; see the main NOTES): merge level-viewer into main,
-  private repo, owner pushes.
 - Test helpers: `--shot-every=N` saves every Nth frame; scripted runs seed the RNG.
 
 ## Running it
