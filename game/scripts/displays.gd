@@ -153,11 +153,11 @@ func _broken(r: Rect2, seed: int) -> void:
 		draw_rect(Rect2(Vector2(x, y).round(), Vector2(size, size)), Color(0.55, 0.55, 0.58, 0.28 * (1.0 - phase / 44.0)))
 
 
-## Two tape reels side by side, drawn at half a C64 pixel (finer than the C64, still
-## chunky pixel art): a yellow flange lit from the top left with three windows, the brown tape
+## Two tape reels side by side, drawn in whole C64 pixels (chunky, like the rest of the
+## scenery, with more colours): a yellow flange lit from the top left with three windows, the brown tape
 ## wound on it (one pack shrinking as the other grows), a grey hub with notches. Each
 ## turns faster the less tape it holds, so the tape between them runs at one speed.
-const REEL_SUB := 2
+const REEL_SUB := 1
 const TAPE := Color(0.30, 0.17, 0.08)
 const TAPE_LIGHT := Color(0.40, 0.24, 0.12)
 const HUB := Color(0.78, 0.78, 0.80)

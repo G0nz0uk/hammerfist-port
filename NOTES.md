@@ -113,9 +113,11 @@ back to this v2 list.
   game.gd now moves displays and arcs above it (fixed 2026-10-27).
 - Wall damage: done 2026-10-27. Blows that hit a wall or ceiling (Player.wall_struck)
   leave a dent (Debris.dent): a pit that grows with each blow near it, cracks with a lit
-  edge, dust and chips. Per screen, they stay.
-- Tape reels (displays.gd _reels): redrawn 2026-10-27 at 1/2 of a C64 pixel (owner: a
-  bit more pixelated than 1/3): shaded
+  edge, dust and chips. Per screen, they stay. Random each time (spot, pit, cracks); a
+  blow ending up to 12 px short of the wall it faces marks it too (Player._dent_near_wall:
+  it looks like it lands; the C64 counts a miss).
+- Tape reels (displays.gd _reels): redrawn 2026-10-27, now in whole C64 pixels (owner
+  asked for more pixelated twice: 1/3 -> 1/2 -> 1; REEL_SUB): shaded
   yellow flanges with windows, brown tape packs that trade size, grey hubs, tape and
   head between them. Owner to check; the palette bug below still shows them elsewhere.
 - Shading: today shaded areas jump straight from black to the colour. Add in-between
@@ -129,6 +131,7 @@ back to this v2 list.
   (Debris.electric: screen glass, near a lamp, an arc's ends or the engine); sizes 0.5-1.3
   mostly, sometimes 1.5-2.8, and only those big ones smoke while burning.
   Each fire burns 200-1500 frames, then leaves a dark ragged scorch mark its size.
+  Flames are rows of tongues, each leaping on its own: lots of peaks and troughs.
   Next (owner): some fires much bigger, and fires that spread to nearby equipment
   (and burn out, scorched, as now).
 - Loose wires: done 2026-10-27. 1-3 hang from the top of each electrical break, swing

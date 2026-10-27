@@ -497,6 +497,7 @@ func _start(act: Act) -> void:
 	step = 0
 	hold = true
 	_wall_hit = false
+	_dented = false
 
 
 func _start_flip(first_step: int) -> void:
@@ -638,6 +639,25 @@ const WALL_PROBES := {
 }
 
 
+var _dented := false           # v2: this blow has already marked a wall
+
+
+## v2: a blow that ends within a few pixels of the wall it faces looks as if it lands, so
+## the wall is marked too (the C64 counts it as a miss; nothing else changes).
+func _dent_near_wall(b: Rect2i) -> void:
+	const REACH := 12                                    # pixels (the box is in game x)
+	var list: Array = screen.walls.right if facing == RIGHT else screen.walls.left
+	for w in list:
+		if not _solid(w[3]) or b.end.y < w[1] or b.position.y >= w[2]:
+			continue
+		var wx: int = w[0] * 2 + 256
+		var gap: int = wx - b.end.x if facing == RIGHT else b.position.x - wx
+		if gap >= -1 and gap <= REACH:
+			_dented = true
+			wall_struck.emit(Vector2i(w[0] * 2 + 256, clampi(b.get_center().y, w[1], w[2])))
+			return
+
+
 func _attack_step() -> void:
 	if WALL_PROBES.has(action) and not _wall_hit:
 		var w: Array = WALL_PROBES[action]
@@ -651,6 +671,7 @@ func _attack_step() -> void:
 					elif state:
 						Sound.effect(Sound.THUD)                 # $8D96
 						state.hit_entry(entry[4], 0x44)      # $803F / $8043
+					_dented = true
 					var b := probe_box(probe)
 					if w[3]:                                     # a ceiling: [x0, y, x1]
 						wall_struck.emit(Vector2i(b.get_center().x, entry[1]))
@@ -660,6 +681,8 @@ func _attack_step() -> void:
 					break
 	if ATTACKS.get(action, {}).has(step):
 		struck.emit(probe_box(ATTACKS[action][step][0]))
+		if not _wall_hit and not _dented:
+			_dent_near_wall(probe_box(ATTACKS[action][step][0]))
 	if _wall_hit or actors == null or not ATTACKS.get(action, {}).has(step):
 		return
 	var a: Array = ATTACKS[action][step]

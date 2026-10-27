@@ -103,14 +103,15 @@ func dent(at: Vector2) -> void:
 		return
 	if not _dents.has(screen):
 		_dents[screen] = []
+	at += Vector2(randi_range(-1, 1), randi_range(-4, 4))     # never quite the same spot
 	var d: Array = []
 	for o in _dents[screen]:
-		if (o[0] as Vector2).distance_to(at) < 5:
+		if (o[0] as Vector2).distance_to(at) < 3:
 			d = o
 	if d.is_empty():
-		_dents[screen].append([at.round(), randi() % 1000, 1])
+		_dents[screen].append([at.round(), randi() % 1000, randi_range(0, 2)])
 	else:
-		d[2] = mini(d[2] + 1, 4)
+		d[2] = mini(d[2] + randi_range(1, 2), 5)
 	for k in 8:
 		var grey := randf_range(0.35, 0.65)
 		_shards.append([at, Vector2(randf_range(-1.4, 1.4), randf_range(-2.0, 0.2)),
@@ -125,7 +126,7 @@ func _draw_dents() -> void:
 		var hits: int = d[2]
 		var rng := RandomNumberGenerator.new()
 		rng.seed = d[1]
-		var r := 1 + hits / 2                                # the pit grows with each blow
+		var r := rng.randi_range(0, 1) + (hits + 1) / 2      # the pit grows with each blow
 		for y in range(-r, r + 1):
 			for x in range(-r, r + 1):
 				var q := Vector2(x, y)
@@ -135,10 +136,10 @@ func _draw_dents() -> void:
 				if x + y < -r + 1 and q.length() >= r - 0.5:
 					c = DENT_EDGE                            # its lit upper-left lip
 				back.draw_rect(Rect2(at + q, Vector2.ONE), c)
-		for c in 2 + hits:
+		for c in rng.randi_range(1, 2) + hits:
 			var dir := Vector2.RIGHT.rotated(rng.randf() * TAU)
 			var p := at + dir * r
-			for step in 2 + hits * 2 + rng.randi() % 3:
+			for step in rng.randi_range(1, 3) + hits * rng.randi_range(1, 3):
 				dir = dir.rotated(rng.randf_range(-0.6, 0.6))
 				p += dir
 				back.draw_rect(Rect2(p.floor(), Vector2.ONE), DENT)
@@ -406,14 +407,20 @@ func _draw_spots() -> void:
 		var burning: bool = s[1] == "fire" and s[2] < _fire_life(s)
 		if s[1] == "fire" and not burning:
 			_scorch(s)
-		if burning:                                          # a small flickering flame
+		if burning:
+			# tongues of flame side by side, each leaping up and dropping back on its own,
+			# so the fire's top is all peaks and troughs; the middle ones run tallest
 			var size: float = s[4] if s.size() > 4 else 1.0
-			var tall := (3.0 + 2.0 * sin(_t * 0.4 + s[3]) + randf() * 1.5) * size
-			for row in int(tall):
-				var t := row / tall
-				var half := floorf(((1.0 - t) * 1.6 + randf() * 0.6) * size)
-				var c := Color(1, 0.95, 0.6) if t < 0.3 else (Color(1, 0.65, 0.15) if t < 0.7 else Color(0.9, 0.25, 0.08))
-				back.draw_rect(Rect2(at.x - half + (randi() % 2 if t > 0.5 else 0), at.y - row, half * 2 + 1, 1), c)
+			var width := int(1 + size * 2.2)
+			for x in range(-width, width + 1):
+				var seed: int = s[3] + x * 37
+				var middle := 1.0 - absf(x) / (width + 1.0)
+				var leap := 0.5 + 0.5 * sin(_t * (0.35 + (seed % 7) * 0.06) + seed)
+				var tall := floorf((1.5 + 5.0 * middle * leap + randf() * 1.5) * size)
+				for row in int(tall):
+					var t := row / maxf(tall, 1.0)
+					var c := Color(1, 0.95, 0.6) if t < 0.3 and absf(x) < width * 0.6 						else (Color(1, 0.65, 0.15) if t < 0.7 else Color(0.9, 0.25, 0.08))
+					back.draw_rect(Rect2(at.x + x, at.y - row, 1, 1), c)
 		# smoke: off big fires, and thinly once a fire is out
 		var big: bool = (s[4] if s.size() > 4 else 1.0) >= SMOKY
 		if burning and not big:
