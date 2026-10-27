@@ -63,8 +63,9 @@ git commit -m "First commit"
 4. **Create repository**, then copy the HTTPS address:
    `https://github.com/G0nz0uk/hammerfist-port.git`
 
-No licence was added on purpose: the repo contains the original game's data, so it
-stays "all rights reserved".
+No licence was picked on GitHub. The repo contains the original game's data, so it
+stays "all rights reserved": LICENSE (added 2026-10-27) says so and that the game's
+own data belongs to its owners.
 
 ## 2. Bring `main` up to date
 
