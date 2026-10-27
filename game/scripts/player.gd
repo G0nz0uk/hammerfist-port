@@ -201,8 +201,9 @@ func _update(input: int) -> void:
 	if morph == 4 and action != Act.USE:
 		character ^= 1                     # $88B8 (not at the energy machine)
 	if action != Act.NONE:
-		# $88CC: walking into an enemy interrupts anything but the flip
-		if action != Act.FLIP and action != Act.HIT and _touch_enemy():
+		# $88CC: walking into an enemy interrupts anything but the flip and going through
+		# a door ($0A / $0B)
+		if action not in [Act.FLIP, Act.HIT, Act.ENTER, Act.LEAVE] and _touch_enemy():
 			_hurt(12)
 			_start(Act.HIT)
 		_run_action()
