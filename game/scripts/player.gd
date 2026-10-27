@@ -184,6 +184,17 @@ func _update(input: int) -> void:
 	if not quick and _clock - _last_update < delay:
 		return
 	joy = input
+	if riding and state and state.level.name == "level4":
+		# level 4's $8882: the player rises from below the ground, 2 lines every 4
+		# frames, until above line $C6; then play starts
+		hold = true
+		if y >= 0xC6:
+			y -= 2
+			_show(view.pose, 4)
+			return
+		riding = false
+		hold = false
+		delay = 4
 	if riding:
 		# $8879 / $88FB: hidden, flickering between the two characters, until the
 		# first press of the joystick
