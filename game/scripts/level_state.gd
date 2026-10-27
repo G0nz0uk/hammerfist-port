@@ -53,9 +53,9 @@ func setup(level_data: LevelData, memory: Memory, the_player: Player, the_actors
 
 # --- tables ---
 
-func _find(pattern: Array) -> int:
+func _find(pattern: Array, from: int = 0) -> int:
 	var b := mem.bytes
-	var at := b.find(pattern[0])
+	var at := b.find(pattern[0], from)
 	while at >= 0:
 		var ok := true
 		for k in pattern.size():
@@ -96,11 +96,19 @@ func _find_tables() -> void:
 	t.door_chars = mem.word(r + 0xD2)                   # $6A92
 	# $B2BD: LDA $6BB0,X / LSR / PHP / TAY / LDA $1928,Y: draw a lift
 	var ld := _find([0xBD, -1, -1, 0x4A, 0x08, 0xA8, 0xB9, -1, -1, 0x18, 0x7D])
-	t.lift_colours = mem.word(ld + 0x52)                # $6B7A: 2 frames of 4 rows x 3
-	t.lift_chars = mem.word(ld + 0x57)                  # $6B92
-	# $B24B: the shaft below each lift
-	t.shaft_chars = mem.word(ld - 0x3F)                 # $6B77
-	t.shaft_colours = mem.word(ld - 0x3A)               # $6B83
+	# $B30C: LDY #0 / LDA $6B7A,X / STA ($1C),Y / LDA $6B92,X / STA ($1A),Y / INX / INY /
+	# CPY #3: a row of the lift. Levels 3 and 4 have lifts 4 characters wide.
+	var row := _find([0xA0, 0x00, 0xBD, -1, -1, 0x91, 0x1C, 0xBD, -1, -1, 0x91, 0x1A, 0xE8,
+		0xC8, 0xC0], ld)
+	t.lift_width = mem.byte(row + 15)
+	t.lift_colours = mem.word(row + 3)                  # $6B7A: 2 frames of 4 rows x width
+	t.lift_chars = mem.word(row + 8)                    # $6B92
+	# $B27C: LDY #2 / LDA $6B77,Y / STA ($1A),Y / LDA $6B83,Y / STA ($1C),Y / DEY / BPL:
+	# the shaft below each lift
+	var sh := _find([0xA0, t.lift_width - 1, 0xB9, -1, -1, 0x91, 0x1A, 0xB9, -1, -1, 0x91, 0x1C,
+		0x88, 0x10], ld - 0x80)
+	t.shaft_chars = mem.word(sh + 3)                    # $6B77
+	t.shaft_colours = mem.word(sh + 8)                  # $6B83
 	# $7FFE: LDA #0 / STA $34 / STX $2D / LDX $72 / JSR: which floors the player is on
 	var on := _find([0xA9, 0x00, 0x85, 0x34, 0x86, 0x2D, 0xA6, 0x72, 0x20])
 	t.lift_floor_skip = mem.byte(on + 0x23) | mem.byte(on + 0x29) << 8   # $6F93
@@ -637,25 +645,26 @@ func _lifts_enter() -> void:
 		var p := mem.byte(e + 6) & 0xFE
 		while p + 2 < mem.byte(e + 2) and cell < 0x400:
 			p += 2
-			for k in 3:
+			for k in t.lift_width:
 				_set_char(cell + k, [mem.byte(t.shaft_chars + k), mem.byte(t.shaft_colours + k)])
 			cell += 40
 
 
-## $B2BD: the lift's 4 rows of 3 characters (a second frame for half rows). Returns the
-## cell under it.
+## $B2BD: the lift's 4 rows of 3 characters (4 on levels 3 and 4), a second frame for
+## half rows. Returns the cell under it.
 func _lift_draw(e: int) -> int:
+	var w: int = t.lift_width
 	var pos := mem.byte(e + 6)
 	var cell := (pos >> 1) * 40 + mem.word(e + 8) - 0x0400
-	var src := 12 if pos & 1 else 0
+	var src := 4 * w if pos & 1 else 0
 	for r in 4:
 		if cell >= 1000:
 			break
 		if cell >= 200:
-			for k in 3:
+			for k in w:
 				_set_char(cell + k, [mem.byte(t.lift_chars + src + k),
 					mem.byte(t.lift_colours + src + k)])
-		src += 3
+		src += w
 		cell += 40
 	return cell
 
