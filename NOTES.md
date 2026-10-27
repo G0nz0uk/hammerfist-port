@@ -103,6 +103,11 @@ back to this v2 list.
 
 **v2 list, owner, 2026-10-27 (after v1's handspring animation and the game's end):**
 - Start of next session: the owner tests v2, then go through this list in order.
+- Lights: every light in the game (lamps, indicator lights, screens, beacons, on every
+  level) gets a glow around it that scales with its size and brightness, falling off
+  like a real light (bigger and brighter = wider halo, lighting the nearby wall and
+  floor). lights.gd already finds some lamps by colour and halos them: check it finds
+  them all, and size the glow from each light's area.
 - Tape reels (displays.gd _reels): redrawn 2026-10-27 at 1/3 of a C64 pixel: shaded
   yellow flanges with windows, brown tape packs that trade size, grey hubs, tape and
   head between them. Owner to check; the palette bug below still shows them elsewhere.
