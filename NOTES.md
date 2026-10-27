@@ -6,8 +6,12 @@
 2. **Version 2** (only once v1 works well): improved graphics, in two stages:
    first a higher-resolution version of the original graphics (no chunky
    double-wide C64 pixels, but still a pixel-art game), then more detail and
-   colours, smoother animation and shading. Maybe an in-game switch between the
-   original and the new graphics, and a Steam Deck build of both. The owner wants to direct the style, so ask and
+   colours, smoother animation and shading. Maybe a Steam Deck build of both.
+3. **Later, maybe v3 (owner, 2026-10-27):** one build where a button during play
+   switches live between the v1 and v2 looks. Until then v1 and v2 stay separate
+   branches: never merge v2 into main / level-viewer, and no pull request from v2.
+   v2's changes are display only and F6 already turns them off, so v3 is mostly v2
+   with F6 showing exactly v1's picture (check a replay matches v1 frame for frame). The owner wants to direct the style, so ask and
    propose; don't decide it. Groundwork: export every sprite, tile, status bar
    and title graphic to editable PNGs that the game uses when present, and
    render at a higher resolution while gameplay stays in C64 coordinates.
