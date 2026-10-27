@@ -14,6 +14,8 @@ signal struck(box: Rect2i)
 ## v2: the game line of solid scenery's underside over a shot's box rising to it, or -1
 ## (level 1's engine hangs below the C64's ceiling line; set by game.gd).
 var underside := Callable()
+## v2: a blow landed on a wall or ceiling at this game point (for dents and cracks).
+signal wall_struck(at: Vector2i)
 
 enum { HAMMERFIST, METALISIS }
 enum { LEFT, RIGHT }
@@ -649,6 +651,12 @@ func _attack_step() -> void:
 					elif state:
 						Sound.effect(Sound.THUD)                 # $8D96
 						state.hit_entry(entry[4], 0x44)      # $803F / $8043
+					var b := probe_box(probe)
+					if w[3]:                                     # a ceiling: [x0, y, x1]
+						wall_struck.emit(Vector2i(b.get_center().x, entry[1]))
+					else:                                        # a wall: [x, y0, y1]
+						wall_struck.emit(Vector2i(entry[0] * 2 + 256,
+							clampi(b.get_center().y, entry[1], entry[2])))
 					break
 	if ATTACKS.get(action, {}).has(step):
 		struck.emit(probe_box(ATTACKS[action][step][0]))

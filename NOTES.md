@@ -111,7 +111,11 @@ back to this v2 list.
 - Screens with sprite-priority boxes (LevelState._fg, a copy of the C64 foreground
   pixels over the scenery) used to cover v2's screens and arcs with the C64 picture;
   game.gd now moves displays and arcs above it (fixed 2026-10-27).
-- Tape reels (displays.gd _reels): redrawn 2026-10-27 at 1/3 of a C64 pixel: shaded
+- Wall damage: done 2026-10-27. Blows that hit a wall or ceiling (Player.wall_struck)
+  leave a dent (Debris.dent): a pit that grows with each blow near it, cracks with a lit
+  edge, dust and chips. Per screen, they stay.
+- Tape reels (displays.gd _reels): redrawn 2026-10-27 at 1/2 of a C64 pixel (owner: a
+  bit more pixelated than 1/3): shaded
   yellow flanges with windows, brown tape packs that trade size, grey hubs, tape and
   head between them. Owner to check; the palette bug below still shows them elsewhere.
 - Shading: today shaded areas jump straight from black to the colour. Add in-between

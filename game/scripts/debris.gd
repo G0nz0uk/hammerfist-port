@@ -90,6 +90,61 @@ func _smoulder_some(blocks: Array) -> void:
 				BLOOD if randf() < 0.6 else BLOOD_DARK, randi_range(0, 20), false])
 
 
+## Dents where blows landed on walls, per screen: [position, seed, hits].
+var _dents := {}
+const DENT := Color(0.05, 0.04, 0.04, 0.8)
+const DENT_EDGE := Color(1, 1, 1, 0.35)
+
+
+## v2: a blow landed on the scenery at `at` (screen pixels): dust and chips fly, and a
+## dent with cracks is left; another blow near it makes it worse.
+func dent(at: Vector2) -> void:
+	if not Smooth.enabled:
+		return
+	if not _dents.has(screen):
+		_dents[screen] = []
+	var d: Array = []
+	for o in _dents[screen]:
+		if (o[0] as Vector2).distance_to(at) < 5:
+			d = o
+	if d.is_empty():
+		_dents[screen].append([at.round(), randi() % 1000, 1])
+	else:
+		d[2] = mini(d[2] + 1, 4)
+	for k in 8:
+		var grey := randf_range(0.35, 0.65)
+		_shards.append([at, Vector2(randf_range(-1.4, 1.4), randf_range(-2.0, 0.2)),
+			Color(grey, grey * 0.95, grey * 0.9, 0.9), randi_range(0, 30), false])
+
+
+## A dent: a dark pit with a pale lip, and cracks running out from it, longer and more
+## of them the more it has been hit. The same shape every frame (from its seed).
+func _draw_dents() -> void:
+	for d in _dents.get(screen, []):
+		var at: Vector2 = d[0]
+		var hits: int = d[2]
+		var rng := RandomNumberGenerator.new()
+		rng.seed = d[1]
+		var r := 1 + hits / 2                                # the pit grows with each blow
+		for y in range(-r, r + 1):
+			for x in range(-r, r + 1):
+				var q := Vector2(x, y)
+				if q.length() > r + 0.3:
+					continue
+				var c := DENT if q.length() < r - 0.5 else Color(0.12, 0.1, 0.1, 0.7)
+				if x + y < -r + 1 and q.length() >= r - 0.5:
+					c = DENT_EDGE                            # its lit upper-left lip
+				back.draw_rect(Rect2(at + q, Vector2.ONE), c)
+		for c in 2 + hits:
+			var dir := Vector2.RIGHT.rotated(rng.randf() * TAU)
+			var p := at + dir * r
+			for step in 2 + hits * 2 + rng.randi() % 3:
+				dir = dir.rotated(rng.randf_range(-0.6, 0.6))
+				p += dir
+				back.draw_rect(Rect2(p.floor(), Vector2.ONE), DENT)
+				back.draw_rect(Rect2(p.floor() + Vector2(0, 1), Vector2.ONE), DENT_EDGE)
+
+
 ## A wire left hanging from `at` (screen pixels), thrown sideways by the blast.
 func _add_wire(at: Vector2) -> void:
 	if not _wires.has(screen):
@@ -337,6 +392,7 @@ func _tick_spots() -> void:
 
 
 func _draw_spots() -> void:
+	_draw_dents()
 	_draw_wires()
 	for s in _spots.get(screen, []):
 		var at: Vector2 = s[0]
