@@ -12,14 +12,14 @@
    and render at a higher resolution while gameplay stays in C64 coordinates.
 3. **Later, maybe v3 (owner, 2026-10-27):** one build where a button during play
    switches live between the v1 and v2 looks. Until then v1 and v2 stay separate
-   branches: never merge v2 into main / level-viewer, and no pull request from v2.
+   branches: never merge v2 into main / v1-dev, and no pull request from v2.
    v2's changes are display only and F6 already turns them off, so v3 is mostly v2
    with F6 showing exactly v1's picture (check a replay matches v1 frame for frame).
 4. **One day: releases** on GitHub (Releases page) for Windows, Linux and Steam Deck
    (the Linux build, checked on the Deck), from Godot's export templates. The repo is
    private, so the releases are too.
 
-Git: the owner pushes to GitHub by hand. Commit locally, merge level-viewer into v2
+Git: the owner pushes to GitHub by hand. Commit locally, merge v1-dev into v2
 when it changed, move main when v1 is tested, then give the owner the push commands.
 
 Plan for v1: sprites and animation → player movement and combat → enemies
@@ -226,7 +226,7 @@ Status (2026-10-25): levels 2-4 load and play; their doors and lifts work.
 - Object groups live at $02C0 in the memory image (actor code reads them).
 - GitHub (done 2026-10-27): https://github.com/G0nz0uk/hammerfist-port, PRIVATE (it
   holds data from the original game; never make it public). Remote `origin`; main,
-  level-viewer and v2 track it. LICENSE: all rights reserved (the game's data belongs to its owners). README.md has setup and the
+  v1-dev and v2 track it. LICENSE: all rights reserved (the game's data belongs to its owners). README.md has setup and the
   pull/push/merge routine. Push at the end of every session.
 - Actor table $130A-$1340, 4 actors (X=0..3): $130A/$130E x, $1312 y,
   $1322/$1326 animation list pointer, $132A index into it, $132E bit 7 mirror.

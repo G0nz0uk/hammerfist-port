@@ -4,7 +4,7 @@ A port of the Commodore 64 game *Hammerfist* to Godot 4. The gameplay is rebuilt
 in GDScript from the original 6502 code (not translated instruction by instruction),
 and checked against traces recorded in VICE.
 
-- **Version 1** (`main`, worked on in `level-viewer`): a faithful port with the
+- **Version 1** (`main`, worked on in `v1-dev`): a faithful port with the
   original graphics, animation, music and sound.
 - **Version 2** (`v2`): a remake with 16-bit-style graphics (Amiga AGA / SNES /
   Mega Drive): smoother animation, extra colours, lighting and effects. Gameplay
@@ -47,7 +47,7 @@ own copy of `HAMMFIST.D64`. For live debugging you need VICE 3.10.
 ```
 git clone https://github.com/G0nz0uk/hammerfist-port.git C:\c64-port
 cd C:\c64-port
-git switch level-viewer
+git switch v1-dev
 ```
 
 The game data Godot needs is already in the repo, so at this point you can open
@@ -83,8 +83,8 @@ problems: [docs/git-setup.md](docs/git-setup.md).
 The branches:
 
 - `main`: the latest working v1. Tagged `v1.0` once v1 is finished.
-- `level-viewer`: where v1 work happens. It gets merged into `main` once it's tested.
-- `v2`: the remake. It takes in v1's fixes by merging `level-viewer`.
+- `v1-dev`: where v1 work happens. It gets merged into `main` once it's tested.
+- `v2`: the remake. It takes in v1's fixes by merging `v1-dev`.
 
 Each day, before starting work, fetch the latest changes (in each folder you use,
 `C:\c64-port` and `C:\c64-port-v2`):
@@ -105,13 +105,13 @@ To bring v1's latest fixes into v2:
 
 ```
 cd C:\c64-port-v2
-git merge level-viewer
+git merge v1-dev
 ```
 
-When the `level-viewer` branch has been tested and is good, move `main` up to it
+When the `v1-dev` branch has been tested and is good, move `main` up to it
 and push:
 
 ```
-git fetch . level-viewer:main
+git fetch . v1-dev:main
 git push origin main
 ```
