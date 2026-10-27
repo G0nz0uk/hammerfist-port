@@ -251,6 +251,18 @@ Godot actor and level code reads tables from by address).
   The same code holds GAME OVER (100 frames, then on); not used yet: running out of
   energy still restarts the level.
 
+## To do next (owner, 2026-10-27)
+1. The handspring from level 4 screen 5's ledge onto the box and up to the roof works
+   (hand landing, $9BDC) but looks rough: smooth its animation.
+2. The game's end: when the last boss dies and explodes, the player should walk into
+   the explosion, Hammerfist and Metalisis separate, then the closing text ($67F4).
+3. Level 4 screen 5's laser gun: what has to be hit first (breakables 52-68 chain).
+4. Parked: death sequence + GAME OVER ($8167, $A06F), high scores and name entry
+   ($8204, table code at $3203). VICE can play level 4 with work: a stash holds
+   vice_run.py --level=4 (boots the disk, loads level 4 through level 1's end; the
+   live level 4 code sits at other addresses than memory.bin, e.g. a joystick read
+   at $690E). Only come back to it if a question can't be settled otherwise.
+
 ## Next: levels 2-4 (their AI, init and screen routines), sound and music
 Status (2026-10-25): levels 2-4 load and play; their doors and lifts work.
 - `tools/match_routines.py N --write` matches level N's actor routines to level
