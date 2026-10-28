@@ -128,8 +128,12 @@ void fragment() {
 			// at night: near black and still, with the odd ripple: a short line of light
 			// here and there that drifts, brightens and fades, like a lake at night
 			col = own.rgb * 0.08 + vec3(0.01, 0.01, 0.03);
+			bool puddle = own.a < 0.81;   // a puddle is still: a star or two in it, slowly twinkling
+			float st = fract(sin(dot(p, vec2(41.3, 17.9))) * 43758.5453);
+			if (puddle && st > 0.992)
+				col = vec3(0.3, 0.32, 0.4) * (0.6 + 0.4 * sin(time * 0.7 + st * 90.0));
 			vec2 cell = vec2(28.0, 7.0);
-			for (int k = 0; k < 2; k++) {
+			for (int k = 0; k < (puddle ? 0 : 2); k++) {
 				vec2 q = p + vec2(float(k) * 14.0 + time * 1.5, float(k) * 3.0);
 				vec2 id = floor(q / cell);
 				float r = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453);
@@ -269,7 +273,7 @@ func _build(map: TileMapLayer, screen: int) -> void:
 				continue
 			for q in part:
 				img.set_pixelv(q, MARK)
-				base.set_pixelv(q, Color(colour, {"surface": 1.0, "night": 0.85}.get(b[3], 0.5)))
+				base.set_pixelv(q, Color(colour, {"surface": 1.0, "night": 0.85, "puddle": 0.78}.get(b[3], 0.5)))
 	_mask.set_image(img)
 	# and a fat pixel round them, where the water's smoothed edge reaches (the frames,
 	# drawn over it, cover the fish there)
