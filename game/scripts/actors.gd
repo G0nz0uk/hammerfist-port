@@ -72,8 +72,6 @@ func enter_screen(n: int) -> void:
 
 ## One 50 Hz frame: spawn, then run every actor ($87D3, $8377).
 func tick() -> void:
-	if finest:
-		finest.set_shader_parameter("on", Smooth.enabled)
 	clock += 1
 	_spawn()
 	for i in order.duplicate():
@@ -158,46 +156,6 @@ func _spawn() -> void:
 ## the level's table ($7CC1 / $7CCB in level 1: x / 2, y), with the siren; after the last
 ## one the level is over.
 var _blast_time := -8
-## v2: the enemies smoothed finer still, at the window's own pixels (Scale3x on each of
-## their game pixels: each becomes 3x3, its corners taking the colour its shape runs into).
-const FINEST := """
-shader_type canvas_item;
-uniform bool on = true;
-
-bool same(vec4 a, vec4 b) { return distance(a, b) < 0.02; }
-vec4 px(sampler2D t, ivec2 p, ivec2 size) {
-	if (p.x < 0 || p.y < 0 || p.x >= size.x || p.y >= size.y) return vec4(0.0);
-	return texelFetch(t, p, 0);
-}
-
-void fragment() {
-	ivec2 size = textureSize(TEXTURE, 0);
-	vec2 f = UV * vec2(size);
-	ivec2 c = ivec2(floor(f));
-	vec4 nE = px(TEXTURE, c, size);
-	vec4 o = nE;
-	if (on) {
-		ivec2 sub = ivec2(floor(fract(f) * 3.0));
-		vec4 nA = px(TEXTURE, c + ivec2(-1, -1), size), nB = px(TEXTURE, c + ivec2(0, -1), size);
-		vec4 nC = px(TEXTURE, c + ivec2(1, -1), size), nD = px(TEXTURE, c + ivec2(-1, 0), size);
-		vec4 nF = px(TEXTURE, c + ivec2(1, 0), size), nG = px(TEXTURE, c + ivec2(-1, 1), size);
-		vec4 nH = px(TEXTURE, c + ivec2(0, 1), size), nI = px(TEXTURE, c + ivec2(1, 1), size);
-		if (!same(nB, nH) && !same(nD, nF)) {
-			int k = sub.y * 3 + sub.x;
-			if (k == 0) o = same(nD, nB) ? nD : nE;
-			else if (k == 1) o = (same(nD, nB) && !same(nE, nC)) || (same(nB, nF) && !same(nE, nA)) ? nB : nE;
-			else if (k == 2) o = same(nB, nF) ? nF : nE;
-			else if (k == 3) o = (same(nD, nB) && !same(nE, nG)) || (same(nD, nH) && !same(nE, nA)) ? nD : nE;
-			else if (k == 5) o = (same(nB, nF) && !same(nE, nI)) || (same(nH, nF) && !same(nE, nC)) ? nF : nE;
-			else if (k == 6) o = same(nD, nH) ? nD : nE;
-			else if (k == 7) o = (same(nD, nH) && !same(nE, nI)) || (same(nH, nF) && !same(nE, nG)) ? nH : nE;
-			else if (k == 8) o = same(nH, nF) ? nF : nE;
-		}
-	}
-	COLOR = o * COLOR;
-}
-"""
-static var finest: ShaderMaterial
 
 
 func _blast() -> void:
@@ -1657,11 +1615,6 @@ class Actor:
 		while _pieces.size() <= i:
 			var s := Sprite2D.new()
 			s.centered = false
-			if Actors.finest == null:
-				Actors.finest = ShaderMaterial.new()
-				Actors.finest.shader = Shader.new()
-				Actors.finest.shader.code = Actors.FINEST
-			s.material = Actors.finest
 			view.add_child(s)
 			_pieces.append(s)
 		var s := _pieces[i]
