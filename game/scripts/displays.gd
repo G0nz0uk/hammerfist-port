@@ -10,7 +10,8 @@ extends Node2D
 const DATA := "res://v2/displays.json"
 const TILE := 32
 
-var _faces := {}            # tile id -> [[Rect2i, kind, params], ...]
+var _faces := {}            # LevelData.tile_key -> [[Rect2i, kind, params], ...]
+var _level: LevelData
 var _columns := 16
 var _shown := []            # [tile set, cell, id, ...] as in Foreground
 var _screens := []          # [Rect2 on screen, kind, colour, seed, params]
@@ -22,6 +23,7 @@ var _glow := Node2D.new()   # the light, drawn adding to what is under it
 
 func setup(level: LevelData, mem: Memory) -> void:
 	_mem = mem
+	_level = level
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_glow.material = add
@@ -36,7 +38,7 @@ func setup(level: LevelData, mem: Memory) -> void:
 		for f in mine[k]:
 			list.append([Rect2i(f[0], f[1], f[2] - f[0], f[3] - f[1]), f[4],
 				f[5] if f.size() > 5 else []])
-		_faces[int(k)] = list
+		_faces[LevelData.parse_tile_key(k)] = list
 
 
 func tick(map: TileMapLayer) -> void:
@@ -44,10 +46,11 @@ func tick(map: TileMapLayer) -> void:
 	visible = Smooth.enabled
 	position = map.position
 	var now := [map.tile_set]
+	var g := _level.gfx_set_of(map.tile_set)
 	for cell in map.get_used_cells():
 		var at := map.get_cell_atlas_coords(cell)
 		var id := at.y * _columns + at.x
-		if _faces.has(id):
+		if _faces.has(LevelData.tile_key(id, g)):
 			now.append_array([cell, id])
 	if now != _shown:
 		_shown = now
@@ -62,12 +65,14 @@ func _build(map: TileMapLayer) -> void:
 	if map.tile_set == null:
 		return
 	var img := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+	var g := _level.gfx_set_of(map.tile_set)
 	for i in range(1, _shown.size(), 2):
 		var cell: Vector2i = _shown[i]
 		var id: int = _shown[i + 1]
 		var origin := Vector2i(id % _columns, id / _columns) * TILE
-		for k in _faces[id].size():
-			var f: Array = _faces[id][k]
+		var faces: Array = _faces[LevelData.tile_key(id, g)]
+		for k in faces.size():
+			var f: Array = faces[k]
 			var r: Rect2i = f[0]
 			var colour := img.get_pixelv(origin + r.position)
 			_screens.append([Rect2(cell * TILE + r.position, r.size), f[1], colour,

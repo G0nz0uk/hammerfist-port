@@ -10,7 +10,8 @@ const DATA := "res://v2/arcs.json"
 const TILE := 32
 const RESHAPE := 2          # frames between new bolt shapes
 
-var _plain := {}            # arc tile id -> the plain tile under it
+var _plain := {}            # LevelData.tile_key of an arc tile -> the plain tile under it
+var _level: LevelData
 var _columns := 16
 var _shown := []
 var _bolts := []            # [path: [Vector2], colour, erase: [[Vector2, Color]]]
@@ -20,7 +21,7 @@ var _glow := Node2D.new()
 var _found := {}            # [tile set, arc tile] -> its bolts, worked out once
 ## Pipes energy runs down (arcs.json "pulses"), and the C64's own pulse frames to rub out.
 var _pipes := {}            # screen -> [[x, top, bottom], ...]
-var _pulse_plain := {}      # pulse tile -> plain tile
+var _pulse_plain := {}      # LevelData.tile_key of a pulse tile -> plain tile
 var _rub := []              # [[pixel, colour], ...] rubbing out the C64 pulse on screen now
 var _screen := -1
 ## Machinery the player can wreck (arcs.json "engines"): screen -> its box, lamps, hits.
@@ -36,12 +37,13 @@ var map: TileMapLayer
 
 
 func setup(level: LevelData) -> void:
+	_level = level
 	_columns = int(level.data.atlas_columns)
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	var mine: Dictionary = all.get(level.name, {})
 	for k in mine:
 		if not k.begins_with("_"):
-			_plain[int(k)] = int(mine[k])
+			_plain[LevelData.parse_tile_key(k)] = int(mine[k])
 	var pipes: Dictionary = all.get("pulses", {}).get(level.name, {})
 	for k in pipes:
 		_pipes[int(k)] = pipes[k]
@@ -50,7 +52,7 @@ func setup(level: LevelData) -> void:
 		_engines[int(k)] = engines[k]
 	var tiles: Dictionary = all.get("pulse_tiles", {}).get(level.name, {})
 	for k in tiles:
-		_pulse_plain[int(k)] = int(tiles[k])
+		_pulse_plain[LevelData.parse_tile_key(k)] = int(tiles[k])
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_glow.material = add
@@ -65,12 +67,13 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	position = map.position
 	var now := [map.tile_set]
 	var pulses := []
+	var g := _level.gfx_set_of(map.tile_set)
 	for cell in map.get_used_cells():
 		var at := map.get_cell_atlas_coords(cell)
 		var id := at.y * _columns + at.x
-		if _plain.has(id):
+		if _plain.has(LevelData.tile_key(id, g)):
 			now.append_array([cell, id])
-		elif _pulse_plain.has(id):
+		elif _pulse_plain.has(LevelData.tile_key(id, g)):
 			pulses.append_array([cell, id])
 	if now != _shown:
 		_shown = now
@@ -104,7 +107,8 @@ func _arcs_of(ts: TileSet, id: int) -> Array:
 		return _found[key]
 	var img := (ts.get_source(0) as TileSetAtlasSource).texture.get_image()
 	var a := Vector2i(id % _columns, id / _columns) * TILE
-	var p := Vector2i(_plain[id] % _columns, _plain[id] / _columns) * TILE
+	var plain: int = _plain[LevelData.tile_key(id, _level.gfx_set_of(ts))]
+	var p := Vector2i(plain % _columns, plain / _columns) * TILE
 	var diff := {}
 	for y in TILE:
 		for x in TILE:
@@ -272,7 +276,7 @@ func _rub_pulses(map: TileMapLayer, cells: Array) -> void:
 		var cell: Vector2i = cells[i]
 		var id: int = cells[i + 1]
 		var a := Vector2i(id % _columns, id / _columns) * TILE
-		var plain: int = _pulse_plain[id]
+		var plain: int = _pulse_plain[LevelData.tile_key(id, _level.gfx_set_of(map.tile_set))]
 		var p := Vector2i(plain % _columns, plain / _columns) * TILE
 		for pipe in _pipes[_screen]:
 			for y in TILE:

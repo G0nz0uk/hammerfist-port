@@ -7,12 +7,14 @@ extends Node2D
 const DATA := "res://v2/foreground.json"
 const TILE := 32
 
-var _rects := {}            # tile id -> Array of Rect2i inside the tile
+var _rects := {}            # LevelData.tile_key -> Array of Rect2i inside the tile
+var _level: LevelData
 var _columns := 16          # tiles per row in the level's atlas
 var _shown := []            # what is drawn now: [tile set, cell, id, ...]
 
 
 func setup(level: LevelData) -> void:
+	_level = level
 	_columns = int(level.data.atlas_columns)
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	var mine: Dictionary = all.get(level.name, {})
@@ -20,7 +22,7 @@ func setup(level: LevelData) -> void:
 		var list: Array[Rect2i] = []
 		for r in mine[k]:
 			list.append(Rect2i(r[0], r[1], r[2] - r[0], r[3] - r[1]))
-		_rects[int(k)] = list
+		_rects[LevelData.parse_tile_key(k)] = list
 
 
 ## Called every frame: rebuild when the map's tiles have changed (a new screen, a tile
@@ -29,10 +31,11 @@ func sync(map: TileMapLayer) -> void:
 	visible = Smooth.enabled
 	position = map.position
 	var now := [map.tile_set]
+	var g := _level.gfx_set_of(map.tile_set)
 	for cell in map.get_used_cells():
 		var at := map.get_cell_atlas_coords(cell)
 		var id := at.y * _columns + at.x
-		if _rects.has(id):
+		if _rects.has(LevelData.tile_key(id, g)):
 			now.append_array([cell, id])
 	if now == _shown:
 		return
@@ -46,7 +49,7 @@ func sync(map: TileMapLayer) -> void:
 		var cell: Vector2i = now[i]
 		var id: int = now[i + 1]
 		var origin := Vector2i(id % _columns, id / _columns) * TILE
-		for r: Rect2i in _rects[id]:
+		for r: Rect2i in _rects[LevelData.tile_key(id, g)]:
 			var piece := AtlasTexture.new()
 			piece.atlas = texture
 			piece.region = Rect2(origin + r.position, r.size)
