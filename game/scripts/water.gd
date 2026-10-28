@@ -124,6 +124,15 @@ void fragment() {
 		vec3 col = v < 0.5 ? mix(dark, own.rgb, v * 2.0) : mix(own.rgb, light, (v - 0.5) * 2.0);
 		float g = fract(sin(dot(p + floor(time * 5.0), vec2(12.9898, 78.233))) * 43758.5453);
 		if (g > 0.996 && w > 0.3) col = vec3(0.95, 0.97, 1.0);
+		if (own.a < 0.95) {
+			// at night: near black, the ripples only catching the light in white specks
+			// that run with them and glitter
+			float n = fract(sin(dot(p + vec2(floor(time * 4.0) * 7.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+			col = own.rgb * 0.08 + vec3(0.01, 0.01, 0.03);
+			if (w > 0.55 && n > 0.86) col = vec3(0.92, 0.94, 1.0);
+			else if (w > 0.35 && n > 0.93) col = vec3(0.45, 0.48, 0.6);
+			else if (w < -0.6 && n > 0.985) col = vec3(0.25, 0.26, 0.35);
+		}
 		COLOR = vec4(col, a);
 	} else {
 	float depth = p.y / 160.0;
@@ -248,7 +257,7 @@ func _build(map: TileMapLayer, screen: int) -> void:
 				continue
 			for q in part:
 				img.set_pixelv(q, MARK)
-				base.set_pixelv(q, Color(colour, 1.0 if b[3] == "surface" else 0.5))
+				base.set_pixelv(q, Color(colour, {"surface": 1.0, "night": 0.85}.get(b[3], 0.5)))
 	_mask.set_image(img)
 	# and a fat pixel round them, where the water's smoothed edge reaches (the frames,
 	# drawn over it, cover the fish there)
@@ -272,7 +281,7 @@ func _populate(img: Image, screen: int) -> void:
 	_specks.clear()
 	var top := SIZE.y
 	var bottom := 0
-	var deep := _here.filter(func(b): return b[3] != "surface")
+	var deep := _here.filter(func(b): return b[3] == "deep")
 	if deep.is_empty():
 		return                                      # surface water: nothing swims in sight
 	for b in deep:

@@ -56,7 +56,7 @@ void fragment() {
 	float a = texture(TEXTURE, UV).a;
 	vec2 p = floor(UV * vec2(320.0, 160.0));
 	// the sky: darkest overhead, a faint glow down at the horizon
-	float v = 0.05 + 0.2 * clamp(1.0 - (horizon - p.y) / horizon, 0.0, 1.0);
+	float v = 0.02 + 0.1 * clamp(1.0 - (horizon - p.y) / horizon, 0.0, 1.0);
 	// the Milky Way: a soft band of haze, with darker lanes of dust through it
 	vec2 ab = band_b - band_a;
 	float t = clamp(dot(p - band_a, ab) / dot(ab, ab), 0.0, 1.0);
@@ -64,7 +64,7 @@ void fragment() {
 	float band = exp(-d * d / 900.0);
 	float haze = fbm(p * 0.045 + vec2(3.0, 7.0));
 	float dust = smoothstep(0.45, 0.7, fbm(p * 0.09 + vec2(11.0, 2.0)));
-	v += band * (0.22 + 0.3 * haze) * (1.0 - 0.7 * dust);
+	v += band * (0.12 + 0.18 * haze) * (1.0 - 0.7 * dust);
 	// 32 steps, dithered
 	v = floor(v * 31.0 + bayer(p)) / 31.0;
 	vec3 col = ramp(v);
@@ -96,8 +96,9 @@ func setup(level: LevelData) -> void:
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	var mine: Dictionary = all.get(level.name, {})
 	for k in mine:
+		# colour -1: everything in the box becomes sky (scenery taken out)
 		_boxes[int(k)] = mine[k].map(func(b): return [Rect2i(b[0], b[1], b[2], b[3]),
-			C64Sprites.PALETTE[int(b[4]) if b.size() > 4 else 0]])
+			null if b.size() > 4 and int(b[4]) < 0 else C64Sprites.PALETTE[int(b[4]) if b.size() > 4 else 0]])
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
 	m.shader.code = SHADER
@@ -136,7 +137,7 @@ func _build(map: TileMapLayer) -> void:
 				var at := map.get_cell_atlas_coords(Vector2i(x, y) / TILE)
 				var c := Color.TRANSPARENT if at.x < 0 else atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
 				# see-through pixels show the black behind the tiles: sky too
-				if c.a < 0.5 or c.is_equal_approx(b[1]):
+				if b[1] == null or c.a < 0.5 or c.is_equal_approx(b[1]):
 					img.set_pixel(x, y, Color.WHITE)
 	_mask.set_image(img)
 

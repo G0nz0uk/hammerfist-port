@@ -1,6 +1,6 @@
 {
-	"_about": "v2: night skies. level -> screen -> [[x, y, w, h, colour?], ...] in map pixels; inside each box the pixels of the colour (a C64 colour number, black by default) become a night sky with the Milky Way and stars (scripts/sky.gd). The lowest box edge is taken as the horizon.",
+	"_about": "v2: night skies. level -> screen -> [[x, y, w, h, colour?], ...] in map pixels; inside each box the pixels of the colour (a C64 colour number, black by default; -1: every pixel, taking out the scenery there) become a night sky with the Milky Way and stars (scripts/sky.gd). The lowest box edge is taken as the horizon.",
 	"level4": {
-		"0": [[0, 0, 320, 98]]
+		"0": [[0, 0, 320, 98], [0, 0, 95, 40, -1], [0, 40, 78, 55, -1]]
 	}
 }
