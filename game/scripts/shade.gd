@@ -49,6 +49,17 @@ float noise(vec2 p) {
 }
 float fbm(vec2 p) { return 0.5 * noise(p) + 0.3 * noise(p * 2.1) + 0.2 * noise(p * 4.3); }
 
+// the texture of the rocks and the monsters, in the wall's own colour: grain, soft
+// patches, the odd crack with a lit lip, in eighths either side, dithered
+float wall_texture(vec2 q) {
+	float v = (fbm(q * vec2(0.14, 0.2)) - 0.5) * 0.3 + (fbm(q * vec2(0.04, 0.06)) - 0.5) * 0.25;
+	float crack = 1.0 - abs(noise(q * vec2(0.07, 0.16) + vec2(5.0, 1.0)) * 2.0 - 1.0);
+	if (crack > 0.95) v -= 0.18;
+	else if (crack > 0.92) v += 0.05;
+	if (hash(q) > 0.95) v += 0.06;
+	return floor(v * 8.0 + bayer(q)) / 8.0;
+}
+
 // a plain wall: the same colour (not black) all round, two fat pixels across, one up
 bool plain(sampler2D t, ivec2 p, vec4 e) {
 	if (e.a < 0.5 || dot(e.rgb, vec3(1.0)) < 0.05)
@@ -99,11 +110,11 @@ void fragment() {
 		a = 1.0;
 	}
 	// patterns only across (posts of a railing, ribs) are detail, not shading: kept
-	// plain walls get a little texture: soft patches, a few shades either way, no dots
+	// plain walls get the rocks' texture in their own colour
 	// (and so do the blended patterns: shading, then the same texture over it)
 	if (a > 0.0 || plain(TEXTURE, p, e)) {
 		vec2 q = vec2(p);
-		float v = (fbm(q * vec2(0.05, 0.08)) - 0.5) * 0.3;          // smooth: no steps, no lines
+		float v = wall_texture(q);
 		// (lighter colours less: white can only go darker, which looks like dirt)
 		c = vec4(c.rgb * (1.0 + v * mix(0.7, 0.2, smoothstep(0.6, 0.95, dot(c.rgb, vec3(0.3, 0.59, 0.11))))), 1.0);
 		a = 1.0;
