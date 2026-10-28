@@ -34,27 +34,22 @@ var _pops := []             # secondary explosions still to come: [frame, positi
 var _flashes := []          # explosions going off: [position, age]
 var debris: Debris
 var map: TileMapLayer
-## The bolts' light thrown on the room: strongest on what is dark (the shadows), banded,
-## flickering with the bolt, gone when it is.
+## While a bolt crackles, the shadows (the dark parts of the scenery) flicker lighter, all
+## over the playfield; what is lit stays as it is. No glare round the bolt (owner).
 var _flash := Node2D.new()
 var _white := ImageTexture.create_from_image(Image.create(2, 2, false, Image.FORMAT_RGBA8))
-const FLASH_REACH := 72.0     # pixels, from the middle of the bolt
 
 const FLASH := """
 shader_type canvas_item;
 render_mode blend_add;
 uniform sampler2D screen : hint_screen_texture, filter_nearest;
-uniform vec2 size;          // the rect, in game pixels
 
 void fragment() {
-	// whole game pixels, in bands from the middle out
-	vec2 p = (floor(UV * size) + 0.5) / size - 0.5;
-	float d = length(p) * 2.0;
-	float fall = floor(clamp(1.0 - d, 0.0, 1.0) * 6.0) / 6.0;
-	fall *= fall;
 	vec3 under = texture(screen, SCREEN_UV).rgb;
-	float dark = 1.0 - clamp(dot(under, vec3(0.3, 0.59, 0.11)) * 1.6, 0.0, 1.0);
-	COLOR = vec4(COLOR.rgb * COLOR.a * fall * dark, 1.0);
+	float lum = dot(under, vec3(0.3, 0.59, 0.11));
+	// the shadows: dark, but not the black of empty space
+	float shadow = smoothstep(0.32, 0.12, lum) * smoothstep(0.0, 0.04, lum);
+	COLOR = vec4(under * COLOR.a * shadow + COLOR.rgb * COLOR.a * shadow * 0.08, 1.0);
 }
 """
 
@@ -87,7 +82,6 @@ func setup(level: LevelData) -> void:
 	_flash.material = fm
 	_flash.show_behind_parent = true
 	_flash.draw.connect(_draw_flash)
-	fm.set_shader_parameter("size", Vector2(FLASH_REACH * 2, FLASH_REACH * 2))
 	add_child(_flash)
 	var w := Image.create(2, 2, false, Image.FORMAT_RGBA8)
 	w.fill(Color.WHITE)
@@ -390,15 +384,12 @@ func _draw_glow() -> void:
 
 
 func _draw_flash() -> void:
-	for b in _bolts:
-		var box := Rect2(b[0][0], Vector2.ZERO)
-		for q in b[0]:
-			box = box.expand(q)
-		var mid := box.get_center()
-		var r := FLASH_REACH
-		var c: Color = (b[1] as Color).lightened(0.3)
-		_flash.draw_texture_rect(_white, Rect2((mid - Vector2(r, r)).round(), Vector2(r * 2, r * 2)),
-			false, Color(c, 0.3 * (0.55 + 0.45 * randf())))
+	if _bolts.is_empty() or map == null:
+		return
+	var c: Color = (_bolts[0][1] as Color).lightened(0.3)
+	# how much lighter: up to about half again, jumping with the bolt
+	_flash.draw_texture_rect(_white, Rect2(Vector2.ZERO, Vector2(320, 160)), false,
+		Color(c, 0.5 * randf() * minf(1.0, _bolts.size() / 2.0)))
 
 
 ## A wrecked engine: its lamps out, scorch marks, sparks spitting now and then and smoke.

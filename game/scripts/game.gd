@@ -30,6 +30,7 @@ var foreground := Foreground.new()     # v2: pillars in front of the sprites
 var debris := Debris.new()             # v2: shards of what gets smashed
 var displays := Displays.new()         # v2: computer screens that show something
 var water := Water.new()               # v2: the ocean outside the windows
+var sky := NightSky.new()                   # v2: night skies
 var shade := Shade.new()               # v2: the scenery's shading patterns blended (O key)
 var hires := Hires.new()               # v2: finer, smoother scenery (the plant monster)
 var arcs := Arcs.new()                 # v2: electric arcs
@@ -62,8 +63,11 @@ func _ready() -> void:
 	foreground.setup(level)
 	add_child(shade)
 	move_child(shade, map.get_index() + 1)
+	add_child(sky)
+	move_child(sky, shade.get_index() + 1)
+	sky.setup(level)
 	add_child(hires)
-	move_child(hires, shade.get_index() + 1)
+	move_child(hires, sky.get_index() + 1)
 	hires.setup(level)
 	add_child(water)
 	move_child(water, hires.get_index() + 1)
@@ -125,7 +129,7 @@ func _ready() -> void:
 	# (added deferred, for sprites behind the scenery), or it covers them with the C64's
 	# picture (the tape reels on level 1 screen 1); sprites in front stay above (z 1)
 	(func():
-		for n in [water, water.frame, displays, arcs]:
+		for n in [sky, water, water.frame, displays, arcs]:
 			n.get_parent().move_child(n, -1)).call_deferred()
 
 
@@ -238,6 +242,7 @@ func _physics_process(_delta: float) -> void:
 	debris.field = Rect2(map.position, Vector2(320, 160))
 	debris.tick()
 	shade.tick(map)
+	sky.tick(map, screen)
 	hires.tick(map, screen)
 	water.tick(map, screen)
 	displays.floors = debris.floors

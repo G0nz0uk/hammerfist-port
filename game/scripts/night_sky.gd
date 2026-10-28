@@ -1,0 +1,145 @@
+class_name NightSky
+extends Node2D
+## v2: night skies. Inside the boxes of v2/sky.json, the pixels of the sky's colour (black
+## by default) become a night sky in 32 colours: deep blue, lighter down to the horizon,
+## the haze of the Milky Way across it with darker lanes of dust, and stars, more of them
+## in the Milky Way, twinkling, a few bright ones with a cross of light. All in the game's
+## own pixels, dithered.
+
+const DATA := "res://v2/sky.json"
+const TILE := 32
+const SIZE := Vector2i(320, 160)
+
+var _boxes := {}            # screen -> [[Rect2i, sky colour], ...]
+var _mask := ImageTexture.new()
+var _shown := []
+var _here := []
+var _clock := 0
+
+const SHADER := """
+shader_type canvas_item;
+uniform float time;
+uniform float horizon = 96.0;    // map y of the horizon, for the glow low down
+uniform vec2 band_a = vec2(330.0, -20.0);   // the Milky Way runs from here...
+uniform vec2 band_b = vec2(-20.0, 120.0);   // ...to here
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+float noise(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+
+float fbm(vec2 p) {
+	float v = 0.0, a = 0.5;
+	for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; }
+	return v;
+}
+
+float bayer(vec2 p) {
+	int x = int(mod(p.x, 4.0)), y = int(mod(p.y, 4.0));
+	int m[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+	return (float(m[y * 4 + x]) + 0.5) / 16.0;
+}
+
+// 32 colours from black through night blue and the lilac of the haze to near white
+vec3 ramp(float v) {
+	vec3 k[5] = vec3[](vec3(0.0, 0.0, 0.02), vec3(0.04, 0.05, 0.16), vec3(0.16, 0.14, 0.32),
+		vec3(0.42, 0.36, 0.55), vec3(0.85, 0.82, 0.9));
+	float s = clamp(v, 0.0, 1.0) * 4.0;
+	int i = int(min(floor(s), 3.0));
+	return mix(k[i], k[i + 1], s - float(i));
+}
+
+void fragment() {
+	float a = texture(TEXTURE, UV).a;
+	vec2 p = floor(UV * vec2(320.0, 160.0));
+	// the sky: darkest overhead, a faint glow down at the horizon
+	float v = 0.05 + 0.2 * clamp(1.0 - (horizon - p.y) / horizon, 0.0, 1.0);
+	// the Milky Way: a soft band of haze, with darker lanes of dust through it
+	vec2 ab = band_b - band_a;
+	float t = clamp(dot(p - band_a, ab) / dot(ab, ab), 0.0, 1.0);
+	float d = length(p - (band_a + ab * t));
+	float band = exp(-d * d / 900.0);
+	float haze = fbm(p * 0.045 + vec2(3.0, 7.0));
+	float dust = smoothstep(0.45, 0.7, fbm(p * 0.09 + vec2(11.0, 2.0)));
+	v += band * (0.22 + 0.3 * haze) * (1.0 - 0.7 * dust);
+	// 32 steps, dithered
+	v = floor(v * 31.0 + bayer(p)) / 31.0;
+	vec3 col = ramp(v);
+	// stars, more in the Milky Way; they twinkle
+	float h = hash(p);
+	float many = 0.012 + 0.05 * band * (1.0 - dust);
+	if (h < many) {
+		float b = 0.45 + 0.55 * hash(p + 17.0);
+		b *= 0.7 + 0.3 * sin(time * (1.5 + 3.0 * hash(p + 5.0)) + h * 400.0);
+		vec3 tint = hash(p + 9.0) < 0.15 ? vec3(1.0, 0.85, 0.6) : (hash(p + 9.0) > 0.85 ? vec3(0.7, 0.8, 1.0) : vec3(1.0));
+		col = max(col, tint * floor(b * 6.0) / 6.0);
+	}
+	// a few bright stars with a cross of light round them
+	for (int i = 0; i < 6; i++) {
+		vec2 s = vec2(hash(vec2(float(i), 1.0)) * 320.0, hash(vec2(float(i), 2.0)) * (horizon - 10.0));
+		s = floor(s);
+		vec2 o = abs(p - s);
+		float tw = 0.75 + 0.25 * sin(time * 2.0 + float(i) * 1.7);
+		if (o.x + o.y < 0.5) col = vec3(1.0);
+		else if ((o.x < 0.5 && o.y < 2.5) || (o.y < 0.5 && o.x < 2.5))
+			col = max(col, vec3(0.75, 0.8, 1.0) * tw * (o.x + o.y < 1.5 ? 0.8 : 0.45));
+	}
+	COLOR = vec4(col, a);
+}
+"""
+
+
+func setup(level: LevelData) -> void:
+	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
+	var mine: Dictionary = all.get(level.name, {})
+	for k in mine:
+		_boxes[int(k)] = mine[k].map(func(b): return [Rect2i(b[0], b[1], b[2], b[3]),
+			C64Sprites.PALETTE[int(b[4]) if b.size() > 4 else 0]])
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = SHADER
+	material = m
+
+
+func tick(map: TileMapLayer, screen: int) -> void:
+	_clock += 1
+	_here = _boxes.get(screen, [])
+	visible = Smooth.enabled and not _here.is_empty() and map.tile_set != null
+	if not visible:
+		return
+	position = map.position
+	var now := [map.tile_set, screen]
+	for cell in map.get_used_cells():
+		now.append(map.get_cell_atlas_coords(cell))
+	if now != _shown:
+		_shown = now
+		_build(map)
+	var m := material as ShaderMaterial
+	m.set_shader_parameter("time", _clock / 50.0)
+	var bottom := 0
+	for b in _here:
+		bottom = maxi(bottom, (b[0] as Rect2i).end.y)
+	m.set_shader_parameter("horizon", float(bottom))
+	queue_redraw()
+
+
+func _build(map: TileMapLayer) -> void:
+	var img := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
+	var atlas := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+	for b in _here:
+		var r: Rect2i = b[0]
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				var at := map.get_cell_atlas_coords(Vector2i(x, y) / TILE)
+				var c := Color.TRANSPARENT if at.x < 0 else atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
+				# see-through pixels show the black behind the tiles: sky too
+				if c.a < 0.5 or c.is_equal_approx(b[1]):
+					img.set_pixel(x, y, Color.WHITE)
+	_mask.set_image(img)
+
+
+func _draw() -> void:
+	draw_texture(_mask, Vector2.ZERO)
