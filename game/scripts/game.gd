@@ -70,6 +70,7 @@ func _ready() -> void:
 	add_child(ground)
 	move_child(ground, shade.get_index() + 1)
 	ground.setup(level)
+	shade.setup(level)
 	ground.covers = hires.covers
 	state.v2_hires = hires.covers
 	add_child(ground.grass)
@@ -257,7 +258,7 @@ func _physics_process(_delta: float) -> void:
 	debris.floors = level.screen(screen).walls.floors   # live: doors and lifts move them
 	debris.field = Rect2(map.position, Vector2(320, 160))
 	debris.tick()
-	shade.tick(map)
+	shade.tick(map, screen)
 	lifts.tick(map)
 	ground.tick(map, screen)
 	sky.tick(map, screen)

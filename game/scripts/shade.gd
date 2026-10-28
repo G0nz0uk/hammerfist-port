@@ -26,6 +26,7 @@ var _atlas_of: TileSet
 const SHADER := """
 shader_type canvas_item;
 uniform float steps = 4.0;
+uniform bool blend = true;  // false: patterns are kept (screens.json "keep_patterns")
 
 vec4 at(sampler2D t, ivec2 p) {
 	return texelFetch(t, clamp(p, ivec2(0), ivec2(319, 159)), 0);
@@ -87,7 +88,8 @@ void fragment() {
 	vec2 h = pattern(TEXTURE, ivec2(p.x & ~1, p.y), ivec2(2, 0), e, oh);   // fat pixels across
 	vec4 c = e;
 	float a = 0.0;
-	if (v.y > 0.0 && h.y > 0.0 && same(ov, oh)) {
+	if (!blend) {
+	} else if (v.y > 0.0 && h.y > 0.0 && same(ov, oh)) {
 		c = mix(e, ov, round((v.x + h.x) * 0.5 * steps) / steps);
 		a = 1.0;
 	} else if (v.y > 0.0) {
@@ -116,11 +118,21 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
-func tick(map: TileMapLayer) -> void:
+var _keep := []             # screens whose patterns are detail, not shading: not blended
+
+
+func setup(level: LevelData) -> void:
+	var settings: Dictionary = JSON.parse_string(
+		FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
+	_keep = settings.get("keep_patterns", []).map(func(v): return int(v))
+
+
+func tick(map: TileMapLayer, screen: int) -> void:
 	visible = Smooth.enabled and shades > 6 and map.tile_set != null
 	if not visible:
 		return
 	position = map.position
+	(material as ShaderMaterial).set_shader_parameter("blend", screen not in _keep)
 	(material as ShaderMaterial).set_shader_parameter("steps", 4.0 if shades <= 32 else 8.0)
 	var now := [map.tile_set]
 	for y in CELLS.y:

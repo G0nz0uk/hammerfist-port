@@ -122,22 +122,14 @@ void fragment() {
 		col = e.rgb * (1.0 + v * 0.75);
 		a = front(e) == (part == 1) ? 1.0 : 0.0;
 	} else if (metal(e)) {
-		// machinery: its own colour smoothed and shaded, lit along its tops with a shine,
-		// darker underneath, in 8 shades
-		float lum = 0.0;
-		float n = 0.0;
-		for (int dy = -1; dy <= 1; dy++)
-			for (int dx = -2; dx <= 2; dx++) {
-				vec4 o = at(TEXTURE, p + vec2(float(dx), float(dy)));
-				if (metal(o)) { lum += dot(o.rgb, vec3(0.3, 0.59, 0.11)); n += 1.0; }
-			}
-		float base = dot(e.rgb, vec3(0.3, 0.59, 0.11));
+		// machinery: its own colour shaded, lit along its tops with a shine, darker
+		// underneath
 		float down = 4.0, up = 4.0;
 		for (int d = 1; d <= 3; d++) {
 			if (down > 3.0 && !metal(at(TEXTURE, p - vec2(0.0, float(d))))) down = float(d);
 			if (up > 3.0 && !metal(at(TEXTURE, p + vec2(0.0, float(d))))) up = float(d);
 		}
-		float v = 0.5 + (lum / max(n, 1.0) - base) * 0.8;
+		float v = 0.5;              // (not smoothed: its patterns stay crisp)
 		v += 0.3 * max(0.0, 1.0 - (down - 1.0) / 3.0) - 0.25 * max(0.0, 1.0 - (up - 1.0) / 2.0);
 		// in eighths either side of its own colour: flat parts stay exactly that
 		v = floor((v - 0.5) * 8.0 + bayer(p)) / 8.0;
