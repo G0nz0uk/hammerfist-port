@@ -157,6 +157,14 @@ back to this v2 list.
 - Monitors: every screen shows something running, and they all differ. Keep level 1
   screen 0's big wall screen, but split it into quarters: four different monitoring
   sections, one of them keeping the red lines (the capsules' life signs).
+  Done 2026-10-28, owner to check: new kinds radar, wave, digits (3x5 font), status,
+  terrain, and frame (split screens: faces inside an earlier face share its light and
+  glass). The wall screen (tile 74) is frame + vitals / radar / wave / digits. A face's
+  kind may be a list, picked per cell, so one monitor tile (the text monitors 23/25/26/27,
+  level 4's 42/43) shows different things on different screens. Monitors added: level 1
+  screen 2 (gfx set 1), level 2 screen 1's green one, level 3 screen 7, level 4 screens
+  3, 4, 5 (two) and 7 (two), each with its colour-cycle tiles. Not done: level 2 screen 2's
+  small console screens and level 1 screen 3's blue four-pane panel (window or screen?).
 - Enemies and robots: the player characters are more detailed and less blocky; give
   the enemies more pixels too (finer than the C64's double-wide pixels) so they match.
 - Colours: more colours for shading, 64 or more in places, but keep the pixel-art look

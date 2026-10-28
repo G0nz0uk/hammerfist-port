@@ -75,8 +75,14 @@ func _build(map: TileMapLayer) -> void:
 			var f: Array = faces[k]
 			var r: Rect2i = f[0]
 			var colour := img.get_pixelv(origin + r.position)
-			_screens.append([Rect2(cell * TILE + r.position, r.size), f[1], colour,
-				(cell.x * 7919 + cell.y * 104729 + k * 31) & 0xFFFF, f[2]])
+			# a face inside an earlier one (a section of a split screen) shares its light
+			var inner := faces.slice(0, k).any(func(o): return (o[0] as Rect2i).encloses(r))
+			var seed := (cell.x * 7919 + cell.y * 104729 + k * 31) & 0xFFFF
+			# a list of kinds: the same monitor tile shows one of them, picked by where it is
+			var kind: Variant = f[1]
+			if kind is Array:
+				kind = kind[_hash(seed) % kind.size()]
+			_screens.append([Rect2(cell * TILE + r.position, r.size), kind, colour, seed, f[2], inner])
 
 
 ## The light of each screen: a soft edge round it and a pool on the floor in front of
@@ -84,7 +90,7 @@ func _build(map: TileMapLayer) -> void:
 func _draw_glow() -> void:
 	for s in _screens:
 		var r: Rect2 = s[0]
-		if s[1] == "reels":
+		if s[1] == "reels" or s[5]:
 			continue
 		if s[1] == "broken":
 			if _spark_now(s[3]):                  # a spark lights it up for a moment
@@ -255,7 +261,7 @@ func _draw() -> void:
 			_reels(r)
 			continue
 		var ink := c.lightened(0.6)
-		draw_rect(r, c.darkened(0.55))
+		draw_rect(r, c.darkened(0.8 if s[1] == "frame" else 0.55))
 		match s[1]:
 			"text":
 				_text(r, ink, s[3])
@@ -265,7 +271,22 @@ func _draw() -> void:
 				_graph(r, ink, s[3])
 			"vitals":
 				_vitals(r, s[4])
-		# glass: a bright corner and a faint line across it
+			"radar":
+				_radar(r, ink, s[3])
+			"wave":
+				_wave(r, ink, s[3])
+			"digits":
+				_digits(r, ink, s[3])
+			"status":
+				_status(r, ink, s[3])
+			"terrain":
+				_terrain(r, ink, s[3])
+	# glass: a bright corner and a faint line across it (once over a split screen, after
+	# its sections)
+	for s in _screens:
+		var r: Rect2 = s[0]
+		if s[5] or s[1] == "broken" or s[1] == "reels":
+			continue
 		draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(2, 1)), Color(1, 1, 1, 0.55))
 		draw_rect(Rect2(r.position + Vector2(1, 2), Vector2(1, 1)), Color(1, 1, 1, 0.35))
 		var scan := int(_clock / 3 + s[3]) % int(r.size.y)
@@ -320,7 +341,7 @@ func _vitals(r: Rect2, flags: Array) -> void:
 			if not gone:
 				var period := 26 + i * 5
 				var p := (x + _clock / (2 + i % 2) + i * 11) % period
-				y = base - _beat(p, h - 4)
+				y = base - _beat(p, h - 3)
 			var ink := (dead.darkened(0.3) if gone else live)
 			var a := minf(y, prev)
 			draw_rect(Rect2(r.position.x + x, a, 1, absf(y - prev) + 1), ink)
@@ -342,6 +363,119 @@ func _beat(p: int, tall: float) -> float:
 		13, 14, 15:
 			return 1.5
 	return 0.0
+
+
+## A radar: a sweep going round, leaving a fading trail, a range ring and cross, and
+## blips that light up as the sweep passes them and fade until it comes round again.
+func _radar(r: Rect2, ink: Color, seed: int) -> void:
+	var mid := (r.get_center() - Vector2(0.5, 0.5)).floor() + Vector2(0.5, 0.5)
+	var radius := floorf(minf(r.size.x, r.size.y) / 2.0) - 1.0
+	var sweep := fposmod(_clock * 0.06 + seed, TAU)
+	for y in int(r.size.y):
+		for x in int(r.size.x):
+			var p := r.position + Vector2(x, y) + Vector2(0.5, 0.5)
+			var d := p - mid
+			var dist := d.length()
+			if dist > radius + 0.5:
+				continue
+			var behind := fposmod(sweep - d.angle(), TAU)        # how far the sweep has gone past
+			var a := 0.0
+			if absf(dist - radius) < 0.5 or absf(d.x) < 0.5 or absf(d.y) < 0.5:
+				a = 0.3                                             # the ring and the cross
+			if behind < 1.4:
+				a = maxf(a, 0.75 * (1.0 - behind / 1.4))
+			if a > 0.1:
+				draw_rect(Rect2(p - Vector2(0.5, 0.5), Vector2.ONE), Color(ink, ceilf(a * 4) / 4))
+	for k in 4:                                                     # blips
+		var h := _hash(seed * 13 + k)
+		var at := mid + Vector2.from_angle((h % 628) / 100.0) * (2 + (h >> 10) % int(maxf(1, radius - 2)))
+		var behind := fposmod(sweep - (at - mid).angle(), TAU)
+		draw_rect(Rect2(at.floor(), Vector2.ONE), Color(1, 1, 1, 1.0 - behind / TAU))
+
+
+## An oscilloscope: a faint grid and two traces, one a wave that changes shape slowly,
+## one a sharper signal with spikes.
+func _wave(r: Rect2, ink: Color, seed: int) -> void:
+	for y in range(2, int(r.size.y), 4):
+		for x in range(2, int(r.size.x), 4):
+			draw_rect(Rect2(r.position + Vector2(x, y), Vector2.ONE), Color(ink, 0.2))
+	var mid := r.size.y / 2.0
+	for trace in 2:
+		var prev := -1.0
+		for x in int(r.size.x):
+			var t := (x + _clock * (0.6 + trace * 0.5)) * (0.3 + trace * 0.25) + seed
+			var y: float
+			if trace == 0:
+				y = mid + (mid - 2) * sin(t) * (0.55 + 0.45 * sin(_clock * 0.013 + seed))
+			else:
+				y = mid + 2 - (mid - 2) * (1.0 if int(t) % 9 == 0 else 0.15 * sin(t * 3.0))
+			y = clampf(roundf(y), 0, r.size.y - 1)
+			if prev < 0:
+				prev = y
+			var c := ink if trace == 0 else Color(ink.lightened(0.4), 0.7)
+			draw_rect(Rect2(r.position.x + x, r.position.y + minf(y, prev), 1, absf(y - prev) + 1), c)
+			prev = y
+
+
+const FONT := [0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7292, 0x7BEF, 0x7BCF]
+
+
+## Rows of numbers in a 3x5 pixel font: some count up, some flicker to new values, and
+## the odd one flashes as if over a limit.
+func _digits(r: Rect2, ink: Color, seed: int) -> void:
+	var rows := int((r.size.y - 1) / 6)
+	var cols := int((r.size.x - 1) / 4)
+	for row in rows:
+		var h := _hash(seed + row * 7)
+		var value: int
+		match row % 3:
+			0:
+				value = _clock / (3 + h % 5) + h
+			1:
+				value = _hash(h + _clock / (20 + h % 30))
+			_:
+				value = int(5000 + 4000 * sin(_clock * 0.01 + h))
+		var warn := row % 3 == 2 and (_clock / 40 + h) % 7 == 0 and (_clock / 8) % 2 == 0
+		var c := Color(1, 0.45, 0.35) if warn else ink
+		for col in cols:
+			var digit: int = (value / int(pow(10, cols - 1 - col))) % 10
+			var bits: int = FONT[digit]
+			for k in 15:
+				if bits & (1 << (14 - k)):
+					draw_rect(Rect2(r.position + Vector2(1 + col * 4 + k % 3, 1 + row * 6 + k / 3), Vector2.ONE), c)
+
+
+## A grid of little status lights, each blinking at its own rate; a few amber or red.
+func _status(r: Rect2, ink: Color, seed: int) -> void:
+	for y in range(1, int(r.size.y) - 1, 3):
+		for x in range(1, int(r.size.x) - 1, 3):
+			var h := _hash(seed + x * 31 + y * 977)
+			var c := ink
+			if h % 11 == 0:
+				c = Color(1, 0.35, 0.3)
+			elif h % 7 == 0:
+				c = Color(1, 0.8, 0.35)
+			var on := ((_clock + h) / (8 + h % 40)) % (2 + h % 3) != 0
+			draw_rect(Rect2(r.position + Vector2(x, y), Vector2(2, 2)), c if on else Color(c, 0.2))
+
+
+## A map: a landscape's outline scrolling past, a level line, and a marker blinking on
+## the ground under the middle.
+func _terrain(r: Rect2, ink: Color, seed: int) -> void:
+	var base := r.size.y - 2
+	var at := _clock / 4
+	var mid_height := 0.0
+	for x in int(r.size.x):
+		var u := float(at + x + seed) * 0.15
+		var height := clampf(roundf((r.size.y - 4) * (0.35 + 0.25 * sin(u) + 0.15 * sin(u * 2.7 + 1.0) + 0.08 * sin(u * 6.1))), 1, r.size.y - 3)
+		if x == int(r.size.x / 2):
+			mid_height = height
+		draw_rect(Rect2(r.position.x + x, r.position.y + base - height, 1, 1), ink)
+		draw_rect(Rect2(r.position.x + x, r.position.y + base - height + 1, 1, height), Color(ink, 0.25))
+	for x in range(0, int(r.size.x), 2):
+		draw_rect(Rect2(r.position.x + x, r.position.y + base - floorf(r.size.y * 0.45), 1, 1), Color(ink, 0.35))
+	if (_clock / 10) % 2 == 0:
+		draw_rect(Rect2(r.position + Vector2(floorf(r.size.x / 2) - 1, base - mid_height - 3), Vector2(3, 2)), Color(1, 0.4, 0.3))
 
 
 ## A trace running across the screen.

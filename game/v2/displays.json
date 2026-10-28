@@ -1,32 +1,56 @@
 {
-	"_about": "v2: computer screens that come alive. level -> tile id -> [[x0, y0, x1, y1, kind], ...] in the tile's 32x32 pixels. Kinds: text, bars, graph, reels (two tape reels turning, 8 pixels each), broken (a smashed screen: cracks, holes, sparks and smoke over the C64 tile), vitals (life signs; params: the override flags of what it watches). A face may run on past its tile into the next ones. Every tile of a monitor's C64 colour cycle is listed, with its screens in the same order, so what they show carries on while the colour changes.",
+	"_about": "v2: computer screens that come alive. level -> tile id -> [[x0, y0, x1, y1, kind], ...] in the tile's 32x32 pixels. Kinds: text, bars, graph, reels (two tape reels turning, 8 pixels each), broken (a smashed screen: cracks, holes, sparks and smoke over the C64 tile), vitals (life signs; params: the override flags of what it watches), radar, wave (an oscilloscope), digits (numbers counting and changing), status (a grid of blinking lights), terrain (a map scrolling past), frame (a darker panel under the sections of a split screen: faces inside an earlier face of the tile share its light and glass). The kind may be a list: each monitor of that tile shows one of them, picked by where it is on the screen, so they differ. A face may run on past its tile into the next ones. Every tile of a monitor's C64 colour cycle is listed, with its screens in the same order, so what they show carries on while the colour changes.",
 	"level1": {
 		"283": [[16, 15, 32, 24, "reels"]],
 		"29": [[4, 8, 28, 24, "broken"]],
 		"361": [[4, 8, 56, 48, "broken"]],
-		"74": [[4, 8, 56, 48, "vitals", [1, 2, 3]]],
+		"74": [[4, 8, 56, 48, "frame"], [4, 8, 29, 28, "vitals", [1, 2, 3]], [31, 8, 56, 28, "radar"],
+			[4, 30, 29, 48, "wave"], [31, 30, 56, 48, "digits"]],
 		"30": [[8, 8, 28, 24, "graph"]],
 		"13": [[8, 8, 28, 24, "graph"]],
-		"23": [[4, 8, 28, 24, "text"]],
-		"25": [[4, 8, 28, 24, "text"]],
-		"26": [[4, 8, 28, 24, "text"]],
-		"27": [[4, 8, 28, 24, "text"]],
+		"23": [[4, 8, 28, 24, ["text", "terrain", "digits", "wave", "radar"]]],
+		"25": [[4, 8, 28, 24, ["text", "terrain", "digits", "wave", "radar"]]],
+		"26": [[4, 8, 28, 24, ["text", "terrain", "digits", "wave", "radar"]]],
+		"27": [[4, 8, 28, 24, ["text", "terrain", "digits", "wave", "radar"]]],
 		"211": [[10, 17, 19, 23, "bars"], [21, 17, 30, 23, "graph"]],
 		"173": [[10, 17, 19, 23, "bars"], [21, 17, 30, 23, "graph"]],
 		"176": [[10, 17, 18, 23, "bars"], [22, 17, 30, 23, "graph"]],
 		"169": [[2, 17, 11, 23, "graph"], [13, 17, 22, 23, "bars"]],
-		"170": [[2, 17, 11, 23, "graph"], [13, 17, 22, 23, "bars"]]
+		"170": [[2, 17, 11, 23, "graph"], [13, 17, 22, 23, "bars"]],
+		"319@1": [[10, 21, 22, 30, "status"]],
+		"335@1": [[10, 21, 22, 30, "status"]],
+		"336@1": [[10, 21, 22, 30, "status"]]
 	},
 	"level2": {
 		"29": [[4, 8, 28, 24, "broken"]],
-		"23": [[4, 8, 28, 24, "text"]],
-		"25": [[4, 8, 28, 24, "text"]],
-		"26": [[4, 8, 28, 24, "text"]],
-		"27": [[4, 8, 28, 24, "text"]],
+		"23": [[4, 8, 28, 24, ["text", "terrain", "digits", "wave", "radar"]]],
+		"25": [[4, 8, 28, 24, ["text", "terrain", "digits", "wave", "radar"]]],
+		"26": [[4, 8, 28, 24, ["text", "terrain", "digits", "wave", "radar"]]],
+		"27": [[4, 8, 28, 24, ["text", "terrain", "digits", "wave", "radar"]]],
 		"7": [[10, 17, 19, 23, "bars"], [21, 17, 30, 23, "graph"]],
 		"251": [[10, 17, 19, 23, "bars"], [24, 17, 30, 23, "graph"]],
 		"252": [[10, 17, 19, 23, "bars"], [24, 17, 30, 23, "graph"]],
 		"6": [[2, 17, 11, 23, "graph"], [13, 17, 22, 23, "bars"]],
-		"5": [[2, 17, 11, 23, "graph"], [13, 17, 22, 23, "bars"]]
+		"5": [[2, 17, 11, 23, "graph"], [13, 17, 22, 23, "bars"]],
+		"242": [[28, 18, 44, 30, "radar"]],
+		"244": [[28, 18, 44, 30, "radar"]],
+		"246": [[28, 18, 44, 30, "radar"]]
+	},
+	"level3": {
+		"159": [[10, 2, 22, 8, "wave"]],
+		"160": [[10, 2, 22, 8, "wave"]]
+	},
+	"level4": {
+		"152@1": [[4, 18, 20, 29, "terrain"]],
+		"151@1": [[4, 18, 20, 29, "terrain"]],
+		"153@1": [[4, 18, 20, 29, "terrain"]],
+		"44@1": [[12, 18, 28, 29, "radar"]],
+		"45@1": [[12, 18, 28, 29, "radar"]],
+		"42": [[12, 18, 28, 29, ["digits", "status", "wave"]]],
+		"43": [[12, 18, 28, 29, ["digits", "status", "wave"]]],
+		"321@1": [[12, 10, 26, 20, "wave"]],
+		"341@1": [[12, 10, 26, 20, "wave"]],
+		"324@1": [[4, 10, 18, 20, "graph"]],
+		"342@1": [[4, 10, 18, 20, "graph"]]
 	}
 }
