@@ -126,7 +126,8 @@ var _v2_glow := Node2D.new()
 ## Each eye: the white of it, and the iris inside (the iris moves when the face glances).
 const FACES := [
 	{"box": Rect2i(40, 0, 40, 32), "middle": Vector2(58, 13), "iris": Color(0.28, 0.33, 0.43),
-		"white": Color(0.56, 0.48, 0.41), "skin": [Rect2i(56, 13, 2, 1), Rect2i(49, 14, 11, 1), Rect2i(62, 14, 11, 1)],
+		"white": Color(0.56, 0.48, 0.41), "skin": [Rect2i(56, 13, 2, 1), Rect2i(49, 14, 11, 1), Rect2i(62, 14, 11, 1),
+			Rect2i(54, 15, 6, 1), Rect2i(58, 16, 2, 1), Rect2i(64, 15, 4, 1)],   # the dark lines under her eyes
 		"eyes": [[Rect2i(50, 12, 6, 2), Rect2i(52, 12, 2, 2)], [Rect2i(64, 12, 6, 2), Rect2i(66, 12, 2, 2)]]},
 	{"box": Rect2i(232, 0, 48, 32), "middle": Vector2(260, 13), "iris": Color(0.36, 0.26, 0.16),
 		"white": Color(0.66, 0.58, 0.48),

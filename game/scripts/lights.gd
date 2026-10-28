@@ -25,6 +25,12 @@ var _shown := []
 var _found := {}                # [tile set, tile] -> lamps in it
 var _listed := {}               # screen -> [[Rect2i in the map, kind], ...] (lights.json)
 var _halos := {}                # glow reach -> its banded falloff texture
+## Each lamp seen on this screen, by where it is: [lamp, lit, how lit it is now (0-1),
+## times it went on or off]. Glows fade in and out rather than snap, and a lamp the C64
+## keeps flashing glows at half strength.
+var _fade := {}
+var _fade_screen := -1
+const FADE_STEP := 0.06         # per frame
 var _clock := 0
 ## Whether a screen point's lamps are out (Arcs.is_dark: wrecked machinery).
 var dark := func(_p: Vector2) -> bool: return false
@@ -134,6 +140,11 @@ func _shadow(cx: float, feet: float, width: float) -> void:
 ## in the tiles (small spots of white or yellow with darker pixels round them).
 func _find_lamps(map: TileMapLayer, screen: int) -> void:
 	_lamps.clear()
+	if screen != _fade_screen:
+		_fade.clear()
+		_fade_screen = screen
+	for f in _fade.values():
+		f[1] = false
 	if map.tile_set == null:
 		return
 	var img := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
@@ -147,6 +158,7 @@ func _find_lamps(map: TileMapLayer, screen: int) -> void:
 			for x in range(box.position.x, box.end.x):
 				top = maxf(top, _map_pixel(map, img, Vector2i(x, y)).get_luminance())
 		if top <= 0.35:
+			_seen(Vector2i(box.position), null)
 			continue
 		var sum := Vector2.ZERO
 		var n := 0
@@ -159,12 +171,34 @@ func _find_lamps(map: TileMapLayer, screen: int) -> void:
 					n += 1
 					colour = c
 		_add_lamp(map.position + sum / n + Vector2(0.5, 0.5), n, colour, e[1])
+		_seen(Vector2i(box.position), _lamps[-1])
 	for cell in map.get_used_cells():
 		var at := map.get_cell_atlas_coords(cell)
 		for l in _lamps_in(map.tile_set, at):
 			var mid: Vector2 = Vector2(cell * TILE) + l[0]
 			if not boxes.any(func(b): return b.has_point(mid)):
 				_add_lamp(map.position + mid, roundi((l[1] - 2.0) / 0.3), l[2], "lamp")
+				_seen(Vector2i(mid.round()) + Vector2i(0, 100000), _lamps[-1])
+	for k in _fade:                         # those not found any more went out
+		var f: Array = _fade[k]
+		if not f[1] and f[4]:
+			f[3] += 1
+		f[4] = f[1]
+
+
+## Lamp `lamp` (null: out) at `key`, for its fade.
+func _seen(key: Vector2i, lamp: Variant) -> void:
+	if not _fade.has(key):
+		if lamp == null:
+			return
+		_fade[key] = [lamp, true, 1.0, 0, true]       # [.., lit before this look]
+		return
+	var f: Array = _fade[key]
+	if lamp != null:
+		f[0] = lamp
+		f[1] = true
+		if not f[4]:
+			f[3] += 1
 
 
 ## A lamp of `n` pixels: its glow's reach and strength come from its size and brightness.
@@ -245,10 +279,13 @@ func _is_lamp_colour(c: Color) -> bool:
 
 
 func _draw_glow() -> void:
-	for l in _lamps:
-		if dark.call(l[0]):
+	for f in _fade.values():
+		f[2] = move_toward(f[2], 1.0 if f[1] else 0.0, FADE_STEP)
+		var l: Array = f[0]
+		if f[2] <= 0.0 or dark.call(l[0]):
 			continue
-		_light(l, 0.93 + 0.07 * sin(_clock * 0.07 + l[0].x * 0.3))
+		var flashing := 0.5 if f[3] >= 2 else 1.0
+		_light(l, (0.93 + 0.07 * sin(_clock * 0.07 + l[0].x * 0.3)) * f[2] * flashing)
 	if player and player.shot_view.visible and player.shot_view.texture:
 		var s := player.shot_view
 		_halo(s.position + s.texture.get_size() / 2, 11, C64Sprites.PALETTE[7], 0.16)
