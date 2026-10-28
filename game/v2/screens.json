@@ -34,5 +34,14 @@
 			"yellow"
 		],
 		"water": 6
+	},
+	"level4": {
+		"hires": [
+			7
+		],
+		"hires_cells": "animated",
+		"hires_shade": [
+			"rock"
+		]
 	}
 }

@@ -17,7 +17,7 @@ const ROCK := [8, 9]            # and rock
 
 var _boxes := {}                # screen -> [Rect2i, ...]
 var _metal := {}                # screen -> [Rect2i, ...]: boxes of machinery (ground.json "metal")
-const METAL := [3, 5, 8, 13]    # the colours shaded as metal in those
+const METAL := [1, 3, 5, 8, 11, 12, 13, 15]   # the colours shaded as metal in those
 var _mask := ImageTexture.new()
 var _here := []
 var _clock := 0
@@ -118,8 +118,9 @@ void fragment() {
 		}
 		float v = 0.5 + (lum / max(n, 1.0) - base) * 0.8;
 		v += 0.3 * max(0.0, 1.0 - (down - 1.0) / 3.0) - 0.25 * max(0.0, 1.0 - (up - 1.0) / 2.0);
-		v = floor(v * 7.0 + bayer(p)) / 7.0;
-		col = e.rgb * (0.45 + v * 0.95);
+		// in eighths either side of its own colour: flat parts stay exactly that
+		v = floor((v - 0.5) * 8.0 + bayer(p)) / 8.0;
+		col = e.rgb * (1.0 + v * 0.9);
 		if (down < 1.5 && hash(vec2(floor(p.x / 3.0), p.y)) > 0.6)
 			col = mix(col, vec3(1.0), 0.35);           // the shine on its top edge
 		a = front(e) == (part == 1) ? 1.0 : 0.0;
