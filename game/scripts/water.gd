@@ -9,6 +9,8 @@ extends Node2D
 const DATA := "res://v2/water.json"
 const TILE := 32
 const SIZE := Vector2i(320, 160)
+## How many colours the water is shaded in (the test option --water-shades sets it).
+static var shades := 6
 
 var _boxes := {}            # screen -> [[Rect2i, bed], ...]
 var _colour := Color.TRANSPARENT
@@ -39,6 +41,7 @@ const WEED_COLOURS := [Color8(0x1e, 0x50, 0x38), Color8(0x2c, 0x6c, 0x40), Color
 const SHADER := """
 shader_type canvas_item;
 uniform float time;
+uniform float shades = 6.0;
 uniform vec3 c0 : source_color;
 uniform vec3 c1 : source_color;
 uniform vec3 c2 : source_color;
@@ -67,8 +70,11 @@ void fragment() {
 		+ sin(p.y * 0.31 - time * 0.8 + sin(p.x * 0.13 - time * 0.5) * 1.4);
 	float caustic = (1.0 - smoothstep(0.0, 0.35, abs(c))) * max(0.0, 1.0 - depth * 2.2);
 	v += caustic * 0.16;
-	float level = clamp(floor(v * 5.0 + bayer(p)), 0.0, 5.0);
-	vec3 col = level < 1.0 ? c0 : level < 2.0 ? c1 : level < 3.0 ? c2 : level < 4.0 ? c3 : level < 5.0 ? c4 : c5;
+	// `shades` steps from the darkest to the lightest, the ramp's colours in between
+	float level = clamp(floor(v * (shades - 1.0) + bayer(p)), 0.0, shades - 1.0) / (shades - 1.0) * 5.0;
+	vec3 ramp[6] = vec3[](c0, c1, c2, c3, c4, c5);
+	int i = int(min(floor(level), 4.0));
+	vec3 col = mix(ramp[i], ramp[i + 1], level - float(i));
 	COLOR = vec4(col, a);
 }
 """
@@ -111,6 +117,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		_shown = now
 		_build(map, screen)
 	(material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)
+	(material as ShaderMaterial).set_shader_parameter("shades", float(shades))
 	queue_redraw()
 	_life.queue_redraw()
 

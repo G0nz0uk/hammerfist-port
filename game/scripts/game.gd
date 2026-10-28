@@ -168,6 +168,8 @@ func _parse_test_args() -> void:
 				_destroy = Array(kv[1].split("@")).map(func(v): return int(v))
 			"smash":
 				_smash = Array(kv[1].split("@")).map(func(v): return int(v))
+			"water-shades":
+				Water.shades = int(kv[1])
 			"shot-every":
 				_shot_every = maxi(1, int(kv[1]))
 			"smooth":
