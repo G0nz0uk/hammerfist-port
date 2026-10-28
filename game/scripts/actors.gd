@@ -1535,7 +1535,10 @@ class Actor:
 	## v2: drawn at a new position: start sliding there from where the view is now. The
 	## glide lasts as long as the gap since the last draw (how often this actor moves).
 	func glide(now: int, mirror: bool) -> void:
-		if mirror != _mirror and _drawn_at.x >= 0 and Smooth.enabled:
+		# robots flip round at once, as on the C64: squashing through a turn, as often as they
+		# turn, made them look like they kept shrinking and growing (owner, 2026-10-28)
+		var human := system.level.level1_routine(ai_routine) == 0x9566
+		if mirror != _mirror and _drawn_at.x >= 0 and Smooth.enabled and human:
 			# turned round: squash through the middle - unless it was facing the other way
 			# only a moment ago or is still turning (bunched up, they flip back and forth)
 			if now - _faced_at >= STEADY and _turn_t >= _steps.size():

@@ -231,6 +231,7 @@ func _physics_process(_delta: float) -> void:
 	status.tick()
 	foreground.sync(map)
 	debris.floors = level.screen(screen).walls.floors   # live: doors and lifts move them
+	debris.field = Rect2(map.position, Vector2(320, 160))
 	debris.tick()
 	shade.tick(map)
 	hires.tick(map, screen)

@@ -34,6 +34,10 @@ const BLOOD_DARK := Color(0.16, 0.42, 0.08)
 ## behind the sprites (the flying pieces stay in front).
 var back := Node2D.new()
 var _glow := Node2D.new()
+## What is drawn on `back` (fires, smoke, scorch marks, dents, wires) is on `_art`, cut
+## off at the edges of the playfield (`field`, set by Game): `back` only draws its shape.
+var _art := Node2D.new()
+var field := Rect2(0, 0, 320, 160)
 const FIRE_LIFE := 1500     # frames a fire burns at most (each picks its own, shorter or not)
 ## Loose wires hanging out of broken equipment, per screen: [anchor, length, angle, swing,
 ## colour, seed, tail angle]. The blast sets them swinging; they slow to a stop.
@@ -49,8 +53,11 @@ func _ready() -> void:
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_glow.material = add
 	_glow.draw.connect(_draw_glow)
+	back.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	back.draw.connect(func(): back.draw_rect(field, Color.WHITE))
+	back.add_child(_art)
+	_art.draw.connect(_draw_spots)
 	back.add_child(_glow)
-	back.draw.connect(_draw_spots)
 
 
 ## Leave something burning or crackling at `at` (screen pixels) on this screen; fires
@@ -58,6 +65,8 @@ func _ready() -> void:
 func smoulder(at: Vector2, kind: String) -> void:
 	if not _spots.has(screen):
 		_spots[screen] = []
+	var inside := field.grow(-8)
+	at = at.clamp(inside.position, inside.end)
 	var size := randf_range(0.5, 1.3) if randf() < 0.7 else randf_range(1.5, 2.8)
 	_spots[screen].append([at.round(), kind, 0, randi() % 1000, size,
 		randi_range(200, FIRE_LIFE)])
@@ -145,15 +154,15 @@ func _draw_dents() -> void:
 				var c := DENT if q.length() < r - 0.5 else Color(0.12, 0.1, 0.1, 0.7)
 				if x + y < -r + 1 and q.length() >= r - 0.5:
 					c = DENT_EDGE                            # its lit upper-left lip
-				back.draw_rect(Rect2(at + q, Vector2.ONE), c)
+				_art.draw_rect(Rect2(at + q, Vector2.ONE), c)
 		for c in rng.randi_range(1, 2) + hits:
 			var dir := Vector2.RIGHT.rotated(rng.randf() * TAU)
 			var p := at + dir * r
 			for step in rng.randi_range(1, 3) + hits * rng.randi_range(1, 3):
 				dir = dir.rotated(rng.randf_range(-0.6, 0.6))
 				p += dir
-				back.draw_rect(Rect2(p.floor(), Vector2.ONE), DENT)
-				back.draw_rect(Rect2(p.floor() + Vector2(0, 1), Vector2.ONE), DENT_EDGE)
+				_art.draw_rect(Rect2(p.floor(), Vector2.ONE), DENT)
+				_art.draw_rect(Rect2(p.floor() + Vector2(0, 1), Vector2.ONE), DENT_EDGE)
 
 
 ## A wire left hanging from `at` (screen pixels), thrown sideways by the blast.
@@ -196,8 +205,8 @@ func _draw_wires() -> void:
 			var b: Vector2 = seg[1]
 			var steps := maxi(1, int(a.distance_to(b)))
 			for i in steps + 1:                        # one pixel at a time: no blur
-				back.draw_rect(Rect2(a.lerp(b, float(i) / steps).floor(), Vector2.ONE), c)
-		back.draw_rect(Rect2(tip.floor(), Vector2.ONE), COPPER)
+				_art.draw_rect(Rect2(a.lerp(b, float(i) / steps).floor(), Vector2.ONE), c)
+		_art.draw_rect(Rect2(tip.floor(), Vector2.ONE), COPPER)
 
 
 ## `changes`: [cell, old atlas coords, new atlas coords] for each tile swapped.
@@ -400,6 +409,7 @@ func _tick_spots() -> void:
 					Color(1, randf_range(0.7, 1.0), 0.35), LIFE - 22, false])
 	back.visible = Smooth.enabled
 	back.queue_redraw()
+	_art.queue_redraw()
 
 
 func _draw_spots() -> void:
@@ -408,11 +418,11 @@ func _draw_spots() -> void:
 	for s in _spots.get(screen, []):
 		var at: Vector2 = s[0]
 		if s[1] == "blood":                                  # a wet green glob, glistening
-			back.draw_rect(Rect2(at + Vector2(-1, 0), Vector2(3, 2)), BLOOD_DARK)
-			back.draw_rect(Rect2(at, Vector2(1, 1)), BLOOD)
+			_art.draw_rect(Rect2(at + Vector2(-1, 0), Vector2(3, 2)), BLOOD_DARK)
+			_art.draw_rect(Rect2(at, Vector2(1, 1)), BLOOD)
 			var swell: int = (s[2] + s[3]) % 37
 			if swell > 24:                                   # the next drop forming
-				back.draw_rect(Rect2(at + Vector2(0, 2), Vector2(1, 1 + (swell - 24) / 7)), BLOOD)
+				_art.draw_rect(Rect2(at + Vector2(0, 2), Vector2(1, 1 + (swell - 24) / 7)), BLOOD)
 			continue
 		var burning: bool = s[1] == "fire" and s[2] < _fire_life(s)
 		if s[1] == "fire" and not burning:
@@ -430,7 +440,7 @@ func _draw_spots() -> void:
 				for row in int(tall):
 					var t := row / maxf(tall, 1.0)
 					var c := Color(1, 0.95, 0.6) if t < 0.3 and absf(x) < width * 0.6 						else (Color(1, 0.65, 0.15) if t < 0.7 else Color(0.9, 0.25, 0.08))
-					back.draw_rect(Rect2(at.x + x, at.y - row, 1, 1), c)
+					_art.draw_rect(Rect2(at.x + x, at.y - row, 1, 1), c)
 		# smoke: off big fires, and thinly once a fire is out
 		var big: bool = (s[4] if s.size() > 4 else 1.0) >= SMOKY
 		if burning and not big:
@@ -440,7 +450,7 @@ func _draw_spots() -> void:
 			var phase := fmod(_t * 0.4 + k * 9.0 + s[3], 45.0)
 			var p := at + Vector2(sin(phase * 0.17 + k + s[3]) * 2.5, -4 - phase * 0.7)
 			var size := 1.0 + floorf(phase / 15.0)
-			back.draw_rect(Rect2(p.round(), Vector2(size, size)), Color(0.45, 0.45, 0.48, 0.3 * (1.0 - phase / 45.0)))
+			_art.draw_rect(Rect2(p.round(), Vector2(size, size)), Color(0.45, 0.45, 0.48, 0.3 * (1.0 - phase / 45.0)))
 
 
 func _fire_life(s: Array) -> int:
@@ -461,7 +471,7 @@ func _scorch(s: Array) -> void:
 			if d + n * 0.45 > 1.0:
 				continue
 			var a := 0.75 if d < 0.45 else 0.45
-			back.draw_rect(Rect2(at + Vector2(dx, dy), Vector2.ONE), Color(0.06, 0.04, 0.03, a))
+			_art.draw_rect(Rect2(at + Vector2(dx, dy), Vector2.ONE), Color(0.06, 0.04, 0.03, a))
 
 
 func _draw_glow() -> void:
