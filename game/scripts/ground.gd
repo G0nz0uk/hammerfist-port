@@ -10,17 +10,25 @@ extends Node2D
 const DATA := "res://v2/ground.json"
 const TILE := 32
 const SIZE := Vector2i(320, 160)
+const CELLS := Vector2i(10, 5)
 const GRASS := [5, 13]       # C64 colours that are grass
 const EARTH := [11, 12, 15]     # and bare ground
 const ROCK := [8, 9]            # and rock
 
 var _boxes := {}                # screen -> [Rect2i, ...]
 var _mask := ImageTexture.new()
-var _shown := []
 var _here := []
 var _clock := 0
 var _level: LevelData
-var _screen := 0
+var _screen := -1
+var _tiles_of: TileSet
+var _atlas: Image
+var _img := Image.create(320, 160, false, Image.FORMAT_RGBA8)
+var _cells := {}                # cell -> [atlas coords, left to Hires] it shows
+var _tile_cache := {}
+var _grass := GRASS             # this level's grass colours (ground.json "grass")
+## Whether Hires redraws a cell (screen, cell) -> bool: the monster's; Ground leaves those.
+var covers := func(_s: int, _c: Vector2i) -> bool: return false
 ## The grass, drawn apart from the ground: the C64 draws its greens in front of the
 ## sprites (LevelState's foreground), so Game puts this over that.
 var grass := Node2D.new()
@@ -160,7 +168,9 @@ func setup(level: LevelData) -> void:
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	var mine: Dictionary = all.get(level.name, {})
 	for k in mine:
-		if k.is_valid_int():
+		if k == "grass":
+			_grass = mine[k]
+		elif k.is_valid_int():
 			_boxes[int(k)] = mine[k].map(func(b): return Rect2i(b[0], b[1], b[2], b[3]))
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
@@ -179,48 +189,76 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	visible = Smooth.enabled and not _here.is_empty() and map.tile_set != null
 	grass.visible = visible
 	if not visible:
+		_cells.clear()
 		return
 	position = map.position
 	grass.position = map.position
-	var now := [map.tile_set, screen]
-	for cell in map.get_used_cells():
-		now.append(map.get_cell_atlas_coords(cell))
-	if now != _shown:
-		_shown = now
+	if screen != _screen or map.tile_set != _tiles_of:
 		_screen = screen
-		_build(map)
+		_tiles_of = map.tile_set
+		_atlas = (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+		_cells.clear()
+	# only the cells that changed (the C64's tile animations) are worked out again
+	var changed := false
+	for y in CELLS.y:
+		for x in CELLS.x:
+			var cell := Vector2i(x, y)
+			var now := [map.get_cell_atlas_coords(cell), covers.call(screen, cell)]
+			if _cells.get(cell, []) == now:
+				continue
+			_cells[cell] = now
+			_build_cell(cell, now[0], now[1])
+			changed = true
+	if changed:
+		_mask.set_image(_img)
+		queue_redraw()
+		grass.queue_redraw()
 	(material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)
 	(grass.material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)
 
 
-func _build(map: TileMapLayer) -> void:
-	var img := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
-	var atlas := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
-	var green := GRASS.map(func(i): return C64Sprites.PALETTE[i])
-	var earth := EARTH.map(func(i): return C64Sprites.PALETTE[i])
-	var rock := ROCK.map(func(i): return C64Sprites.PALETTE[i])
-	# the C64 draws its foreground colours (all but the background's two) over the sprites
-	var colours: Array = _level.data.screens[_screen].colours
-	var back := [C64Sprites.PALETTE[int(colours[0])], C64Sprites.PALETTE[int(colours[1])]]
-	for r in _here:
+func _build_cell(cell: Vector2i, at: Vector2i, covered: bool) -> void:
+	var r := Rect2i(cell * TILE, Vector2i(TILE, TILE))
+	var inside := _here.filter(func(b): return (b as Rect2i).intersects(r))
+	if at.x < 0 or covered or inside.is_empty():
+		_img.fill_rect(r, Color.TRANSPARENT)
+		return
+	_img.blit_rect(_classified(at), Rect2i(Vector2i.ZERO, Vector2i(TILE, TILE)), r.position)
+	if not inside.any(func(b): return (b as Rect2i).encloses(r)):
 		for y in range(r.position.y, r.end.y):
 			for x in range(r.position.x, r.end.x):
-				var at := map.get_cell_atlas_coords(Vector2i(x, y) / TILE)
-				if at.x < 0:
-					continue
-				var c := atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
-				if c.a < 0.5:
-					continue
-				var fg := 0 if back.any(func(g): return c.is_equal_approx(g)) else 1
-				if green.any(func(g): return c.is_equal_approx(g)):
-					img.set_pixel(x, y, Color(c, 1.0))
-				elif rock.any(func(g): return c.is_equal_approx(g)):
-					img.set_pixel(x, y, Color(c, (4 + fg) / 8.0))
-				elif earth.any(func(g): return c.is_equal_approx(g)):
-					img.set_pixel(x, y, Color(c, (2 + fg) / 8.0))
-	_mask.set_image(img)
-	queue_redraw()
-	grass.queue_redraw()
+				if not inside.any(func(b): return (b as Rect2i).has_point(Vector2i(x, y))):
+					_img.set_pixel(x, y, Color.TRANSPARENT)
+
+
+## A tile's pixels as the mask has them (colour, and what it is in the alpha), worked out
+## once per tile and screen colours.
+func _classified(at: Vector2i) -> Image:
+	var colours: Array = _level.data.screens[_screen].colours
+	var key := [_tiles_of, at, colours]
+	if _tile_cache.has(key):
+		return _tile_cache[key]
+	var pal := C64Sprites.PALETTE
+	var green := _grass.map(func(i): return pal[i])
+	var earth := EARTH.map(func(i): return pal[i])
+	var rock := ROCK.map(func(i): return pal[i])
+	# the C64 draws its foreground colours (all but the background's two) over the sprites
+	var back := [pal[int(colours[0])], pal[int(colours[1])]]
+	var img := Image.create(TILE, TILE, false, Image.FORMAT_RGBA8)
+	for y in TILE:
+		for x in TILE:
+			var c := _atlas.get_pixelv(at * TILE + Vector2i(x, y))
+			if c.a < 0.5:
+				continue
+			var fg := 0 if back.any(func(g): return c.is_equal_approx(g)) else 1
+			if green.any(func(g): return c.is_equal_approx(g)):
+				img.set_pixel(x, y, Color(c, 1.0))
+			elif rock.any(func(g): return c.is_equal_approx(g)):
+				img.set_pixel(x, y, Color(c, (4 + fg) / 8.0))
+			elif earth.any(func(g): return c.is_equal_approx(g)):
+				img.set_pixel(x, y, Color(c, (2 + fg) / 8.0))
+	_tile_cache[key] = img
+	return img
 
 
 func _draw() -> void:

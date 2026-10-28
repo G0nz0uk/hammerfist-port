@@ -303,8 +303,8 @@ func _fg_update() -> void:
 			var bits := charset[code * 8 + y]
 			for px in 8:
 				var c := clear
-				if Smooth.enabled and v2_lift_cells.has(cell):
-					pass                            # v2: Lifts draws it
+				if Smooth.enabled and (v2_lift_cells.has(cell) 						or v2_hires.call(screen, Vector2i((cell % 40) / 4, (cell / 40 - 5) / 4))):
+					pass                            # v2: Lifts / Hires draws it
 				elif colour & 8:
 					var b := (bits >> (6 - (px & 6))) & 3
 					if b >= 2:
@@ -710,6 +710,9 @@ var _lift_clock := 0            # $13BA
 ## v2: the cells of the lifts and their shafts on this screen (they are drawn by Lifts,
 ## sliding smoothly, so the C64's characters there are hidden).
 var v2_lift_cells := {}
+## v2: whether Hires redraws a map cell on this screen (screen, 32-pixel cell): its
+## foreground isn't drawn over it, or it would hide the in-between frames.
+var v2_hires := func(_s: int, _c: Vector2i) -> bool: return false
 
 
 func _lifts() -> Array[int]:

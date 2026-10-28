@@ -33,6 +33,51 @@ var _only := {}             # screen -> {cell: true}: only these are redrawn (hi
 const SHADER := """
 shader_type canvas_item;
 uniform vec4 water;
+// v2/screens.json "hires_shade": the monster's colours shaded in more of them
+uniform bool shade_green = false;
+uniform bool shade_rock = false;
+uniform bool shade_yellow = false;
+uniform vec4 yellow;        // the C64's yellow (level 3's beast)
+uniform vec4 green_a;       // the C64's greens
+uniform vec4 green_b;
+uniform vec4 blue;          // its light blue, blended into the green where they meet
+uniform vec4 rock_a;        // the browns (rock_a the lighter)
+uniform vec4 rock_b;
+uniform float time;
+
+float bayer(vec2 p) {
+	int x = int(mod(p.x, 4.0)), y = int(mod(p.y, 4.0));
+	int m[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+	return (float(m[y * 4 + x]) + 0.5) / 16.0;
+}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) { return 0.5 * noise(p) + 0.3 * noise(p * 2.1) + 0.2 * noise(p * 4.3); }
+vec3 greens(float v) {
+	vec3 k[6] = vec3[](vec3(0.07, 0.14, 0.07), vec3(0.15, 0.27, 0.13), vec3(0.25, 0.43, 0.2),
+		vec3(0.35, 0.55, 0.26), vec3(0.5, 0.68, 0.32), vec3(0.72, 0.8, 0.45));
+	float s = clamp(v, 0.0, 1.0) * 5.0;
+	int i = int(min(floor(s), 4.0));
+	return mix(k[i], k[i + 1], s - float(i));
+}
+vec3 yellows(float v) {
+	vec3 k[6] = vec3[](vec3(0.16, 0.15, 0.05), vec3(0.32, 0.31, 0.12), vec3(0.5, 0.52, 0.24),
+		vec3(0.66, 0.7, 0.38), vec3(0.8, 0.84, 0.52), vec3(0.94, 0.95, 0.74));
+	float s = clamp(v, 0.0, 1.0) * 5.0;
+	int i = int(min(floor(s), 4.0));
+	return mix(k[i], k[i + 1], s - float(i));
+}
+vec3 browns(float v) {
+	vec3 k[6] = vec3[](vec3(0.07, 0.04, 0.02), vec3(0.17, 0.11, 0.05), vec3(0.29, 0.2, 0.1),
+		vec3(0.43, 0.31, 0.16), vec3(0.58, 0.44, 0.25), vec3(0.75, 0.62, 0.4));
+	float s = clamp(v, 0.0, 1.0) * 5.0;
+	int i = int(min(floor(s), 4.0));
+	return mix(k[i], k[i + 1], s - float(i));
+}
 
 vec4 px(sampler2D t, ivec2 p) {
 	p = clamp(p, ivec2(0), ivec2(159, 159));
@@ -40,6 +85,76 @@ vec4 px(sampler2D t, ivec2 p) {
 }
 
 bool same(vec4 a, vec4 b) { return distance(a, b) < 0.01; }
+bool is_green(vec4 c) { return same(c, green_a) || same(c, green_b); }
+bool is_rock(vec4 c) { return same(c, rock_a) || same(c, rock_b); }
+
+// how far (fat pixels, up to 4) up and down `p` stays green (kind 0) or rock (1)
+vec2 reach(sampler2D t, ivec2 p, int kind) {
+	vec2 r = vec2(4.0);
+	for (int d = 1; d <= 3; d++) {
+		vec4 u = px(t, p - ivec2(0, d)), w = px(t, p + ivec2(0, d));
+		bool iu = kind == 0 ? is_green(u) : is_rock(u);
+		bool iw = kind == 0 ? is_green(w) : is_rock(w);
+		if (r.x > 3.0 && !iu) r.x = float(d);
+		if (r.y > 3.0 && !iw) r.y = float(d);
+	}
+	return r;
+}
+
+// the monster's colour `c` at fat pixel `p` (game pixel `q`), shaded: its greens in 8,
+// lit along their tops, with its light blue blended in where the two meet; its browns
+// as rock
+vec4 shade(sampler2D t, ivec2 p, vec2 q, vec4 c) {
+	vec4 o = c;
+	if (shade_green && (is_green(c) || same(c, blue))) {
+		float g = 0.0, b = 0.0;
+		for (int dy = -1; dy <= 1; dy++)
+			for (int dx = -2; dx <= 2; dx++) {
+				vec4 n = px(t, p + ivec2(dx, dy));
+				g += is_green(n) ? 1.0 : 0.0;
+				b += same(n, blue) ? 1.0 : 0.0;
+			}
+		vec2 r = reach(t, p, 0);
+		float v = 0.42 + 0.3 * (1.0 - min(r.x - 1.0, 3.0) / 3.0) - 0.22 * (1.0 - min(r.y - 1.0, 2.0) / 2.0);
+		v += (fbm(q * vec2(0.25, 0.5)) - 0.5) * 0.35;
+		v += r.x < 2.0 ? 0.08 * sin(q.x * 0.3 - time * 1.6) : 0.0;
+		v = floor(v * 7.0 + bayer(q)) / 7.0;
+		vec3 leaf = greens(v);
+		vec3 sea = mix(blue.rgb * 0.75, min(blue.rgb * 1.2, vec3(1.0)), clamp(v + 0.1, 0.0, 1.0));
+		// the share of the other colour round about, in quarters, dithered
+		float k = (is_green(c) ? b : g) / max(1.0, g + b) * 0.9;
+		k = floor(k * 4.0 + bayer(q + 2.0)) / 4.0;
+		o = vec4(is_green(c) ? mix(leaf, sea, k) : mix(sea, leaf, k), c.a);
+	} else if (shade_yellow && same(c, yellow)) {
+		// its hide: lit along its tops, darker underneath, mottled and scaled
+		vec2 r = vec2(4.0);
+		for (int d = 1; d <= 3; d++) {
+			if (r.x > 3.0 && !same(px(t, p - ivec2(0, d)), yellow)) r.x = float(d);
+			if (r.y > 3.0 && !same(px(t, p + ivec2(0, d)), yellow)) r.y = float(d);
+		}
+		float v = 0.5 + 0.3 * (1.0 - min(r.x - 1.0, 3.0) / 3.0) - 0.3 * (1.0 - min(r.y - 1.0, 2.0) / 2.0);
+		v += (fbm(q * vec2(0.3, 0.45)) - 0.5) * 0.3;
+		float scale = noise(q * vec2(0.5, 0.7));
+		if (scale > 0.8) v -= 0.12;
+		v = floor(v * 7.0 + bayer(q)) / 7.0;
+		o = vec4(yellows(v), c.a);
+	} else if (shade_rock && is_rock(c)) {
+		float light = 0.0;
+		for (int dy = -1; dy <= 1; dy++)
+			for (int dx = -2; dx <= 2; dx++)
+				light += same(px(t, p + ivec2(dx, dy)), rock_a) ? 1.0 : 0.0;
+		vec2 r = reach(t, p, 1);
+		float v = 0.22 + 0.4 * light / 15.0;
+		v += 0.28 * max(0.0, 1.0 - (r.x - 1.0) / 3.0) - 0.16 * max(0.0, 1.0 - (r.y - 1.0) / 2.0);
+		v += (fbm(q * vec2(0.14, 0.2)) - 0.5) * 0.3;
+		float crack = 1.0 - abs(noise(q * vec2(0.07, 0.16) + vec2(5.0, 1.0)) * 2.0 - 1.0);
+		if (crack > 0.94) v -= 0.22;
+		else if (crack > 0.9) v += 0.06;
+		v = floor(v * 7.0 + bayer(q)) / 7.0;
+		o = vec4(browns(v), c.a);
+	}
+	return o;
+}
 
 void fragment() {
 	vec2 f = UV * vec2(160.0, 160.0);
@@ -78,6 +193,8 @@ void fragment() {
 	}
 	if (water.a > 0.0 && same(c, water))
 		c.a = 0.0;
+	else
+		c = shade(TEXTURE, p, floor(UV * vec2(320.0, 160.0)), c);
 	COLOR = c;
 }
 """
@@ -94,6 +211,14 @@ func setup(level: LevelData) -> void:
 	m.shader = Shader.new()
 	m.shader.code = SHADER
 	m.set_shader_parameter("water", _water)
+	var kinds: Array = settings.get("hires_shade", [])
+	m.set_shader_parameter("shade_green", "green" in kinds)
+	m.set_shader_parameter("shade_rock", "rock" in kinds)
+	m.set_shader_parameter("shade_yellow", "yellow" in kinds)
+	m.set_shader_parameter("yellow", C64Sprites.PALETTE[7])
+	var pal := C64Sprites.PALETTE
+	for k in [["green_a", 5], ["green_b", 13], ["blue", 3], ["rock_a", 8], ["rock_b", 9]]:
+		m.set_shader_parameter(k[0], pal[k[1]])
 	material = m
 	var path := "res://v2/hires/%s.json" % level.name
 	if not _screens.is_empty() and FileAccess.file_exists(path):
@@ -114,8 +239,14 @@ func setup(level: LevelData) -> void:
 				_only[int(a.screen)][cell] = true
 
 
+## Does this redraw `cell` (32-pixel cell of the map) on `screen`? Ground leaves those.
+func covers(screen: int, cell: Vector2i) -> bool:
+	return Smooth.enabled and screen in _screens and (not _only.has(screen) or _only[screen].has(cell))
+
+
 func tick(map: TileMapLayer, screen: int) -> void:
 	_clock += 1
+	(material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)
 	visible = Smooth.enabled and screen in _screens and map.tile_set != null
 	if not visible:
 		_key = []

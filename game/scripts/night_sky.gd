@@ -139,7 +139,25 @@ func _build(map: TileMapLayer) -> void:
 				# see-through pixels show the black behind the tiles: sky too
 				if b[1] == null or c.a < 0.5 or c.is_equal_approx(b[1]):
 					img.set_pixel(x, y, Color.WHITE)
-	_mask.set_image(img)
+	# the sky's colour dithered with another (far mountains) isn't open sky: it stays
+	var open := img.duplicate() as Image
+	for y in SIZE.y:
+		for x in SIZE.x:
+			if img.get_pixel(x, y).a < 0.5:
+				continue
+			# open sky has more of it beside and above or below: dither and lines don't
+			var across := 0
+			var down := 0
+			for d in [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var q: Vector2i = Vector2i(x, y) + d
+				if q.x < 0 or q.y < 0 or q.x >= SIZE.x or q.y >= SIZE.y or img.get_pixelv(q).a > 0.5:
+					if d.y == 0:
+						across += 1
+					else:
+						down += 1
+			if across == 0 or down == 0:
+				open.set_pixel(x, y, Color.TRANSPARENT)
+	_mask.set_image(open)
 
 
 func _draw() -> void:

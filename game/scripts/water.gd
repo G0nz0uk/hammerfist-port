@@ -251,6 +251,16 @@ func _build(map: TileMapLayer, screen: int) -> void:
 					img.set_pixel(x, y, c)
 					if c.is_equal_approx(colour) and not (b[4] as Array).any(func(d): return d.has_point(Vector2i(x, y))):
 						wet[Vector2i(x, y)] = true
+		# open water has more of it beside and above or below: its colour dithered or in
+		# lines with another (the far ridges under the sea) is scenery
+		var lone := []
+		for q in wet:
+			var across: bool = wet.has(q + Vector2i(2, 0)) or wet.has(q - Vector2i(2, 0))
+			var down: bool = wet.has(q + Vector2i(0, 1)) or wet.has(q - Vector2i(0, 1))
+			if not (across and down):
+				lone.append(q)
+		for q in lone:
+			wet.erase(q)
 		# only stretches of water: the odd pixels of its colour in the scenery round it
 		# (shading on a wall) stay as they are; and none in the box's "dry" rects (scenery
 		# of the water's colour joined to it: the plant monster's shadows)
