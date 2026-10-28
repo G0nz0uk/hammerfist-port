@@ -298,6 +298,8 @@ func _fg_update() -> void:
 	var pal := C64Sprites.PALETTE
 	var clear := Color(0, 0, 0, 0)
 	for cell: int in _fg_dirty:
+		if cell < 200 or cell >= 1000:
+			continue                            # (a lift's shaft can run on past the bottom)
 		var v: Array = _char_at(cell)
 		var code := int(v[0])
 		var colour := int(v[1]) & 15
