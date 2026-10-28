@@ -16,6 +16,8 @@ const EARTH := [11, 12, 15]     # and bare ground
 const ROCK := [8, 9]            # and rock
 
 var _boxes := {}                # screen -> [Rect2i, ...]
+var _metal := {}                # screen -> [Rect2i, ...]: boxes of machinery (ground.json "metal")
+const METAL := [3, 5, 8, 13]    # the colours shaded as metal in those
 var _mask := ImageTexture.new()
 var _here := []
 var _clock := 0
@@ -58,6 +60,7 @@ int code(vec4 c) { return int(round(c.a * 8.0)); }
 bool grass(vec4 c) { return code(c) == 8; }
 bool earth(vec4 c) { return code(c) == 2 || code(c) == 3; }
 bool rock(vec4 c) { return code(c) == 4 || code(c) == 5; }
+bool metal(vec4 c) { return code(c) == 6 || code(c) == 7; }
 bool front(vec4 c) { return code(c) == 8 || code(c) % 2 == 1; }
 
 vec3 greens(float v) {
@@ -97,6 +100,29 @@ void fragment() {
 		v = floor(v * 7.0 + bayer(p)) / 7.0;
 		col = greens(v);
 		a = part == 1 ? 1.0 : 0.0;
+	} else if (metal(e)) {
+		// machinery: its own colour smoothed and shaded, lit along its tops with a shine,
+		// darker underneath, in 8 shades
+		float lum = 0.0;
+		float n = 0.0;
+		for (int dy = -1; dy <= 1; dy++)
+			for (int dx = -2; dx <= 2; dx++) {
+				vec4 o = at(TEXTURE, p + vec2(float(dx), float(dy)));
+				if (metal(o)) { lum += dot(o.rgb, vec3(0.3, 0.59, 0.11)); n += 1.0; }
+			}
+		float base = dot(e.rgb, vec3(0.3, 0.59, 0.11));
+		float down = 4.0, up = 4.0;
+		for (int d = 1; d <= 3; d++) {
+			if (down > 3.0 && !metal(at(TEXTURE, p - vec2(0.0, float(d))))) down = float(d);
+			if (up > 3.0 && !metal(at(TEXTURE, p + vec2(0.0, float(d))))) up = float(d);
+		}
+		float v = 0.5 + (lum / max(n, 1.0) - base) * 0.8;
+		v += 0.3 * max(0.0, 1.0 - (down - 1.0) / 3.0) - 0.25 * max(0.0, 1.0 - (up - 1.0) / 2.0);
+		v = floor(v * 7.0 + bayer(p)) / 7.0;
+		col = e.rgb * (0.45 + v * 0.95);
+		if (down < 1.5 && hash(vec2(floor(p.x / 3.0), p.y)) > 0.6)
+			col = mix(col, vec3(1.0), 0.35);           // the shine on its top edge
+		a = front(e) == (part == 1) ? 1.0 : 0.0;
 	} else if (rock(e)) {
 		// the two browns' dither smoothed into the rock's form, lit from above: a bright
 		// rim along its tops, darker underneath, grain, and cracks running through it
@@ -172,6 +198,7 @@ func setup(level: LevelData) -> void:
 			_grass = mine[k]
 		elif k.is_valid_int():
 			_boxes[int(k)] = mine[k].map(func(b): return Rect2i(b[0], b[1], b[2], b[3]))
+			_metal[int(k)] = mine[k].filter(func(b): return b.size() > 4 and b[4] == "metal") 				.map(func(b): return Rect2i(b[0], b[1], b[2], b[3]))
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
 	m.shader.code = SHADER
@@ -223,7 +250,17 @@ func _build_cell(cell: Vector2i, at: Vector2i, covered: bool) -> void:
 	if at.x < 0 or covered or inside.is_empty():
 		_img.fill_rect(r, Color.TRANSPARENT)
 		return
-	_img.blit_rect(_classified(at), Rect2i(Vector2i.ZERO, Vector2i(TILE, TILE)), r.position)
+	var metal: Array = _metal.get(_screen, []).filter(func(b): return (b as Rect2i).intersects(r))
+	if not metal.is_empty():
+		_img.blit_rect(_classified(at, true), Rect2i(Vector2i.ZERO, Vector2i(TILE, TILE)), r.position)
+		if not metal.any(func(b): return (b as Rect2i).encloses(r)):
+			var ground := _classified(at)
+			for y in range(r.position.y, r.end.y):
+				for x in range(r.position.x, r.end.x):
+					if not metal.any(func(b): return (b as Rect2i).has_point(Vector2i(x, y))):
+						_img.set_pixel(x, y, ground.get_pixel(x - r.position.x, y - r.position.y))
+	else:
+		_img.blit_rect(_classified(at), Rect2i(Vector2i.ZERO, Vector2i(TILE, TILE)), r.position)
 	if not inside.any(func(b): return (b as Rect2i).encloses(r)):
 		for y in range(r.position.y, r.end.y):
 			for x in range(r.position.x, r.end.x):
@@ -233,15 +270,16 @@ func _build_cell(cell: Vector2i, at: Vector2i, covered: bool) -> void:
 
 ## A tile's pixels as the mask has them (colour, and what it is in the alpha), worked out
 ## once per tile and screen colours.
-func _classified(at: Vector2i) -> Image:
+func _classified(at: Vector2i, machinery := false) -> Image:
 	var colours: Array = _level.data.screens[_screen].colours
-	var key := [_tiles_of, at, colours]
+	var key := [_tiles_of, at, colours, machinery]
 	if _tile_cache.has(key):
 		return _tile_cache[key]
 	var pal := C64Sprites.PALETTE
 	var green := _grass.map(func(i): return pal[i])
 	var earth := EARTH.map(func(i): return pal[i])
 	var rock := ROCK.map(func(i): return pal[i])
+	var metal := METAL.map(func(i): return pal[i])
 	# the C64 draws its foreground colours (all but the background's two) over the sprites
 	var back := [pal[int(colours[0])], pal[int(colours[1])]]
 	var img := Image.create(TILE, TILE, false, Image.FORMAT_RGBA8)
@@ -251,7 +289,10 @@ func _classified(at: Vector2i) -> Image:
 			if c.a < 0.5:
 				continue
 			var fg := 0 if back.any(func(g): return c.is_equal_approx(g)) else 1
-			if green.any(func(g): return c.is_equal_approx(g)):
+			if machinery:
+				if metal.any(func(g): return c.is_equal_approx(g)):
+					img.set_pixel(x, y, Color(c, (6 + fg) / 8.0))
+			elif green.any(func(g): return c.is_equal_approx(g)):
 				img.set_pixel(x, y, Color(c, 1.0))
 			elif rock.any(func(g): return c.is_equal_approx(g)):
 				img.set_pixel(x, y, Color(c, (4 + fg) / 8.0))

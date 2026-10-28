@@ -1,5 +1,5 @@
 {
-	"_about": "v2: grass and bare ground outdoors (scripts/ground.gd). level -> screen -> [[x, y, w, h], ...] in map pixels; inside each box the C64's greens (5, 13) become shaded grass with blades along its top, its greys (11, 12, 15) soft ground with grit and pebbles, its browns (8, 9) rock.",
+	"_about": "v2: grass and bare ground outdoors (scripts/ground.gd). level -> screen -> [[x, y, w, h], ...] in map pixels; inside each box the C64's greens (5, 13) become shaded grass with blades along its top, its greys (11, 12, 15) soft ground with grit and pebbles, its browns (8, 9) rock. A box [x, y, w, h, 'metal'] is machinery: its colours 3, 5, 8, 13 shaded as metal (lit tops with a shine, darker undersides).",
 	"level4": {
 		"0": [
 			[
@@ -91,6 +91,17 @@
 				0,
 				320,
 				160
+			]
+		]
+	},
+	"level1": {
+		"0": [
+			[
+				52,
+				8,
+				192,
+				122,
+				"metal"
 			]
 		]
 	}
