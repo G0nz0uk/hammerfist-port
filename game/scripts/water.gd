@@ -125,13 +125,25 @@ void fragment() {
 		float g = fract(sin(dot(p + floor(time * 5.0), vec2(12.9898, 78.233))) * 43758.5453);
 		if (g > 0.996 && w > 0.3) col = vec3(0.95, 0.97, 1.0);
 		if (own.a < 0.95) {
-			// at night: near black, the ripples only catching the light in white specks
-			// that run with them and glitter
-			float n = fract(sin(dot(p + vec2(floor(time * 4.0) * 7.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+			// at night: near black and still, with the odd ripple: a short line of light
+			// here and there that drifts, brightens and fades, like a lake at night
 			col = own.rgb * 0.08 + vec3(0.01, 0.01, 0.03);
-			if (w > 0.55 && n > 0.86) col = vec3(0.92, 0.94, 1.0);
-			else if (w > 0.35 && n > 0.93) col = vec3(0.45, 0.48, 0.6);
-			else if (w < -0.6 && n > 0.985) col = vec3(0.25, 0.26, 0.35);
+			vec2 cell = vec2(28.0, 7.0);
+			for (int k = 0; k < 2; k++) {
+				vec2 q = p + vec2(float(k) * 14.0 + time * 1.5, float(k) * 3.0);
+				vec2 id = floor(q / cell);
+				float r = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453);
+				float life = fract(time * (0.08 + 0.06 * r) + r * 7.0);   // each ripple's own time
+				float on = r < 0.18 ? sin(life * 3.14159) : 0.0;
+				vec2 f = q - id * cell;
+				float len = 3.0 + floor(fract(r * 37.0) * 9.0);
+				float x0 = floor(4.0 + fract(r * 53.0) * 12.0);
+				if (on > 0.25 && floor(f.y) == 3.0 && f.x >= x0 && f.x < x0 + len) {
+					float edge = min(f.x - x0, x0 + len - 1.0 - f.x);   // dimmer at its ends
+					float b = on * (edge < 1.0 ? 0.45 : 1.0);
+					col = mix(col, vec3(0.85, 0.88, 1.0), b > 0.7 ? 0.9 : 0.4);
+				}
+			}
 		}
 		COLOR = vec4(col, a);
 	} else {
