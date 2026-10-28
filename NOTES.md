@@ -210,6 +210,22 @@ back to this v2 list.
   flash and gone with it (see the pods item above). Shade them with a few steps up
   from black instead of flat black, so they read as shadow, not holes.
 
+### v2 state, 2026-10-28 (end of day)
+- Owner's template: level 1 screen 3 (index 2) is "perfect" (water, walls). Loves the
+  cracks and dents of the wall texture (Shade wall_texture, same as the rocks').
+- Every screen in the game's own pixels (Shade splits fat pixels, LevelState's foreground
+  too); screens.json: plain_patterns (spots out first, Shade DESPOT), finest (window-pixel
+  smoothing: level 1's capsule tops), soften (level 4's gun barrels), hires / hires_cells /
+  hires_shade (monsters: in-betweens; shading green / rock / yellow, none on level 4's face).
+- Ground (ground.json): grass, earth, rock, metal / city boxes; Water kinds deep, surface,
+  night, puddle; NightSky boxes (own-colour boxes are all sky); Lifts drawn anew.
+- Levels 2 and 3 are under the sea (deep water); level 4 has night skies.
+- Reverted at the owner's request: painted portraits, enemies' window-pixel smoothing.
+  Kept: the status bar's gold frames and glass meters.
+- Open: new portraits (owner to choose: I draw them, or they supply art - not the
+  example image's art); level 3's brick screens to judge again against level 1; the big
+  gun's base; how the rest of level 4 reads.
+
 ## Running it
 - Open Godot 4.7.2, import `game/project.godot`, press F5.
 - Title screen (credits / high scores alternate) → any key → play level 1;
