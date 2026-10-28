@@ -96,6 +96,8 @@ func tick() -> void:
 	for a in actors:
 		if a:
 			a.present()
+			if a.ai_routine in VEHICLES.get(level.name, []):
+				_v2_vehicle(a)
 
 
 # --- spawning ($87D3, $A38F, $A920) ---
@@ -1352,6 +1354,92 @@ func draw_actor(a: Actor) -> void:
 		a.hit_time -= 1
 
 
+## v2: vehicles (level 4 screen 0's tank, $A24A): the C64 slides one picture along. v2
+## rolls its tracks (the bottom rows of its picture shift as it goes), rocks it a pixel
+## on the move, and puffs exhaust from the back and dust from the tracks.
+const VEHICLES := {"level4": [0xA24A]}
+const TREAD_ROWS := 6
+var _treads := {}           # [texture, phase, first row, last row, mirrored] -> texture
+var _tread_base := {}       # a rolled texture -> the frame's own
+
+
+func _v2_vehicle(a: Actor) -> void:
+	if not Smooth.enabled or not is_instance_valid(a.view) or a.state >= 0xF0 or not a.view.visible:
+		return
+	var x := a.x + a.v2_glide_x()
+	var d := 0.0 if is_nan(a.v2_last_x) else x - a.v2_last_x
+	a.v2_last_x = x
+	if absf(d) > 8:
+		d = 0.0                                       # a jump, not a roll
+	a.v2_travel += d
+	var moving := absf(d) > 0.01
+	var phase := posmod(int(floorf(a.v2_travel)), 4)
+	var box := Rect2()
+	var any := false
+	for sp in a.view.get_children():
+		var s := sp as Sprite2D
+		if s == null or not s.visible or s.texture == null:
+			continue
+		var base: Texture2D = _tread_base.get(s.texture, s.texture)
+		var used := Rect2(base.get_image().get_used_rect())
+		if used.size == Vector2.ZERO:
+			continue
+		var r := Rect2(s.global_position + used.position, used.size)
+		box = r if not any else box.merge(r)
+		any = true
+	if not any:
+		return
+	var bottom := box.end.y
+	for sp in a.view.get_children():
+		var s := sp as Sprite2D
+		if s == null or not s.visible or s.texture == null:
+			continue
+		var base: Texture2D = _tread_base.get(s.texture, s.texture)
+		var y0 := clampi(int(bottom - TREAD_ROWS - s.global_position.y), 0, base.get_height())
+		var y1 := clampi(int(bottom - s.global_position.y), 0, base.get_height())
+		s.texture = base if y0 >= y1 else _tread(base, phase, y0, y1, s.flip_h)
+	if moving and (a.v2_travel as float) - floorf(a.v2_travel / 6.0) * 6.0 < 3.0:
+		a.view.position.y -= 1                        # rocking on its tracks
+	if debris == null:
+		return
+	var back := box.end.x - 6 if a.facing & 1 == 0 else box.position.x + 6
+	var out := 1.0 if a.facing & 1 == 0 else -1.0
+	if clock % 9 == 0:
+		debris.puff(Vector2(back, box.position.y + 8), Vector2(out * 0.2, -0.4),
+			Color(0.14, 0.13, 0.13, 0.75), 60, 3.0)
+	if moving and clock % 3 == 0:
+		debris.puff(Vector2(randf_range(box.position.x + 4, box.end.x - 4), bottom - 1),
+			Vector2(randf_range(-0.3, 0.3), -0.15), Color(0.45, 0.42, 0.34, 0.6), 22)
+
+
+## Rows y0..y1 of a frame shifted along by `phase` within their own pixels: the track rolls.
+func _tread(base: Texture2D, phase: int, y0: int, y1: int, mirrored: bool) -> Texture2D:
+	var key := [base, phase, y0, y1, mirrored]
+	if _treads.has(key):
+		return _treads[key]
+	var img := base.get_image()
+	img.convert(Image.FORMAT_RGBA8)
+	var out := img.duplicate() as Image
+	var shift := -phase if mirrored else phase
+	for y in range(y0, y1):
+		var l := -1
+		var r := -1
+		for x in img.get_width():
+			if img.get_pixel(x, y).a > 0.5:
+				if l < 0:
+					l = x
+				r = x
+		if l < 0 or r - l < 3:
+			continue
+		var n := r - l + 1
+		for x in range(l, r + 1):
+			out.set_pixel(x, y, img.get_pixel(l + posmod(x - l - shift, n), y))
+	var tex := ImageTexture.create_from_image(out)
+	_treads[key] = tex
+	_tread_base[tex] = base
+	return tex
+
+
 ## v2: an enemy's death, from a picture of how it looked as it died. People (the soldier
 ## routine, $9566) fall over and their explosion isn't shown; everything else breaks up.
 var debris: Debris
@@ -1432,6 +1520,11 @@ class Actor:
 	var _pivot := 0.0                    # screen x of the actor's middle
 	var _turn_t := 99                    # frames into a turn (past TURN: none)
 	var v2_body := false                 # v2: died as a person; the body falls instead
+	var v2_travel := 0.0                 # v2 vehicles: how far it has rolled (its tracks)
+	var v2_last_x := NAN
+
+	func v2_glide_x() -> float:
+		return _off.x
 	## The squash of a turn, frame by frame: the new facing seen from behind, flattened
 	## to a line, then opened out.
 	const TURN := [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75]

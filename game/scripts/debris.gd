@@ -297,7 +297,31 @@ func body(img: Image, at: Vector2, human: bool, away: int) -> void:
 			_chunks.append([s, vel, randf_range(-0.35, 0.35), 0, false])
 
 
+## v2: puffs of smoke and dust (a vehicle's exhaust, what its tracks kick up): [position,
+## velocity, colour, age, life, size]. They drift, grow a little and fade.
+var _puffs := []
+
+
+func puff(at: Vector2, vel: Vector2, colour: Color, life: int, size := 1.0) -> void:
+	if Smooth.enabled and _puffs.size() < 120:
+		_puffs.append([at, vel, colour, 0, life, size])
+
+
+func _tick_puffs() -> void:
+	var keep := []
+	for p in _puffs:
+		p[3] += 1
+		if p[3] < p[4]:
+			p[0] += p[1]
+			p[1] *= 0.96
+			keep.append(p)
+	_puffs = keep
+
+
 func tick() -> void:
+	_tick_puffs()
+	if not _puffs.is_empty():
+		queue_redraw()
 	_tick_bodies()
 	_tick_chunks()
 	_tick_spots()
@@ -496,6 +520,12 @@ func _draw() -> void:
 		if s[3] > LIFE - FADE:
 			c.a *= float(LIFE - s[3]) / FADE
 		draw_rect(Rect2(s[0].round(), Vector2(BLOCK, BLOCK)), c)
+	for p in _puffs:
+		var k: float = float(p[3]) / p[4]
+		var size := roundf(p[5] * (1.0 + k * 1.5))
+		var c: Color = p[2]
+		c.a *= 1.0 - k
+		draw_rect(Rect2((p[0] as Vector2).round(), Vector2(size, size)), c)
 
 
 ## The y of a floor line crossed going from `a` down to `b` (screen pixels), or -1.

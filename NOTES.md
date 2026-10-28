@@ -113,6 +113,12 @@ back to this v2 list.
   (6/6), the default (6/32: pixelated ocean, blended shading - the owner's pick,
   2026-10-28), 32/32, 64/64. Shade (scripts/shade.gd) blends the scenery's two-colour
   line and checker patterns on every screen. Test options --water-shades, --shade-shades.
+- Owner 2026-10-28, level 4 screen 0 as the example, "all screens need these sort of
+  touches": water animated (water.json kind "surface" for water seen from above ground),
+  electricity like level 1's (arcs.json, per level), skies in 32 colours with stars and
+  the Milky Way (NightSky, v2/sky.json), vehicles animated (Actors.VEHICLES: rolling
+  tracks, rocking, exhaust, dust). Done for level 4 screen 0; the other screens to go
+  through one by one.
 - Electricity lights the shadows (owner 2026-10-28): each arc bolt throws a banded light
   (Arcs._flash, 72 px) that is strongest on dark pixels and flickers with the bolt.
 - The three pods on level 1's first screen: their dark shadows stay black. Let the arcs
