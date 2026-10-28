@@ -57,16 +57,19 @@
 			"rock",
 			"yellow"
 		],
-		"water": 6
+		"water": 6,
+		"plain_patterns": [
+			5,
+			6,
+			7
+		]
 	},
 	"level4": {
 		"hires": [
 			7
 		],
 		"hires_cells": "animated",
-		"hires_shade": [
-			"rock"
-		],
+		"hires_shade": [],
 		"plain_patterns": [
 			4,
 			5
