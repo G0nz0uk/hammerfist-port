@@ -29,6 +29,7 @@ var debug_lines := false
 var foreground := Foreground.new()     # v2: pillars in front of the sprites
 var debris := Debris.new()             # v2: shards of what gets smashed
 var displays := Displays.new()         # v2: computer screens that show something
+var water := Water.new()               # v2: the ocean outside the windows
 var arcs := Arcs.new()                 # v2: electric arcs
 var lights := Lights.new()             # v2: shadows under the sprites, glows over them
 
@@ -57,8 +58,11 @@ func _ready() -> void:
 	add_child(foreground)
 	move_child(foreground, actors.get_index() + 1)
 	foreground.setup(level)
+	add_child(water)
+	move_child(water, map.get_index() + 1)
+	water.setup(level)
 	add_child(displays)
-	move_child(displays, map.get_index() + 1)
+	move_child(displays, water.get_index() + 1)
 	displays.setup(level, actors.mem)
 	add_child(arcs)
 	move_child(arcs, displays.get_index() + 1)
@@ -112,7 +116,7 @@ func _ready() -> void:
 	# (added deferred, for sprites behind the scenery), or it covers them with the C64's
 	# picture (the tape reels on level 1 screen 1); sprites in front stay above (z 1)
 	(func():
-		for n in [displays, arcs]:
+		for n in [water, displays, arcs]:
 			n.get_parent().move_child(n, -1)).call_deferred()
 
 
@@ -219,6 +223,7 @@ func _physics_process(_delta: float) -> void:
 	foreground.sync(map)
 	debris.floors = level.screen(screen).walls.floors   # live: doors and lifts move them
 	debris.tick()
+	water.tick(map, screen)
 	displays.floors = debris.floors
 	displays.tick(map)
 	arcs.tick(map, screen)

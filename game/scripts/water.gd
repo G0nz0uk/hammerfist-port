@@ -1,0 +1,231 @@
+class_name Water
+extends Node2D
+## v2: the ocean outside level 1's windows comes alive. Inside the boxes of v2/water.json,
+## the pixels of the water colour (v2/screens.json "water") are redrawn as deep water:
+## lighter near the top, dark at the bottom, in dithered bands, with light shafts and
+## rippling light from the surface. Fish, specks, bubbles and swaying weed are drawn by
+## `_life`, clipped to the water pixels, so they pass behind the window frames.
+
+const DATA := "res://v2/water.json"
+const TILE := 32
+const SIZE := Vector2i(320, 160)
+
+var _boxes := {}            # screen -> [[Rect2i, bed], ...]
+var _colour := Color.TRANSPARENT
+var _shown := []            # [tile set, screen, map position, cells] the mask was made for
+var _mask := ImageTexture.new()
+var _life := Node2D.new()
+var _clock := 0
+var _fish := []             # [y, speed, phase, kind, colour, start x, school]
+var _bubbles := []          # [x, bottom, top, phase, speed]
+var _weed := []             # [base, height, phase, colour]
+var _specks := []           # [x, y, phase]
+var _here := []             # the current screen's boxes
+
+const FISH := {             # facing right; # body, o belly, e eye
+	"small": ["#.###.", "######", "#.ooo."],
+	"medium": ["......###.", "#...######", "##.#####e#", "#...oooooo", "......oo.."],
+	"big": ["...........#####......", "#.......##########....", "###..##############e##",
+		"#.......oooooooooooo..", "...........ooo........"],
+}
+const FISH_COLOURS := [
+	[Color8(0x1c, 0x1a, 0x4c), Color8(0x2e, 0x30, 0x6c)],      # dark, far off
+	[Color8(0x8a, 0x9c, 0xc8), Color8(0xd8, 0xe4, 0xf0)],      # silver
+	[Color8(0xd8, 0x80, 0x30), Color8(0xf0, 0xd0, 0x70)],      # orange
+	[Color8(0x40, 0x9c, 0x90), Color8(0x9a, 0xd8, 0xc0)],      # teal
+]
+const WEED_COLOURS := [Color8(0x1e, 0x50, 0x38), Color8(0x2c, 0x6c, 0x40), Color8(0x18, 0x3c, 0x40)]
+
+const SHADER := """
+shader_type canvas_item;
+uniform float time;
+uniform vec3 c0 : source_color;
+uniform vec3 c1 : source_color;
+uniform vec3 c2 : source_color;
+uniform vec3 c3 : source_color;
+uniform vec3 c4 : source_color;
+uniform vec3 c5 : source_color;
+
+float bayer(vec2 p) {
+	int x = int(mod(p.x, 4.0));
+	int y = int(mod(p.y, 4.0));
+	int m[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+	return (float(m[y * 4 + x]) + 0.5) / 16.0;
+}
+
+void fragment() {
+	float a = texture(TEXTURE, UV).a;
+	vec2 p = floor(UV * vec2(320.0, 160.0));
+	float depth = p.y / 160.0;
+	float v = 0.66 - depth * 0.7;
+	// shafts of light slanting down from the surface, slowly moving
+	float s = p.x + p.y * 0.45;
+	float ray = (sin(s * 0.07 + time * 0.35) * 0.5 + 0.5) * (sin(s * 0.023 - time * 0.21) * 0.5 + 0.5);
+	v += pow(ray, 3.0) * 0.26 * (1.0 - depth);
+	// light rippling down from the surface, near the top
+	float c = sin(p.x * 0.19 + time * 1.1 + sin(p.y * 0.23 + time * 0.7) * 1.6)
+		+ sin(p.y * 0.31 - time * 0.8 + sin(p.x * 0.13 - time * 0.5) * 1.4);
+	float caustic = (1.0 - smoothstep(0.0, 0.35, abs(c))) * max(0.0, 1.0 - depth * 2.2);
+	v += caustic * 0.16;
+	float level = clamp(floor(v * 5.0 + bayer(p)), 0.0, 5.0);
+	vec3 col = level < 1.0 ? c0 : level < 2.0 ? c1 : level < 3.0 ? c2 : level < 4.0 ? c3 : level < 5.0 ? c4 : c5;
+	COLOR = vec4(col, a);
+}
+"""
+
+
+func setup(level: LevelData) -> void:
+	var settings: Dictionary = JSON.parse_string(
+		FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
+	if settings.has("water"):
+		_colour = C64Sprites.PALETTE[int(settings.water)]
+	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
+	var mine: Dictionary = all.get(level.name, {})
+	for k in mine:
+		_boxes[int(k)] = mine[k].map(func(b): return [Rect2i(b[0], b[1], b[2], b[3]),
+			b.size() > 4 and b[4]])
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = SHADER
+	var ramp := [Color8(0x10, 0x0e, 0x36), Color8(0x1e, 0x1a, 0x58), Color8(0x35, 0x28, 0x79),
+		Color8(0x34, 0x40, 0x96), Color8(0x3a, 0x62, 0xb0), Color8(0x6c, 0xa4, 0xd8)]
+	for i in ramp.size():
+		m.set_shader_parameter("c%d" % i, ramp[i])
+	material = m
+	clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	_life.draw.connect(_draw_life)
+	add_child(_life)
+
+
+func tick(map: TileMapLayer, screen: int) -> void:
+	_clock += 1
+	_here = _boxes.get(screen, [])
+	visible = Smooth.enabled and not _here.is_empty() and _colour.a > 0
+	if not visible:
+		return
+	position = map.position
+	var now := [map.tile_set, screen]
+	for cell in map.get_used_cells():
+		now.append(map.get_cell_atlas_coords(cell))
+	if now != _shown:
+		_shown = now
+		_build(map, screen)
+	(material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)
+	queue_redraw()
+	_life.queue_redraw()
+
+
+func _build(map: TileMapLayer, screen: int) -> void:
+	var img := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
+	var atlas := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+	for b in _here:
+		var r: Rect2i = b[0]
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				var at := map.get_cell_atlas_coords(Vector2i(x, y) / TILE)
+				if at.x >= 0 and atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE).is_equal_approx(_colour):
+					img.set_pixel(x, y, Color.WHITE)
+	_mask.set_image(img)
+	_populate(img, screen)
+
+
+## What lives on this screen: the same every time it is shown.
+func _populate(img: Image, screen: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242 + screen
+	_fish.clear()
+	_bubbles.clear()
+	_weed.clear()
+	_specks.clear()
+	var top := SIZE.y
+	var bottom := 0
+	for b in _here:
+		top = mini(top, (b[0] as Rect2i).position.y)
+		bottom = maxi(bottom, (b[0] as Rect2i).end.y)
+	# fish swim right across the screen and only show through the water
+	for k in rng.randi_range(5, 8):
+		var kind: String = ["small", "small", "small", "medium", "medium", "big"][rng.randi() % 6]
+		var far := kind == "big" or rng.randf() < 0.3
+		_fish.append([rng.randf_range(top + 3, bottom - 6),
+			rng.randf_range(0.12, 0.35) * (1 if rng.randf() < 0.5 else -1) * (0.5 if far else 1.0),
+			rng.randf() * TAU, kind,
+			FISH_COLOURS[0] if far else FISH_COLOURS[rng.randi_range(1, 3)],
+			rng.randf_range(0, 600), rng.randi_range(1, 5) if kind == "small" else 1])
+	for b in _here:
+		var r: Rect2i = b[0]
+		for k in maxi(1, r.size.x / 50):
+			_bubbles.append([rng.randf_range(r.position.x + 2, r.end.x - 2), r.end.y,
+				r.position.y, rng.randf() * TAU, rng.randf_range(0.25, 0.5)])
+		for k in r.size.x * r.size.y / 120:
+			_specks.append([rng.randf_range(r.position.x, r.end.x), rng.randf_range(r.position.y, r.end.y),
+				rng.randf() * TAU])
+		if b[1]:                                    # the seabed: weed
+			var x := r.position.x + rng.randi_range(0, 4)
+			while x < r.end.x:
+				_weed.append([Vector2(x, r.end.y), rng.randf_range(0.25, 0.7) * r.size.y,
+					rng.randf() * TAU, WEED_COLOURS[rng.randi() % WEED_COLOURS.size()]])
+				x += rng.randi_range(3, 9)
+
+
+func _draw() -> void:
+	draw_texture(_mask, Vector2.ZERO)
+
+
+func _draw_life() -> void:
+	var t := _clock / 50.0
+	for s in _specks:                               # drifting specks
+		var p := Vector2(fposmod(s[0] + t * 1.5 + sin(t * 0.4 + s[2]) * 3, SIZE.x),
+			fposmod(s[1] + sin(t * 0.3 + s[2] * 2) * 4 - t * 0.6, SIZE.y)).floor()
+		_life.draw_rect(Rect2(p, Vector2.ONE), Color(0.6, 0.75, 0.9, 0.25 + 0.15 * sin(t + s[2])))
+	for w in _weed:                                 # weed swaying with the current
+		var base: Vector2 = w[0]
+		var h: float = w[1]
+		var p := base
+		for k in int(h):
+			var f := k / h
+			p = base + Vector2(sin(t * 0.9 + w[2] - f * 1.6) * f * f * h * 0.35, -k)
+			var c: Color = w[3] if k % 5 != 2 else (w[3] as Color).lightened(0.25)
+			_life.draw_rect(Rect2(p.floor(), Vector2.ONE), c)
+			if k % 4 == 1 and f > 0.2:                  # leaves
+				var side := 1.0 if k % 8 == 1 else -1.0
+				_life.draw_rect(Rect2(p.floor() + Vector2(side, 0), Vector2.ONE), c)
+	for f in _fish:
+		var kind: String = f[3]
+		var shape: Array = FISH[kind]
+		var w: int = (shape[0] as String).length()
+		var speed: float = f[1]
+		var span := SIZE.x + w * 2 + 40
+		for n in int(f[6]):                         # a school swims together
+			var x := fposmod(f[5] + _clock * speed + n * 9, span) - w - 20
+			if speed < 0:
+				x = SIZE.x - x - w
+			var y: float = f[0] + sin(t * 0.8 + f[2] + n) * 2.5 + (n % 2) * 4 - n
+			_draw_fish(Vector2(x, y).floor(), shape, speed < 0, f[4])
+	for b in _bubbles:                              # bubbles rising and wobbling
+		var rise: float = b[1] - b[2]
+		for n in 3:
+			var h := fposmod(_clock * b[4] + n * rise / 3 + b[3] * 20, rise)
+			var p := Vector2(b[0] + sin(t * 3 + b[3] + n) * 1.5, b[1] - h).floor()
+			var c := Color(0.75, 0.88, 1.0, 0.7 * (0.4 + 0.6 * h / rise))
+			if (n + int(b[3] * 3)) % 3 == 0:            # a bigger one: a ring
+				_life.draw_rect(Rect2(p + Vector2(-1, 0), Vector2(1, 1)), c)
+				_life.draw_rect(Rect2(p + Vector2(1, 0), Vector2(1, 1)), c)
+				_life.draw_rect(Rect2(p + Vector2(0, -1), Vector2(1, 1)), c)
+				_life.draw_rect(Rect2(p + Vector2(0, 1), Vector2(1, 1)), c)
+			else:
+				_life.draw_rect(Rect2(p, Vector2.ONE), c)
+
+
+func _draw_fish(at: Vector2, shape: Array, left: bool, colours: Array) -> void:
+	var w: int = (shape[0] as String).length()
+	for row in shape.size():
+		var line: String = shape[row]
+		for col in w:
+			var ch := line[col]
+			if ch == ".":
+				continue
+			var c: Color = colours[1] if ch == "o" else colours[0]
+			if ch == "e":
+				c = Color(0.05, 0.05, 0.1)
+			var x := w - 1 - col if left else col
+			_life.draw_rect(Rect2(at + Vector2(x, row), Vector2.ONE), c)
