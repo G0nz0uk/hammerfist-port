@@ -1341,9 +1341,10 @@ func draw_actor(a: Actor) -> void:
 			tex = sprites.texture_from(_lettered(frame, item), colour, "a%d_item%d" % [frame, item])
 		# $9925: in one of the screen's boxes the piece goes behind the scenery
 		var z := 0 if state and state.behind((a.x + dx - 256) >> 1, (a.y + dy) & 0xFF) else 1
-		a.show_piece(n * 2, tex, at, mirror, z)
+		var lettered := a.state == 0xFC and a.anim_i == 0 and n == 0
+		a.show_piece(n * 2, tex, at, mirror, z, -1 if lettered else frame, colour)
 		a.show_piece(n * 2 + 1, sprites.texture("a", below, colour) if below >= 0 else null,
-			at + Vector2(0, 21), mirror, z)
+			at + Vector2(0, 21), mirror, z, below, colour)
 		n += 1
 	a.hide_pieces(n * 2)
 	a.glide(clock, mirror)
@@ -1516,14 +1517,16 @@ class Actor:
 	func half_right() -> int:
 		return clampi((right - 256) >> 1, 0, 255)
 
-	func show_piece(i: int, tex: Texture2D, at: Vector2, mirror: bool, z := 1) -> void:
+	func show_piece(i: int, tex: Texture2D, at: Vector2, mirror: bool, z := 1, frame := -1,
+			colour := 0) -> void:
 		while _pieces.size() <= i:
 			var s := Sprite2D.new()
 			s.centered = false
 			view.add_child(s)
 			_pieces.append(s)
 		var s := _pieces[i]
-		s.texture = tex
+		_new_frame(i, tex, at, frame, colour)
+		s.texture = _piece_texture(i, tex)
 		s.visible = tex != null
 		s.position = at
 		s.flip_h = mirror
@@ -1564,8 +1567,37 @@ class Actor:
 			_off = _glide
 		_set_view()
 
+	## v2 (Smooth): each piece's frame, for the in-betweens when it changes: piece ->
+	## [frame, colour, where, when, in-between textures, the frame's own texture].
+	var _frames := {}
+	const MAX_TWEEN := 4
+
+	## A piece is shown with frame `frame` (-1: one not to blend): if it was showing another
+	## frame of the same colour close by, the frames between the two go first, for half
+	## as long as the old one was shown.
+	func _new_frame(i: int, tex: Texture2D, at: Vector2, frame: int, colour: int) -> void:
+		var old: Array = _frames.get(i, [])
+		if not old.is_empty() and old[0] == frame and old[1] == colour:
+			return
+		var tw := []
+		if Smooth.enabled and frame >= 0 and tex != null and not old.is_empty() and old[0] >= 0 				and old[1] == colour and (old[2] as Vector2).distance_to(at) <= 6:
+			var span := clampi((system.clock - int(old[3])) / 2, 1, MAX_TWEEN)
+			tw = system.sprites.tweens(old[0], frame, colour, span)
+		_frames[i] = [frame, colour, at, system.clock, tw, tex]
+
+	func _piece_texture(i: int, tex: Texture2D) -> Texture2D:
+		var f: Array = _frames.get(i, [])
+		if f.is_empty() or (f[4] as Array).is_empty():
+			return tex
+		var age: int = system.clock - int(f[3])
+		return f[4][age] if age >= 0 and age < (f[4] as Array).size() else tex
+
 	## v2: one frame of the glide and the turn.
 	func present() -> void:
+		for i in _frames:
+			var f: Array = _frames[i]
+			if i < _pieces.size() and not (f[4] as Array).is_empty() and _pieces[i].visible:
+				_pieces[i].texture = _piece_texture(i, f[5])
 		if _glide != Vector2.ZERO:
 			_glide_t += 1
 			var k := minf(1.0, float(_glide_t) / _glide_len)

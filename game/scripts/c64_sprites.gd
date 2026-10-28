@@ -32,20 +32,75 @@ func player_poses() -> Array:
 ## Texture for frame `n` of table "b" (player, effects) or "a" (enemy/object poses), or null if
 ## the frame is empty.
 func texture(table: String, n: int, colour: int) -> Texture2D:
-	var key := "%s%d_%d" % [table, n, colour]
+	var fine := table == "a" and Smooth.enabled
+	var key := "%s%d_%d%s" % [table, n, colour, "f" if fine else ""]
 	if not _cache.has(key):
 		var frame = data["frames_" + table][n]
-		_cache[key] = null if frame == null else ImageTexture.create_from_image(_render(frame, colour))
+		if frame == null:
+			_cache[key] = null
+		else:
+			var img := _render(frame, colour)
+			_cache[key] = ImageTexture.create_from_image(fine_pixels(img) if fine and frame.multi else img)
 	return _cache[key]
 
 
 ## Texture for frame data that is not in the tables (e.g. a frame with a letter drawn in);
 ## `key` names it in the cache.
 func texture_from(frame: Dictionary, colour: int, key: String) -> Texture2D:
-	key = "%s_%d" % [key, colour]
+	var fine: bool = key.begins_with("a") and Smooth.enabled and frame.multi
+	key = "%s_%d%s" % [key, colour, "f" if fine else ""]
 	if not _cache.has(key):
-		_cache[key] = ImageTexture.create_from_image(_render(frame, colour))
+		var img := _render(frame, colour)
+		_cache[key] = ImageTexture.create_from_image(fine_pixels(img) if fine else img)
 	return _cache[key]
+
+
+## v2: a multicolour picture at the game's own pixel size, as the players' outlines are:
+## each double-wide pixel's two halves take the colour its shape runs into (Scale3x, then
+## the colour most of each half has), so outlines step by half as much; no new colours.
+## The same as Hires' shader.
+static func fine_pixels(img: Image) -> Image:
+	var w := img.get_width() / 2
+	var h := img.get_height()
+	var out := img.duplicate() as Image
+	var px := func(x: int, y: int) -> Color:
+		return img.get_pixel(clampi(x, 0, w - 1) * 2, clampi(y, 0, h - 1))
+	for y in h:
+		for x in w:
+			var e: Color = px.call(x, y)
+			var b: Color = px.call(x, y - 1)
+			var hh: Color = px.call(x, y + 1)
+			var d: Color = px.call(x - 1, y)
+			var f: Color = px.call(x + 1, y)
+			if b == hh or d == f:
+				continue
+			var a: Color = px.call(x - 1, y - 1)
+			var c: Color = px.call(x + 1, y - 1)
+			var g: Color = px.call(x - 1, y + 1)
+			var i: Color = px.call(x + 1, y + 1)
+			var s := [d if d == b else e,
+				b if (d == b and e != c) or (b == f and e != a) else e,
+				f if b == f else e,
+				d if (d == b and e != g) or (d == hh and e != a) else e,
+				e,
+				f if (b == f and e != i) or (hh == f and e != c) else e,
+				d if d == hh else e,
+				hh if (d == hh and e != i) or (hh == f and e != g) else e,
+				f if hh == f else e]
+			for half in 2:
+				var k: Array = [0, 0, 1, 3, 3, 4, 6, 6, 7] if half == 0 else [1, 2, 2, 4, 5, 5, 7, 8, 8]
+				var best := 0
+				var pick := e
+				for m in k:
+					var n := 0
+					for j in k:
+						if s[j] == s[m]:
+							n += 1
+					if n > best:
+						best = n
+						pick = s[m]
+				out.set_pixel(x * 2 + half, y, pick)
+	return out
 
 
 func _render(frame: Dictionary, colour: int) -> Image:
@@ -65,3 +120,108 @@ func _render(frame: Dictionary, colour: int) -> Image:
 					if b & (0x80 >> k):
 						img.set_pixel(col * 8 + k, row, PALETTE[colour])
 	return img
+
+
+## v2: `n` frames between frame `a` and frame `b` of table "a" (an enemy changing pose),
+## in their own colours: each colour's shape moves part of the way from where it was to
+## where it goes (its signed distances blended), then at the game's pixel size
+## (fine_pixels). [] when they can't be blended (one hires, one multicolour; none there).
+func tweens(a: int, b: int, colour: int, n: int) -> Array:
+	var key := "t%d_%d_%d_%d" % [a, b, colour, n]
+	if _cache.has(key):
+		return _cache[key]
+	var out := []
+	var fa = data.frames_a[a]
+	var fb = data.frames_a[b]
+	if fa != null and fb != null and fa.multi == fb.multi:
+		var multi: bool = fa.multi
+		var ia := _render(fa, colour)
+		var ib := _render(fb, colour)
+		var w := SIZE.x / 2 if multi else SIZE.x
+		var step := 2 if multi else 1
+		var ca := []
+		var cb := []
+		for y in SIZE.y:
+			for x in w:
+				ca.append(ia.get_pixel(x * step, y))
+				cb.append(ib.get_pixel(x * step, y))
+		var colours := []
+		for c in ca + cb:
+			if c not in colours:
+				colours.append(c)
+		var hx := 2.0 if multi else 1.0
+		var da := colours.map(func(c): return _signed(ca, c, w, hx))
+		var db := colours.map(func(c): return _signed(cb, c, w, hx))
+		for k in n:
+			var t := (k + 1.0) / (n + 1.0)
+			var img := Image.create_empty(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
+			for y in SIZE.y:
+				for x in w:
+					var i := y * w + x
+					var c: Color = ca[i]
+					if ca[i] != cb[i]:
+						var best := INF
+						for j in colours.size():
+							var v: float = (1.0 - t) * da[j][i] + t * db[j][i]
+							if v < best:
+								best = v
+								c = colours[j]
+					for q in step:
+						img.set_pixel(x * step + q, y, c)
+			out.append(ImageTexture.create_from_image(fine_pixels(img) if multi and Smooth.enabled else img))
+	_cache[key] = out
+	return out
+
+
+const _FAR := 99.0
+
+
+## Each cell's signed distance to the shape of colour `c` (negative inside), two-pass
+## chamfer; cells `hx` wide and 1 tall.
+static func _signed(cells: Array, c: Color, w: int, hx: float) -> PackedFloat32Array:
+	var h := cells.size() / w
+	var inside := PackedByteArray()
+	inside.resize(cells.size())
+	var any := false
+	for i in cells.size():
+		inside[i] = 1 if cells[i] == c else 0
+		any = any or inside[i] == 1
+	var out := PackedFloat32Array()
+	out.resize(cells.size())
+	if not any:
+		out.fill(_FAR)
+		return out
+	var to_in := _chamfer(inside, 1, w, h, hx)
+	var to_out := _chamfer(inside, 0, w, h, hx)
+	for i in cells.size():
+		out[i] = -to_out[i] + 0.5 if inside[i] == 1 else to_in[i]
+	return out
+
+
+static func _chamfer(mask: PackedByteArray, want: int, w: int, h: int, hx: float) -> PackedFloat32Array:
+	var hd := sqrt(hx * hx + 1.0)
+	var d := PackedFloat32Array()
+	d.resize(mask.size())
+	for i in mask.size():
+		d[i] = 0.0 if mask[i] == want else _FAR
+	for y in h:
+		for x in w:
+			var i := y * w + x
+			var v := d[i]
+			if x > 0: v = minf(v, d[i - 1] + hx)
+			if y > 0:
+				v = minf(v, d[i - w] + 1.0)
+				if x > 0: v = minf(v, d[i - w - 1] + hd)
+				if x < w - 1: v = minf(v, d[i - w + 1] + hd)
+			d[i] = v
+	for y in range(h - 1, -1, -1):
+		for x in range(w - 1, -1, -1):
+			var i := y * w + x
+			var v := d[i]
+			if x < w - 1: v = minf(v, d[i + 1] + hx)
+			if y < h - 1:
+				v = minf(v, d[i + w] + 1.0)
+				if x < w - 1: v = minf(v, d[i + w + 1] + hd)
+				if x > 0: v = minf(v, d[i + w - 1] + hd)
+			d[i] = v
+	return d

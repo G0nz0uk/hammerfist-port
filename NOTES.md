@@ -99,6 +99,18 @@ back to this v2 list.
   each cell the C64 swaps blends from its old tile to the new one over as long as the old
   one was held (at most 8 frames). If still too blocky: a smoother scaler (xBR) or
   redrawn monster tiles, owner to choose.
+  Owner 2026-10-28: too smooth, no fades; the players' pixel size; real in-betweens made
+  from the frames before and after. Now: each fat pixel split in two halves that follow
+  the shapes (Scale3x, then the majority of each half; no new colours), and 3 in-betweens
+  per change (tools/v2/inbetween.py -> v2/hires/level1.png/.json: each colour's signed
+  distance blended), shown for the first half of the new frame's C64 time (max 6 frames).
+  Rerun the tool if level.json's anims or tiles change.
+- Enemies (owner 2026-10-28: too blocky, animate better): their multicolour frames are
+  drawn at the game's pixel size the same way (C64Sprites.fine_pixels), and when a piece
+  changes frame, in-betweens made the same way (C64Sprites.tweens, worked out in the
+  game and cached) are shown for half as long as the old frame was (1-4 frames).
+- Ocean colours: Water.shades (test option --water-shades=N), 6 by default; the owner
+  was shown 6 / 32 / 64 on 2026-10-28, to choose.
 - The three pods on level 1's first screen: their dark shadows stay black. Let the arcs
   light them: when a bolt crackles above a pod, its shadowed parts flicker with the
   bolt's colour (an added glow over the pod, strongest near the bolt, gone with it).
