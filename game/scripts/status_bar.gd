@@ -216,26 +216,7 @@ func _face_image(x: int) -> Image:
 			var cell := row * COLS + col
 			img.blit_rect(_char_image(screen[cell], colours[cell] & 15), Rect2i(0, 0, 8, 8),
 				Vector2i(col * 8, row * 8) - r.position)
-	var src := img.duplicate() as Image
-	var mid: Vector2 = FACES[x].middle - Vector2(r.position)
-	for y in r.size.y:
-		for xx in r.size.x:
-			var c := src.get_pixel(xx, y)
-			if c.get_luminance() < 0.04:
-				continue
-			# a pixel whose four neighbours all share another colour is dithering
-			if xx > 0 and y > 0 and xx < r.size.x - 1 and y < r.size.y - 1:
-				var n := src.get_pixel(xx - 1, y)
-				if n != c and n == src.get_pixel(xx + 1, y) and n == src.get_pixel(xx, y - 1) 						and n == src.get_pixel(xx, y + 1) and n.get_luminance() >= 0.04:
-					c = c.lerp(n, 0.5)
-			var d := (Vector2(xx, y) - mid) / Vector2(20, 17)
-			var backdrop := src.get_pixel(xx, y) in [C64Sprites.PALETTE[6], C64Sprites.PALETTE[5]]
-			if d.length() < 1.2 and not backdrop:
-				var light := clampf(0.22 * (-d.x - d.y) * 0.7 + 0.12 * (1.0 - d.length()), -0.25, 0.3)
-				c = c.lightened(light) if light > 0 else c.darkened(-light)
-				c = Color(clampf((c.r - 0.5) * 1.12 + 0.5, 0, 1), clampf((c.g - 0.5) * 1.12 + 0.5, 0, 1),
-					clampf((c.b - 0.5) * 1.12 + 0.5, 0, 1))
-			img.set_pixel(xx, y, c)
+	_shade_face(img, FACES[x].middle - Vector2(r.position))
 	# the old dark eye pixels round the new eyes: filled with the nearest skin
 	if _face_normal[x].is_empty() or _face_key(x) == _face_normal[x]:
 		for p: Rect2i in FACES[x].get("skin", []):
@@ -251,6 +232,86 @@ func _face_image(x: int) -> Image:
 							img.set_pixel(lx, ly, c)
 							break
 	return img
+
+
+## Dark to light: the warm ramp the skin is painted in, lit from the upper left.
+const SKIN_RAMP := [Color8(0x1c, 0x0e, 0x0a), Color8(0x3a, 0x1e, 0x14), Color8(0x5c, 0x32, 0x20),
+	Color8(0x80, 0x4a, 0x30), Color8(0xa2, 0x66, 0x44), Color8(0xc2, 0x86, 0x5e),
+	Color8(0xdc, 0xa8, 0x80), Color8(0xf2, 0xd2, 0xae)]
+
+
+## The portrait shaded like a painted one: the C64's dithering blended away, its light
+## and dark read as the face's form (smoothed into a height, lit from the upper left like
+## something round), the skin painted in the warm ramp from deep shadow to a highlight
+## on the forehead, nose and cheekbones, the rest (hair, clothes) shaded in its own colour.
+func _shade_face(img: Image, mid: Vector2) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var backdrop := [C64Sprites.PALETTE[6], C64Sprites.PALETTE[5]]
+	var lum := PackedFloat32Array()
+	lum.resize(w * h)
+	var kind := PackedByteArray()          # 0 none / backdrop, 1 skin, 2 other
+	kind.resize(w * h)
+	for y in h:
+		for xx in w:
+			var c := img.get_pixel(xx, y)
+			var k := 0
+			if c.get_luminance() >= 0.04 and c not in backdrop:
+				k = 1 if c.r > c.g and c.g >= c.b * 0.9 and c.r > 0.25 else 2
+			kind[y * w + xx] = k
+			lum[y * w + xx] = c.get_luminance()
+	# black inside the face (mostly skin round it) is its deepest shadow, not a hole
+	var deep := []
+	for y in range(1, h - 1):
+		for xx in range(1, w - 1):
+			if kind[y * w + xx] != 0 or img.get_pixel(xx, y) in backdrop:
+				continue
+			var n := 0
+			for dy in [-1, 0, 1]:
+				for dx in [-1, 0, 1]:
+					n += 1 if kind[(y + dy) * w + xx + dx] == 1 else 0
+			if n >= 4:
+				deep.append(y * w + xx)
+	for i in deep:
+		kind[i] = 1
+	# the form: the light and dark smoothed (twice over 3x3) - the dithering goes too
+	var soft := lum
+	for k in 2:
+		var next := PackedFloat32Array()
+		next.resize(w * h)
+		for y in h:
+			for xx in w:
+				var sum := 0.0
+				var n := 0.0
+				for dy in [-1, 0, 1]:
+					for dx in [-1, 0, 1]:
+						var qx: int = clampi(xx + dx, 0, w - 1)
+						var qy: int = clampi(y + dy, 0, h - 1)
+						if kind[qy * w + qx] != 0:
+							sum += soft[qy * w + qx]
+							n += 1.0
+				next[y * w + xx] = sum / n if n > 0 else soft[y * w + xx]
+		soft = next
+	for y in h:
+		for xx in w:
+			var k := kind[y * w + xx]
+			if k == 0:
+				continue
+			var at := func(dx: int, dy: int) -> float:
+				return soft[clampi(y + dy, 0, h - 1) * w + clampi(xx + dx, 0, w - 1)]
+			# lit from the upper left: brighter where the form rises that way
+			var slope: float = (at.call(1, 1) - at.call(-1, -1)) * 2.2
+			var d := (Vector2(xx, y) - mid) / Vector2(w * 0.5, h * 0.55)
+			var round_light := 0.18 * (1.0 - d.length()) - 0.1 * (d.x + d.y)
+			var v: float = soft[y * w + xx] * 1.5 - 0.12 + round_light - slope
+			v = 0.6 * v + 0.4 * lum[y * w + xx] * 1.5     # keep the C64's own lines
+			if k == 1:
+				img.set_pixel(xx, y, SKIN_RAMP[clampi(roundi(v * 7.0), 0, 7)])
+			else:
+				var c := img.get_pixel(xx, y)
+				var l: float = clampf(v, 0.08, 1.0) / maxf(c.get_luminance(), 0.05)
+				l = clampf(l, 0.55, 1.6)
+				img.set_pixel(xx, y, Color(clampf(c.r * l, 0, 1), clampf(c.g * l, 0, 1), clampf(c.b * l, 0, 1)))
 
 
 func _v2_draw() -> void:
