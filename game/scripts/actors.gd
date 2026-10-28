@@ -1628,10 +1628,10 @@ class Actor:
 	## v2: drawn at a new position: start sliding there from where the view is now. The
 	## glide lasts as long as the gap since the last draw (how often this actor moves).
 	func glide(now: int, mirror: bool) -> void:
-		# robots flip round at once, as on the C64: squashing through a turn, as often as they
-		# turn, made them look like they kept shrinking and growing (owner, 2026-10-28)
-		var human := system.level.level1_routine(ai_routine) == 0x9566
-		if mirror != _mirror and _drawn_at.x >= 0 and Smooth.enabled and human:
+		# everyone flips round at once, as on the C64: squashing through a turn, as often as
+		# they turn, made them look like they kept shrinking and growing (owner, 2026-10-28,
+		# robots, then people too)
+		if false and mirror != _mirror and _drawn_at.x >= 0 and Smooth.enabled:
 			# turned round: squash through the middle - unless it was facing the other way
 			# only a moment ago or is still turning (bunched up, they flip back and forth)
 			if now - _faced_at >= STEADY and _turn_t >= _steps.size():
@@ -1666,18 +1666,18 @@ class Actor:
 	## v2 (Smooth): each piece's frame, for the in-betweens when it changes: piece ->
 	## [frame, colour, where, when, in-between textures, the frame's own texture].
 	var _frames := {}
-	const MAX_TWEEN := 4
+	const MAX_TWEEN := 6
 
 	## A piece is shown with frame `frame` (-1: one not to blend): if it was showing another
-	## frame of the same colour close by, the frames between the two go first, for half
-	## as long as the old one was shown.
+	## frame of the same colour close by, the frames between the two go first, for as long
+	## as the old one was shown (up to MAX_TWEEN frames), so it moves all the time.
 	func _new_frame(i: int, tex: Texture2D, at: Vector2, frame: int, colour: int) -> void:
 		var old: Array = _frames.get(i, [])
 		if not old.is_empty() and old[0] == frame and old[1] == colour:
 			return
 		var tw := []
 		if Smooth.enabled and frame >= 0 and tex != null and not old.is_empty() and old[0] >= 0 				and old[1] == colour and (old[2] as Vector2).distance_to(at) <= 6:
-			var span := clampi((system.clock - int(old[3])) / 2, 1, MAX_TWEEN)
+			var span := clampi(system.clock - int(old[3]), 1, MAX_TWEEN)
 			tw = system.sprites.tweens(old[0], frame, colour, span)
 		_frames[i] = [frame, colour, at, system.clock, tw, tex]
 
