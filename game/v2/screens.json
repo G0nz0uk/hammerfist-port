@@ -44,7 +44,8 @@
 			"rock"
 		],
 		"plain_patterns": [
-			4
+			4,
+			5
 		]
 	}
 }

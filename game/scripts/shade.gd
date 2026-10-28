@@ -131,7 +131,8 @@ void fragment() {
 		vec2 q = vec2(p);
 		float v = (fbm(q * vec2(0.06, 0.1)) - 0.5) * 1.6 + (hash(q) - 0.5) * 0.5;
 		v = floor(v * 1.5 + bayer(q)) / 8.0;
-		c = vec4(c.rgb * (1.0 + v * 0.7), 1.0);
+		// (lighter colours less: white can only go darker, which looks like dirt)
+		c = vec4(c.rgb * (1.0 + v * mix(0.7, 0.2, smoothstep(0.6, 0.95, dot(c.rgb, vec3(0.3, 0.59, 0.11))))), 1.0);
 		a = 1.0;
 	}
 	COLOR = vec4(c.rgb, a * e.a);
