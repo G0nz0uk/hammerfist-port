@@ -152,6 +152,18 @@ vec4 shade(sampler2D t, ivec2 p, vec2 q, vec4 c) {
 		else if (crack > 0.9) v += 0.06;
 		v = floor(v * 7.0 + bayer(q)) / 7.0;
 		o = vec4(browns(v), c.a);
+	} else if (dot(c.rgb, vec3(1.0)) > 0.05) {
+		// a plain wall (the same colour all round) gets a little texture, as Shade gives
+		// the rest of the scenery: soft patches and grain, an eighth either way
+		bool even = true;
+		for (int dy = -1; dy <= 1; dy++)
+			for (int dx = -2; dx <= 2; dx++)
+				even = even && same(px(t, p + ivec2(dx, dy)), c);
+		if (even) {
+			float v = (fbm(q * vec2(0.06, 0.1)) - 0.5) * 1.6 + (hash(q) - 0.5) * 0.5;
+			v = floor(v * 1.5 + bayer(q)) / 8.0;
+			o = vec4(c.rgb * (1.0 + v * 0.7), c.a);
+		}
 	}
 	return o;
 }
