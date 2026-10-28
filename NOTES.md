@@ -91,9 +91,12 @@ back to this v2 list.
   light them: when a bolt crackles above a pod, its shadowed parts flicker with the
   bolt's colour (an added glow over the pod, strongest near the bolt, gone with it).
 - Bug: the yellow tape reels (displays.json tile 283) also appear on the green monster's
-  screen. Tile numbers alone aren't enough: the same id is a different picture under
-  another palette (level.json screen "palette"). Key displays (and foreground, arcs) by
-  palette too, or check the face colour matches before drawing.
+  screen. Partly done 2026-10-28: the real gap was the gfx set (palette = colours + gfx
+  set; level 1 screen 2 is gfx set 1, where tile numbers are other pictures). displays,
+  foreground and arcs now match "id" in gfx set 0 only, "id@set" for another set
+  (LevelData.tile_key / gfx_set_of). But with today's data no gfx set 1 screen shows a
+  listed tile, and screen 2 with actors looked the same before and after: ask the owner
+  which screen (and when) they saw the reels on.
 - Colours: the remake can go past the C64's 16. The owner likes the extra colours already
   in the shadows, electricity and flames; next is the backgrounds: shade the tiles with
   lighter and darker steps of their colours (light from above, shadow under ledges and
@@ -108,6 +111,20 @@ back to this v2 list.
   like a real light (bigger and brighter = wider halo, lighting the nearby wall and
   floor). lights.gd already finds some lamps by colour and halos them: check it finds
   them all, and size the glow from each light's area.
+  Done 2026-10-28, owner to check: an automatic search can't tell lamps from highlights
+  (it found the seabed and brick edges, missed lamps in grey housings), so the lamps are
+  listed by hand in v2/lights.json (screen -> boxes in map pixels, kind "down" for
+  ceiling lamps), for every screen of the four levels that has one; the old search of
+  little white/yellow spots still adds those it finds outside the boxes. In the game
+  each box's brightest colour is the light: its pixel count and brightness set the glow's
+  reach (8-40 px) and strength; nothing over luminance 0.35 = out (smashed, flashed off).
+  Glow: 1/(1+(d/r0)^2), r0 = 0.3 reach, cut in 8 bands, whole pixels (Lights._halo_texture);
+  a pool on a floor up to 3 reaches below; ceiling lamps a banded cone down and a wider
+  pool. Shots, explosions and robot beacons use the same glow. Screens keep their own
+  light (displays.gd). Not listed (not sure they are lights): level 1 screen 0's pod door
+  slits (the old search still halos them), level 4 screen 7's boss panel, screen 5.
+  To list more: tools/v2/screen_grid.py draws a screen zoomed with a grid (run it with
+  C:\c64-port's venv python, which has Pillow) to read boxes off.
 - Screens with sprite-priority boxes (LevelState._fg, a copy of the C64 foreground
   pixels over the scenery) used to cover v2's screens and arcs with the C64 picture;
   game.gd now moves displays and arcs above it (fixed 2026-10-27).
