@@ -28,6 +28,7 @@ var _tween_index := {}      # "palette:from>to" -> [tile at 1/4, 1/2, 3/4]
 var _delays := {}           # [cell, from, to] -> the C64's frames for `to`
 var _palette := 0
 var _clock := 0
+var _only := {}             # screen -> {cell: true}: only these are redrawn (hires_cells)
 
 const SHADER := """
 shader_type canvas_item;
@@ -107,6 +108,10 @@ func setup(level: LevelData) -> void:
 			var to: Dictionary = steps[(i + 1) % steps.size()]
 			var cell := Vector2i(int(a.cell) / 5, int(a.cell) % 5)
 			_delays[[int(a.screen), cell, int(steps[i].tile), int(to.tile)]] = int(to.delay)
+			if settings.get("hires_cells", "") == "animated":
+				if not _only.has(int(a.screen)):
+					_only[int(a.screen)] = {}
+				_only[int(a.screen)][cell] = true
 
 
 func tick(map: TileMapLayer, screen: int) -> void:
@@ -127,6 +132,8 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	for y in CELLS.y:
 		for x in CELLS.x:
 			var cell := Vector2i(x, y)
+			if _only.has(screen) and not _only[screen].has(cell):
+				continue                        # left blank: the scenery's own layers show
 			var at := map.get_cell_atlas_coords(cell)
 			var was: Array = _cells.get(cell, [])
 			if was.is_empty() or was[0] != at:

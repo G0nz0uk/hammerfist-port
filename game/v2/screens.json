@@ -1,5 +1,5 @@
 {
-	"_about": "v2 per-level screen settings. organic: screens whose breakables bleed (green) instead of burning. hires: screens drawn from finer, smoothed tiles that blend from one animation frame to the next. water: the colour (C64 colour number) of open water seen through windows; big areas of it get depth, fish, weed and bubbles.",
+	"_about": "v2 per-level screen settings. organic: screens whose breakables bleed (green) instead of burning. hires: screens drawn from finer, smoothed tiles that blend from one animation frame to the next. water: the colour (C64 colour number) of open water seen through windows; big areas of it get depth, fish, weed and bubbles. hires_cells: 'animated' to redraw only the cells that animate (the monster), so the rest keeps its own v2 layers.",
 	"level1": {
 		"organic": [
 			2
@@ -10,6 +10,10 @@
 		"water": 6
 	},
 	"level2": {
-		"water": 6
+		"water": 6,
+		"hires": [
+			7
+		],
+		"hires_cells": "animated"
 	}
 }

@@ -3,7 +3,7 @@ extends Node2D
 ## v2: shadows and lights. Under the sprites: a soft shadow on the floor below the player
 ## and each enemy, smaller and fainter the higher they are. Added on top: the light of the
 ## scenery's lamps (those in res://v2/lights.json, and little white or yellow spots found
-## in the tiles), round the player's shot, round explosions, and a beacon blinks on robots.
+## in the tiles), round the player's shot, round explosions.
 ## A light's glow falls off like a real one's, in bands as a 16-bit game would draw it:
 ## the more pixels a lamp has and the brighter its colour, the wider and stronger it is,
 ## and one near a floor (or a ceiling lamp over one) lights a pool on it.
@@ -342,19 +342,6 @@ func _draw_glow() -> void:
 		if a.state >= 0xF4 and a.state <= 0xF7:
 			var mid := Vector2((a.left + a.right) / 2.0 - 280, (a.top + a.bottom) / 2.0 - 51)
 			_halo(mid, 22, Color(1, 0.85, 0.5), 0.12 * (0.7 + 0.3 * randf()))
-		elif a.state < 0xF0 and actors.level.level1_routine(a.ai_routine) != 0x9566:
-			_robot_lights(a)
-
-
-## A red beacon blinks on a robot's top now and then.
-func _robot_lights(a: Actors.Actor) -> void:
-	if (_clock + a.index * 17) % 60 < 6 and a.view.scale.x == 1.0:
-		var box := _drawn_box(a)
-		if box.size == Vector2.ZERO:
-			return
-		var top := Vector2(roundf(box.get_center().x), box.position.y + 1)
-		_halo(top + Vector2(0.5, 0.5), 9, Color(1, 0.2, 0.1), 0.14)
-		_glow.draw_rect(Rect2(top, Vector2.ONE), Color(1, 0.4, 0.3, 0.9))
 
 
 ## A lamp's light: the glow round it, a cone down from a ceiling lamp, and the pool it

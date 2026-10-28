@@ -4,19 +4,23 @@ extends Node2D
 ## the C64's greens become grass shaded in 8 greens (lighter along its top where the light
 ## catches it, darker underneath, mottled), with blades along its top edge stirring in the
 ## wind; its greys become ground: the dither of its two greys smoothed into soft patches,
-## grit and the odd pebble, in 8 greys. In the game's own pixels, dithered.
+## grit and the odd pebble, in 8 greys; its browns become rock, lit from above, grained
+## and cracked, in 8 browns. In the game's own pixels, dithered.
 
 const DATA := "res://v2/ground.json"
 const TILE := 32
 const SIZE := Vector2i(320, 160)
 const GRASS := [5, 13]       # C64 colours that are grass
 const EARTH := [11, 12, 15]     # and bare ground
+const ROCK := [8, 9]            # and rock
 
 var _boxes := {}                # screen -> [Rect2i, ...]
 var _mask := ImageTexture.new()
 var _shown := []
 var _here := []
 var _clock := 0
+var _level: LevelData
+var _screen := 0
 ## The grass, drawn apart from the ground: the C64 draws its greens in front of the
 ## sprites (LevelState's foreground), so Game puts this over that.
 var grass := Node2D.new()
@@ -40,12 +44,24 @@ float noise(vec2 p) {
 float fbm(vec2 p) { return 0.5 * noise(p) + 0.3 * noise(p * 2.1) + 0.2 * noise(p * 4.3); }
 
 vec4 at(sampler2D t, vec2 p) { return texelFetch(t, ivec2(clamp(p, vec2(0.0), vec2(319.0, 159.0))), 0); }
-bool grass(vec4 c) { return c.a > 0.75; }
-bool earth(vec4 c) { return c.a > 0.25 && c.a < 0.75; }
+// the mask's alpha: what it is, in eighths: 2 / 3 ground, 4 / 5 rock (odd: in front of
+// the sprites, the C64's foreground colours), 8 grass
+int code(vec4 c) { return int(round(c.a * 8.0)); }
+bool grass(vec4 c) { return code(c) == 8; }
+bool earth(vec4 c) { return code(c) == 2 || code(c) == 3; }
+bool rock(vec4 c) { return code(c) == 4 || code(c) == 5; }
+bool front(vec4 c) { return code(c) == 8 || code(c) % 2 == 1; }
 
 vec3 greens(float v) {
 	vec3 k[6] = vec3[](vec3(0.07, 0.14, 0.07), vec3(0.15, 0.27, 0.13), vec3(0.25, 0.43, 0.2),
 		vec3(0.35, 0.55, 0.26), vec3(0.5, 0.68, 0.32), vec3(0.72, 0.8, 0.45));
+	float s = clamp(v, 0.0, 1.0) * 5.0;
+	int i = int(min(floor(s), 4.0));
+	return mix(k[i], k[i + 1], s - float(i));
+}
+vec3 browns(float v) {
+	vec3 k[6] = vec3[](vec3(0.07, 0.04, 0.02), vec3(0.17, 0.11, 0.05), vec3(0.29, 0.2, 0.1),
+		vec3(0.43, 0.31, 0.16), vec3(0.58, 0.44, 0.25), vec3(0.75, 0.62, 0.4));
 	float s = clamp(v, 0.0, 1.0) * 5.0;
 	int i = int(min(floor(s), 4.0));
 	return mix(k[i], k[i + 1], s - float(i));
@@ -73,6 +89,28 @@ void fragment() {
 		v = floor(v * 7.0 + bayer(p)) / 7.0;
 		col = greens(v);
 		a = part == 1 ? 1.0 : 0.0;
+	} else if (rock(e)) {
+		// the two browns' dither smoothed into the rock's form, lit from above: a bright
+		// rim along its tops, darker underneath, grain, and cracks running through it
+		float light = 0.0;
+		for (int dy = -1; dy <= 1; dy++)
+			for (int dx = -2; dx <= 2; dx++)
+				light += at(TEXTURE, p + vec2(float(dx), float(dy))).r > 0.35 ? 1.0 : 0.0;
+		float v = 0.22 + 0.4 * light / 15.0;
+		float down = 4.0, up = 4.0;
+		for (int d = 1; d <= 3; d++) {
+			if (down > 3.0 && !rock(at(TEXTURE, p - vec2(0.0, float(d))))) down = float(d);
+			if (up > 3.0 && !rock(at(TEXTURE, p + vec2(0.0, float(d))))) up = float(d);
+		}
+		v += 0.28 * max(0.0, 1.0 - (down - 1.0) / 3.0) - 0.16 * max(0.0, 1.0 - (up - 1.0) / 2.0);
+		v += (fbm(p * vec2(0.14, 0.2)) - 0.5) * 0.3;
+		float crack = 1.0 - abs(noise(p * vec2(0.07, 0.16) + vec2(5.0, 1.0)) * 2.0 - 1.0);
+		if (crack > 0.94) v -= 0.22;
+		else if (crack > 0.9) v += 0.06;               // the lit lip of a crack
+		if (hash(p) > 0.95) v += 0.08;
+		v = floor(v * 7.0 + bayer(p)) / 7.0;
+		col = browns(v);
+		a = front(e) == (part == 1) ? 1.0 : 0.0;
 	} else if (earth(e)) {
 		// the two greys' dither smoothed: how much of the lighter one round about
 		float light = 0.0;
@@ -92,7 +130,7 @@ void fragment() {
 		}
 		v = floor(v * 7.0 + bayer(p)) / 7.0;
 		col = greys(v);
-		a = part == 0 ? 1.0 : 0.0;
+		a = front(e) == (part == 1) ? 1.0 : 0.0;
 		// blades of grass along the top of the grass below, stirring in the wind
 		for (int dx = -1; dx <= 1; dx++) {
 			vec2 c = p + vec2(float(dx), 0.0);
@@ -118,6 +156,7 @@ void fragment() {
 
 
 func setup(level: LevelData) -> void:
+	_level = level
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	var mine: Dictionary = all.get(level.name, {})
 	for k in mine:
@@ -148,6 +187,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		now.append(map.get_cell_atlas_coords(cell))
 	if now != _shown:
 		_shown = now
+		_screen = screen
 		_build(map)
 	(material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)
 	(grass.material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)
@@ -158,6 +198,10 @@ func _build(map: TileMapLayer) -> void:
 	var atlas := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
 	var green := GRASS.map(func(i): return C64Sprites.PALETTE[i])
 	var earth := EARTH.map(func(i): return C64Sprites.PALETTE[i])
+	var rock := ROCK.map(func(i): return C64Sprites.PALETTE[i])
+	# the C64 draws its foreground colours (all but the background's two) over the sprites
+	var colours: Array = _level.data.screens[_screen].colours
+	var back := [C64Sprites.PALETTE[int(colours[0])], C64Sprites.PALETTE[int(colours[1])]]
 	for r in _here:
 		for y in range(r.position.y, r.end.y):
 			for x in range(r.position.x, r.end.x):
@@ -167,10 +211,13 @@ func _build(map: TileMapLayer) -> void:
 				var c := atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
 				if c.a < 0.5:
 					continue
+				var fg := 0 if back.any(func(g): return c.is_equal_approx(g)) else 1
 				if green.any(func(g): return c.is_equal_approx(g)):
 					img.set_pixel(x, y, Color(c, 1.0))
+				elif rock.any(func(g): return c.is_equal_approx(g)):
+					img.set_pixel(x, y, Color(c, (4 + fg) / 8.0))
 				elif earth.any(func(g): return c.is_equal_approx(g)):
-					img.set_pixel(x, y, Color(c, 0.5))
+					img.set_pixel(x, y, Color(c, (2 + fg) / 8.0))
 	_mask.set_image(img)
 	queue_redraw()
 	grass.queue_redraw()
