@@ -136,6 +136,9 @@ func _ready() -> void:
 	# picture (the tape reels on level 1 screen 1); sprites in front stay above (z 1)
 	(func():
 		for n in [sky, ground.grass, water, water.frame, displays, arcs]:
+			n.get_parent().move_child(n, -1)
+		# and the collision lines (F2) and the labels over all of it
+		for n in [lines, $DevLabel, $Label]:
 			n.get_parent().move_child(n, -1)).call_deferred()
 
 

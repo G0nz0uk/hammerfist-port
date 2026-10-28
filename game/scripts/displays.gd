@@ -55,6 +55,8 @@ func tick(map: TileMapLayer) -> void:
 	if now != _shown:
 		_shown = now
 		_build(map)
+		queue_redraw()                  # (none here now: clear what the last screen showed)
+		_glow.queue_redraw()
 	if visible and not _screens.is_empty():
 		queue_redraw()
 		_glow.queue_redraw()
