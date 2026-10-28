@@ -286,7 +286,7 @@ func _put_tile(at: Vector2i, tile: int) -> void:
 
 
 func _fg_update() -> void:
-	_fg.visible = not level.screen(screen).boxes.is_empty()
+	_fg.visible = not level.screen(screen).boxes.is_empty() and not v2_plain.call(screen)
 	if not _fg.visible or _fg_dirty.is_empty():
 		return
 	var s := level.screen(screen)
@@ -713,6 +713,9 @@ var v2_lift_cells := {}
 ## v2: whether Hires redraws a map cell on this screen (screen, 32-pixel cell): its
 ## foreground isn't drawn over it, or it would hide the in-between frames.
 var v2_hires := func(_s: int, _c: Vector2i) -> bool: return false
+## v2: whether Shade makes this screen's spotty walls plain (screen) -> bool: the
+## foreground isn't drawn then, its spots are in it.
+var v2_plain := func(_s: int) -> bool: return false
 
 
 func _lifts() -> Array[int]:

@@ -82,6 +82,25 @@ vec2 pattern(sampler2D t, ivec2 p, ivec2 d, vec4 e, out vec4 other) {
 	return flips >= 3 ? vec2(sum / w, 1.0) : vec2(0.0);
 }
 
+// a field of spots: the colour most of the area round about (5 fat pixels across, 7
+// rows) is, if this one is under a third of it and near its brightness: that colour
+bool sparse(sampler2D t, ivec2 p, vec4 e, out vec4 o, out bool major) {
+	o = e;
+	float best = 0.0, mine = 0.0;
+	for (int cand = 0; cand < 6; cand++) {
+		vec4 k = at(t, ivec2((p.x & ~1) + (cand % 3 - 1) * 4, p.y + (cand < 3 ? -2 : 2)));
+		float n = 0.0;
+		for (int dy = -3; dy <= 3; dy++)
+			for (int dx = -4; dx <= 4; dx += 2)
+				n += same(at(t, ivec2((p.x & ~1) + dx, p.y + dy)), k) ? 1.0 : 0.0;
+		if (same(k, e)) mine = n;
+		else if (n > best) { best = n; o = k; }
+	}
+	major = mine >= best && mine / 35.0 > 0.5;
+	return !same(o, e) && best > mine && mine / 35.0 < 0.34 && dot(o.rgb, vec3(1.0)) > 0.05
+		&& abs(dot(e.rgb - o.rgb, vec3(0.3, 0.59, 0.11))) < 0.3;
+}
+
 void fragment() {
 	ivec2 p = ivec2(floor(UV * vec2(320.0, 160.0)));
 	vec4 e = at(TEXTURE, p);
@@ -92,31 +111,53 @@ void fragment() {
 	float a = 0.0;
 	bool filled = false;
 	if (fill && e.a > 0.5) {
-		// two colours round about (5 fat pixels across, 7 rows): spots of the fewer one
-		// are filled in with the other; an even dither (many changes) becomes their mix
+		// a spot: a dot or short dash (up to 3 fat pixels across, 2 rows) inside one
+		// colour all round is filled in with that colour; longer lines (text) stay
+		int run = 1;
+		for (int k = 1; k <= 3; k++) {
+			run += same(at(TEXTURE, ivec2((p.x & ~1) - k * 2, p.y)), e) ? 1 : 0;
+			run += same(at(TEXTURE, ivec2((p.x & ~1) + k * 2, p.y)), e) ? 1 : 0;
+		}
+		int tall = 1 + (same(at(TEXTURE, p + ivec2(0, -1)), e) ? 1 : 0) + (same(at(TEXTURE, p + ivec2(0, 1)), e) ? 1 : 0);
+		// the colour most of the ring round it (3 rows apart, 6 fat pixels each way) is
 		vec4 o = e;
-		float mine = 0.0, n = 0.0, flips = 0.0;
-		bool two = true;
-		for (int dy = -3; dy <= 3; dy++) {
-			vec4 last = at(TEXTURE, ivec2((p.x & ~1) - 4, p.y + dy));
-			for (int dx = -4; dx <= 4; dx += 2) {
-				vec4 q = at(TEXTURE, ivec2((p.x & ~1) + dx, p.y + dy));
-				if (!same(q, e)) {
-					if (same(o, e)) o = q;
-					else if (!same(q, o)) two = false;
-				} else
-					mine += 1.0;
-				if (!same(q, last)) flips += 1.0;
-				last = q;
-				n += 1.0;
-			}
+		bool major = false;
+		float round_m = 0.0;
+		for (int cand = 0; cand < 4; cand++) {
+			ivec2 cp = ivec2((p.x & ~1) + (cand % 2 == 0 ? -6 : 6), p.y + (cand < 2 ? -2 : 2));
+			vec4 k = at(TEXTURE, cp);
+			if (same(k, e)) continue;
+			float n = 0.0;
+			for (int dy = -2; dy <= 2; dy += 2)
+				for (int dx = -6; dx <= 6; dx += 2)
+					if ((dy != 0 || abs(dx) > 2) && same(at(TEXTURE, ivec2((p.x & ~1) + dx, p.y + dy)), k))
+						n += 1.0;
+			if (n > round_m) { round_m = n; o = k; }
 		}
-		float share = mine / n;
-		if (two && !same(o, e) && dot(o.rgb, vec3(1.0)) > 0.05 && dot(e.rgb, vec3(1.0)) > 0.05) {
-			if (share < 0.34) { c = o; filled = true; }
-			else if (share < 0.66 && flips >= 10.0) { c = mix(e, o, 0.5); filled = true; }
-			else if (share >= 0.66) { filled = true; }
+		float others = round_m >= 8.0 ? 0.0 : 1.0;    // of the ring's 17, half or more are that colour
+		// (only spots near the wall's own brightness: a bright or black detail is a detail)
+		float near = abs(dot(e.rgb - o.rgb, vec3(0.3, 0.59, 0.11)));
+		vec4 m;
+		bool spotty = sparse(TEXTURE, p, e, m, major);
+		// (a single dark dot, a rivet, goes too)
+		bool dot1 = run == 1 && tall == 1 && others == 0.0;
+		if (dot1 || run <= 3 && tall <= 2 && others == 0.0 && dot(e.rgb, vec3(1.0)) > 0.05 && near < 0.3) {
+			c = o;
+			filled = true;
+		} else if (run <= 3 && tall <= 2 && spotty) {
+			filled = true;
+			c = m;
+		} else if (major) {
+			filled = true;                             // the wall's own colour: plain
+		} else if (v.y > 0.0 && h.y > 0.0 && same(ov, oh) && v.x > 0.3 && v.x < 0.7) {
+			c = mix(e, ov, 0.5);                       // an even checker: its mix
+			filled = true;
+		} else if (plain(TEXTURE, p, e)) {
+			filled = true;
 		}
+	}
+	// what isn't a spot is blended as anywhere else
+	if (filled) {
 	} else if (!blend) {
 	} else if (v.y > 0.0 && h.y > 0.0 && same(ov, oh)) {
 		c = mix(e, ov, round((v.x + h.x) * 0.5 * steps) / steps);
@@ -126,11 +167,11 @@ void fragment() {
 		a = 1.0;
 	}
 	// patterns only across (posts of a railing, ribs) are detail, not shading: kept
-	// plain walls get a little texture: soft patches and grain, an eighth either way
-	if (filled || a == 0.0 && plain(TEXTURE, p, e)) {
+	// plain walls get a little texture: soft patches, a few shades either way, no dots
+	// (and so do the blended patterns: shading, then the same texture over it)
+	if (filled || a > 0.0 || plain(TEXTURE, p, e)) {
 		vec2 q = vec2(p);
-		float v = (fbm(q * vec2(0.06, 0.1)) - 0.5) * 1.6 + (hash(q) - 0.5) * 0.5;
-		v = floor(v * 1.5 + bayer(q)) / 8.0;
+		float v = round((fbm(q * vec2(0.05, 0.08)) - 0.5) * 1.6 * 8.0) / 8.0 * 0.22;
 		// (lighter colours less: white can only go darker, which looks like dirt)
 		c = vec4(c.rgb * (1.0 + v * mix(0.7, 0.2, smoothstep(0.6, 0.95, dot(c.rgb, vec3(0.3, 0.59, 0.11))))), 1.0);
 		a = 1.0;
@@ -157,6 +198,12 @@ func setup(level: LevelData) -> void:
 		FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	_keep = settings.get("keep_patterns", []).map(func(v): return int(v))
 	_fill = settings.get("plain_patterns", []).map(func(v): return int(v))
+
+
+## Does this screen's spotty walls get made plain (screens.json plain_patterns)? Then
+## LevelState doesn't draw the C64's foreground over them (its spots are in it).
+func fills(screen: int) -> bool:
+	return Smooth.enabled and shades > 6 and screen in _fill
 
 
 func tick(map: TileMapLayer, screen: int) -> void:

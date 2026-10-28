@@ -73,6 +73,7 @@ func _ready() -> void:
 	shade.setup(level)
 	ground.covers = hires.covers
 	state.v2_hires = hires.covers
+	state.v2_plain = shade.fills
 	add_child(ground.grass)
 	add_child(lifts)
 	move_child(lifts, ground.get_index() + 1)
