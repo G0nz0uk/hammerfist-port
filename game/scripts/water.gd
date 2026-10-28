@@ -18,6 +18,10 @@ const MARK := Color(1, 0, 1)     # water pixels in the mask, whatever their colo
 var _base := ImageTexture.new()  # their own colour; alpha 1: surface water, 0.5: the deep
 var _shown := []            # [tile set, screen, map position, cells] the mask was made for
 var _mask := ImageTexture.new()
+## Only the water pixels of _mask (and their edges): what Water draws, so its fish and
+## bubbles (clipped to what it draws) show through the water alone, not the scenery in
+## its boxes.
+var _wet := ImageTexture.new()
 var _life := Node2D.new()
 var _clock := 0
 var _fish := []             # [y, speed, phase, kind, colour, start x, school]
@@ -29,8 +33,9 @@ var _here := []             # the current screen's boxes
 ## swims in it (Game puts it right after the Water node).
 var frame := Node2D.new()
 
+const MIN_WATER := 120      # pixels: fewer joined up are scenery of the water's colour
 const FISH := {             # facing right; # body, o belly, e eye
-	"small": ["#.###.", "######", "#.ooo."],
+	"small": ["#..###.", ".####e#", "#..ooo."],
 	"medium": ["......###.", "#...######", "##.#####e#", "#...oooooo", "......oo.."],
 	"big": ["...........#####......", "#.......##########....", "###..##############e##",
 		"#.......oooooooooooo..", "...........ooo........"],
@@ -49,6 +54,7 @@ uniform float time;
 uniform float shades = 6.0;
 uniform vec4 water;
 uniform sampler2D base : filter_nearest;
+uniform sampler2D full : filter_nearest;   // the box's pixels, the water's marked
 uniform int part = 0;       // 0: the water; 1: the frames and edges in it (Water.frame)
 uniform vec3 c0 : source_color;
 uniform vec3 c1 : source_color;
@@ -94,7 +100,7 @@ vec4 smooth_px(sampler2D t, vec2 uv) {
 }
 
 void fragment() {
-	vec4 here = smooth_px(TEXTURE, UV);
+	vec4 here = smooth_px(full, UV);
 	bool wet = here.a > 0.5 && same(here, water);
 	if (part == 1) {
 		// only the frames and edges: what is within two pixels of the water
@@ -102,7 +108,7 @@ void fragment() {
 		bool near = false;
 		for (int dy = -2; dy <= 2; dy++)
 			for (int dx = -2; dx <= 2; dx++)
-				near = near || same(fat(TEXTURE, p + ivec2(dx, dy)), water);
+				near = near || same(fat(full, p + ivec2(dx, dy)), water);
 		COLOR = wet || here.a < 0.5 || !near ? vec4(0.0) : here;
 	} else {
 	float a = wet ? 1.0 : 0.0;
@@ -153,11 +159,12 @@ func setup(level: LevelData) -> void:
 	for k in mine:
 		if not k.is_valid_int():
 			continue
-		# [x, y, w, h, bed?] or [x, y, w, h, {"bed", "colour", "kind": "deep" / "surface"}]
+		# [x, y, w, h, bed?] or [x, y, w, h, {"bed", "colour", "kind": "deep" / "surface", "dry"}]
 		_boxes[int(k)] = mine[k].map(func(b):
 			var o: Dictionary = b[4] if b.size() > 4 and b[4] is Dictionary else {"bed": b.size() > 4 and b[4]}
 			return [Rect2i(b[0], b[1], b[2], b[3]), o.get("bed", false),
-				C64Sprites.PALETTE[int(o.colour)] if o.has("colour") else _colour, o.get("kind", "deep")])
+				C64Sprites.PALETTE[int(o.colour)] if o.has("colour") else _colour, o.get("kind", "deep"),
+				o.get("dry", []).map(func(d): return Rect2i(d[0], d[1], d[2], d[3]))])
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
 	m.shader.code = SHADER
@@ -167,11 +174,13 @@ func setup(level: LevelData) -> void:
 		m.set_shader_parameter("c%d" % i, ramp[i])
 	m.set_shader_parameter("water", MARK)
 	m.set_shader_parameter("base", _base)
+	m.set_shader_parameter("full", _mask)
 	material = m
 	var fm := ShaderMaterial.new()
 	fm.shader = m.shader
 	fm.set_shader_parameter("water", MARK)
 	fm.set_shader_parameter("part", 1)
+	fm.set_shader_parameter("full", _mask)
 	frame.material = fm
 	frame.draw.connect(func(): frame.draw_texture(_mask, Vector2.ZERO))
 	clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
@@ -208,17 +217,47 @@ func _build(map: TileMapLayer, screen: int) -> void:
 	for b in _here:
 		var r: Rect2i = b[0]
 		var colour: Color = b[2]
+		var wet := {}
 		for y in range(r.position.y, r.end.y):
 			for x in range(r.position.x, r.end.x):
 				var at := map.get_cell_atlas_coords(Vector2i(x, y) / TILE)
 				if at.x >= 0:
 					var c := atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
-					if c.is_equal_approx(colour):
-						img.set_pixel(x, y, MARK)
-						base.set_pixel(x, y, Color(c, 1.0 if b[3] == "surface" else 0.5))
-					else:
-						img.set_pixel(x, y, c)
+					img.set_pixel(x, y, c)
+					if c.is_equal_approx(colour) and not (b[4] as Array).any(func(d): return d.has_point(Vector2i(x, y))):
+						wet[Vector2i(x, y)] = true
+		# only stretches of water: the odd pixels of its colour in the scenery round it
+		# (shading on a wall) stay as they are; and none in the box's "dry" rects (scenery
+		# of the water's colour joined to it: the plant monster's shadows)
+		var seen := {}
+		for start in wet:
+			if seen.has(start):
+				continue
+			var part: Array[Vector2i] = [start]
+			seen[start] = true
+			var i := 0
+			while i < part.size():
+				var q := part[i]
+				i += 1
+				for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var n: Vector2i = q + d
+					if wet.has(n) and not seen.has(n):
+						seen[n] = true
+						part.append(n)
+			if part.size() < MIN_WATER:
+				continue
+			for q in part:
+				img.set_pixelv(q, MARK)
+				base.set_pixelv(q, Color(colour, 1.0 if b[3] == "surface" else 0.5))
 	_mask.set_image(img)
+	# and a fat pixel round them, where the water's smoothed edge reaches (the frames,
+	# drawn over it, cover the fish there)
+	var wet := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
+	for y in SIZE.y:
+		for x in SIZE.x:
+			if img.get_pixel(x, y) == MARK:
+				wet.fill_rect(Rect2i(x - 2, y - 1, 5, 3).intersection(Rect2i(Vector2i.ZERO, SIZE)), MARK)
+	_wet.set_image(wet)
 	_base.set_image(base)
 	_populate(img, screen)
 
@@ -265,7 +304,7 @@ func _populate(img: Image, screen: int) -> void:
 
 
 func _draw() -> void:
-	draw_texture(_mask, Vector2.ZERO)
+	draw_texture(_wet, Vector2.ZERO)
 
 
 func _draw_life() -> void:

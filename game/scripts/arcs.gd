@@ -208,21 +208,32 @@ func _walk(pixels: Array[Vector2i], from: Vector2i) -> Array:
 	return path
 
 
-## A new crackle of the arc: its path with the middle points jumping a pixel about, and
-## sometimes a short fork off it.
+## The colours a bolt crackles in, picked afresh with each new shape.
+const COLOURS := [Color(0.75, 0.85, 1.0), Color(0.55, 0.9, 1.0), Color(0.75, 0.6, 1.0),
+	Color(1.0, 0.6, 0.9), Color(1.0, 0.95, 0.55), Color(0.65, 1.0, 0.7)]
+
+## A new crackle of the arc: from its first end, a random length (from half the C64's
+## zigzag to half again past it, reaching on in jags the way it was going), its middle
+## points jumping a pixel about, sometimes a short fork off it, and a random colour.
 func _shape(path: Array) -> Array:
 	var pts: Array[Vector2] = []
-	for i in path.size():
+	var keep := clampi(roundi(path.size() * randf_range(0.5, 1.0)), mini(3, path.size()), path.size())
+	for i in keep:
 		var q: Vector2 = path[i]
-		if i > 0 and i < path.size() - 1 and randf() < 0.3:
+		if i > 0 and i < keep - 1 and randf() < 0.3:
 			q += Vector2(randi_range(-1, 1), randi_range(-1, 1))
 		pts.append(q)
+	if keep == path.size() and path.size() > 1 and randf() < 0.5:
+		var dir := ((path[-1] as Vector2) - (path[0] as Vector2)).normalized()
+		var side := dir.orthogonal()
+		for k in randi_range(1, maxi(1, path.size() / 2)):
+			pts.append((pts[-1] + dir * 2.0 + side * randi_range(-1, 1)).floor() + Vector2(0.5, 0.5))
 	var fork: Array[Vector2] = []
 	if randf() < 0.35 and pts.size() > 4:
 		var from := pts[randi_range(1, pts.size() - 2)]
 		var dir := (pts[-1] - pts[0]).normalized().rotated(randf_range(-1.6, 1.6))
 		fork = [from, (from + dir * randf_range(3, 5)).round() + Vector2(0.5, 0.5)]
-	return [pts, fork]
+	return [pts, fork, COLOURS[randi() % COLOURS.size()]]
 
 
 ## v2: a blow or a shot reached `box` (game coordinates). On machinery, it dents it and
@@ -352,12 +363,12 @@ func _draw() -> void:
 		var b: Array = _bolts[i]
 		for e in b[2]:
 			draw_rect(Rect2(e[0], Vector2.ONE), e[1])          # rub out the C64 zigzag
-		var shape: Array = _shapes[i] if i < _shapes.size() else [[], []]
+		var shape: Array = _shapes[i] if i < _shapes.size() else [[], [], b[1]]
 		var shadow := Color(0, 0, 0, 0.45)
 		_polyline(shape[0], Vector2(2, 2), shadow)
 		_polyline(shape[1], Vector2(2, 2), shadow)
-		_polyline(shape[0], Vector2.ZERO, (b[1] as Color).lightened(0.75))
-		_polyline(shape[1], Vector2.ZERO, (b[1] as Color).lightened(0.4))
+		_polyline(shape[0], Vector2.ZERO, (shape[2] as Color).lightened(0.5))
+		_polyline(shape[1], Vector2.ZERO, shape[2])
 
 
 func _draw_glow() -> void:
@@ -371,8 +382,8 @@ func _draw_glow() -> void:
 						Color(0.6, 0.85, 1.0, 0.06))
 	for i in _bolts.size():
 		var b: Array = _bolts[i]
-		var c: Color = b[1]
-		var shape: Array = _shapes[i] if i < _shapes.size() else [[], []]
+		var shape: Array = _shapes[i] if i < _shapes.size() else [[], [], b[1]]
+		var c: Color = shape[2]
 		var flick := 0.7 + 0.3 * randf()
 		for o in [Vector2(-1, 0), Vector2(1, 0)]:
 			_polyline(shape[0], o, Color(c, 0.18 * flick), _glow)
