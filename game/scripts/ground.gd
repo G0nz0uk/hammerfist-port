@@ -54,14 +54,15 @@ float noise(vec2 p) {
 float fbm(vec2 p) { return 0.5 * noise(p) + 0.3 * noise(p * 2.1) + 0.2 * noise(p * 4.3); }
 
 vec4 at(sampler2D t, vec2 p) { return texelFetch(t, ivec2(clamp(p, vec2(0.0), vec2(319.0, 159.0))), 0); }
-// the mask's alpha: what it is, in eighths: 2 / 3 ground, 4 / 5 rock (odd: in front of
-// the sprites, the C64's foreground colours), 8 grass
-int code(vec4 c) { return int(round(c.a * 8.0)); }
-bool grass(vec4 c) { return code(c) == 8; }
+// the mask's alpha: what it is, in sixteenths: 2 / 3 ground, 4 / 5 rock, 6 / 7 metal,
+// 8 / 9 brick (odd: in front of the sprites, the C64's foreground colours), 15 grass
+int code(vec4 c) { return int(round(c.a * 16.0)); }
+bool grass(vec4 c) { return code(c) == 15; }
 bool earth(vec4 c) { return code(c) == 2 || code(c) == 3; }
 bool rock(vec4 c) { return code(c) == 4 || code(c) == 5; }
 bool metal(vec4 c) { return code(c) == 6 || code(c) == 7; }
-bool front(vec4 c) { return code(c) == 8 || code(c) % 2 == 1; }
+bool brick(vec4 c) { return code(c) == 8 || code(c) == 9; }
+bool front(vec4 c) { return code(c) % 2 == 1; }
 
 vec3 greens(float v) {
 	vec3 k[6] = vec3[](vec3(0.07, 0.14, 0.07), vec3(0.15, 0.27, 0.13), vec3(0.25, 0.43, 0.2),
@@ -100,6 +101,26 @@ void fragment() {
 		v = floor(v * 7.0 + bayer(p)) / 7.0;
 		col = greens(v);
 		a = part == 1 ? 1.0 : 0.0;
+	} else if (brick(e)) {
+		// a brick: its face bevelled (lit along its top and left, shaded along its bottom
+		// and right, from how far the mortar is), each brick a little lighter or darker
+		// than the next, and grain
+		float l = 4.0, r = 4.0, u = 4.0, d = 4.0;
+		for (int k = 1; k <= 3; k++) {
+			if (u > 3.0 && !brick(at(TEXTURE, p - vec2(0.0, float(k))))) u = float(k);
+			if (d > 3.0 && !brick(at(TEXTURE, p + vec2(0.0, float(k))))) d = float(k);
+			if (l > 3.0 && !brick(at(TEXTURE, p - vec2(float(k * 2), 0.0)))) l = float(k);
+			if (r > 3.0 && !brick(at(TEXTURE, p + vec2(float(k * 2), 0.0)))) r = float(k);
+		}
+		// which brick: the mortar's line above and the one to its left name it
+		vec2 id = vec2(floor((p.x - (l - 1.0) * 2.0) / 2.0), p.y - u);
+		float v = (hash(id) - 0.5) * 0.35;
+		v += (u < 1.5 ? 0.35 : u < 2.5 ? 0.12 : 0.0) + (l < 1.5 ? 0.15 : 0.0);
+		v -= (d < 1.5 ? 0.3 : d < 2.5 ? 0.1 : 0.0) + (r < 1.5 ? 0.18 : 0.0);
+		v += (fbm(p * vec2(0.2, 0.35)) - 0.5) * 0.25 + (hash(p) - 0.5) * 0.12;
+		v = floor(v * 8.0 + bayer(p)) / 8.0;
+		col = e.rgb * (1.0 + v * 0.75);
+		a = front(e) == (part == 1) ? 1.0 : 0.0;
 	} else if (metal(e)) {
 		// machinery: its own colour smoothed and shaded, lit along its tops with a shine,
 		// darker underneath, in 8 shades
@@ -199,7 +220,7 @@ func setup(level: LevelData) -> void:
 			_grass = mine[k]
 		elif k.is_valid_int():
 			_boxes[int(k)] = mine[k].map(func(b): return Rect2i(b[0], b[1], b[2], b[3]))
-			_metal[int(k)] = mine[k].filter(func(b): return b.size() > 4 and b[4] == "metal") 				.map(func(b): return Rect2i(b[0], b[1], b[2], b[3]))
+			_metal[int(k)] = mine[k].filter(func(b): return b.size() > 4) 				.map(func(b): return [Rect2i(b[0], b[1], b[2], b[3]), b[4]])
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
 	m.shader.code = SHADER
@@ -251,14 +272,14 @@ func _build_cell(cell: Vector2i, at: Vector2i, covered: bool) -> void:
 	if at.x < 0 or covered or inside.is_empty():
 		_img.fill_rect(r, Color.TRANSPARENT)
 		return
-	var metal: Array = _metal.get(_screen, []).filter(func(b): return (b as Rect2i).intersects(r))
+	var metal: Array = _metal.get(_screen, []).filter(func(b): return (b[0] as Rect2i).intersects(r))
 	if not metal.is_empty():
-		_img.blit_rect(_classified(at, true), Rect2i(Vector2i.ZERO, Vector2i(TILE, TILE)), r.position)
-		if not metal.any(func(b): return (b as Rect2i).encloses(r)):
+		_img.blit_rect(_classified(at, metal[0][1]), Rect2i(Vector2i.ZERO, Vector2i(TILE, TILE)), r.position)
+		if not metal.any(func(b): return (b[0] as Rect2i).encloses(r)):
 			var ground := _classified(at)
 			for y in range(r.position.y, r.end.y):
 				for x in range(r.position.x, r.end.x):
-					if not metal.any(func(b): return (b as Rect2i).has_point(Vector2i(x, y))):
+					if not metal.any(func(b): return (b[0] as Rect2i).has_point(Vector2i(x, y))):
 						_img.set_pixel(x, y, ground.get_pixel(x - r.position.x, y - r.position.y))
 	else:
 		_img.blit_rect(_classified(at), Rect2i(Vector2i.ZERO, Vector2i(TILE, TILE)), r.position)
@@ -271,9 +292,9 @@ func _build_cell(cell: Vector2i, at: Vector2i, covered: bool) -> void:
 
 ## A tile's pixels as the mask has them (colour, and what it is in the alpha), worked out
 ## once per tile and screen colours.
-func _classified(at: Vector2i, machinery := false) -> Image:
+func _classified(at: Vector2i, kind := "") -> Image:
 	var colours: Array = _level.data.screens[_screen].colours
-	var key := [_tiles_of, at, colours, machinery]
+	var key := [_tiles_of, at, colours, kind]
 	if _tile_cache.has(key):
 		return _tile_cache[key]
 	var pal := C64Sprites.PALETTE
@@ -290,15 +311,19 @@ func _classified(at: Vector2i, machinery := false) -> Image:
 			if c.a < 0.5:
 				continue
 			var fg := 0 if back.any(func(g): return c.is_equal_approx(g)) else 1
-			if machinery:
+			if kind == "metal":
 				if metal.any(func(g): return c.is_equal_approx(g)):
-					img.set_pixel(x, y, Color(c, (6 + fg) / 8.0))
+					img.set_pixel(x, y, Color(c, (6 + fg) / 16.0))
+			elif kind == "brick":
+				# all but the black and the mortar (the background's second colour)
+				if c.get_luminance() > 0.02 and not c.is_equal_approx(back[1]):
+					img.set_pixel(x, y, Color(c, (8 + fg) / 16.0))
 			elif green.any(func(g): return c.is_equal_approx(g)):
-				img.set_pixel(x, y, Color(c, 1.0))
+				img.set_pixel(x, y, Color(c, 15 / 16.0))
 			elif rock.any(func(g): return c.is_equal_approx(g)):
-				img.set_pixel(x, y, Color(c, (4 + fg) / 8.0))
+				img.set_pixel(x, y, Color(c, (4 + fg) / 16.0))
 			elif earth.any(func(g): return c.is_equal_approx(g)):
-				img.set_pixel(x, y, Color(c, (2 + fg) / 8.0))
+				img.set_pixel(x, y, Color(c, (2 + fg) / 16.0))
 	_tile_cache[key] = img
 	return img
 

@@ -7,7 +7,8 @@ extends Node2D
 ## turns into a gradient. Only patterns are blended (two colours alternating at least
 ## three times within 7 pixels up and down: lines, or checkers when across too); edges,
 ## lone lines and patterns only across (a railing's posts) stay as they are.
-## At 32 colours the mix is in quarters, at 64 in eighths.
+## At 32 colours the mix is in quarters, at 64 in eighths. And plain walls (one colour
+## all round) get a little texture: soft patches and grain, an eighth lighter or darker.
 
 ## How many colours the scenery's shading is blended in: 6 (the C64's patterns), 32, 64.
 static var shades := 32
@@ -31,6 +32,30 @@ vec4 at(sampler2D t, ivec2 p) {
 }
 
 bool same(vec4 a, vec4 b) { return distance(a.rgb, b.rgb) < 0.01; }
+
+float bayer(vec2 p) {
+	int x = int(mod(p.x, 4.0)), y = int(mod(p.y, 4.0));
+	int m[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+	return (float(m[y * 4 + x]) + 0.5) / 16.0;
+}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) { return 0.5 * noise(p) + 0.3 * noise(p * 2.1) + 0.2 * noise(p * 4.3); }
+
+// a plain wall: the same colour (not black) all round, two fat pixels across, one up
+bool plain(sampler2D t, ivec2 p, vec4 e) {
+	if (e.a < 0.5 || dot(e.rgb, vec3(1.0)) < 0.05)
+		return false;
+	for (int dy = -1; dy <= 1; dy++)
+		for (int dx = -4; dx <= 4; dx += 2)
+			if (!same(at(t, p + ivec2(dx, dy)), e))
+				return false;
+	return true;
+}
 
 // the pattern along `d` (7 samples, `d` apart) through `p`: x = how much of the other
 // colour (0-1), y = 1 if it is a pattern; `other` gets that colour
@@ -70,6 +95,14 @@ void fragment() {
 		a = 1.0;
 	}
 	// patterns only across (posts of a railing, ribs) are detail, not shading: kept
+	// plain walls get a little texture: soft patches and grain, an eighth either way
+	if (a == 0.0 && plain(TEXTURE, p, e)) {
+		vec2 q = vec2(p);
+		float v = (fbm(q * vec2(0.06, 0.1)) - 0.5) * 1.6 + (hash(q) - 0.5) * 0.5;
+		v = floor(v * 1.5 + bayer(q)) / 8.0;
+		c = vec4(e.rgb * (1.0 + v * 0.7), 1.0);
+		a = 1.0;
+	}
 	COLOR = vec4(c.rgb, a * e.a);
 }
 """
