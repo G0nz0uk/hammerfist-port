@@ -29,6 +29,7 @@ const SHADER := """
 shader_type canvas_item;
 uniform float steps = 4.0;
 uniform bool blend = true;  // false: patterns are kept (screens.json "keep_patterns")
+uniform bool fine = true;   // the scenery split into the game's own pixels (Smooth.fine)
 
 vec4 at(sampler2D t, ivec2 p) {
 	return texelFetch(t, clamp(p, ivec2(0), ivec2(319, 159)), 0);
@@ -69,6 +70,48 @@ bool plain(sampler2D t, ivec2 p, vec4 e) {
 			if (!same(at(t, p + ivec2(dx, dy)), e))
 				return false;
 	return true;
+}
+
+// v2: the game's own pixels: each double-wide C64 pixel split into its two halves, each
+// taking the colour its shape runs into (Scale3x on the fat pixels, then the colour most
+// of each half has), so curves and diagonals step half as far (as Hires does)
+vec4 fpx(sampler2D t, ivec2 f) {
+	f = clamp(f, ivec2(0), ivec2(159, 159));
+	return texelFetch(t, ivec2(f.x * 2, f.y), 0);
+}
+bool same4(vec4 a, vec4 b) { return distance(a, b) < 0.01; }
+vec4 split(sampler2D t, ivec2 p) {
+	ivec2 f = ivec2(p.x >> 1, p.y);
+	int half = p.x & 1;
+	vec4 nE = fpx(t, f);
+	// a true hires pair (the two halves differ) is left as it is
+	if (!same4(texelFetch(t, ivec2(f.x * 2, f.y), 0), texelFetch(t, ivec2(f.x * 2 + 1, f.y), 0)))
+		return texelFetch(t, p, 0);
+	vec4 nA = fpx(t, f + ivec2(-1, -1)), nB = fpx(t, f + ivec2(0, -1)), nC = fpx(t, f + ivec2(1, -1));
+	vec4 nD = fpx(t, f + ivec2(-1, 0)), nF = fpx(t, f + ivec2(1, 0));
+	vec4 nG = fpx(t, f + ivec2(-1, 1)), nH = fpx(t, f + ivec2(0, 1)), nI = fpx(t, f + ivec2(1, 1));
+	vec4 c = nE;
+	if (!same4(nB, nH) && !same4(nD, nF)) {
+		vec4 e[9];
+		e[0] = same4(nD, nB) ? nD : nE;
+		e[1] = (same4(nD, nB) && !same4(nE, nC)) || (same4(nB, nF) && !same4(nE, nA)) ? nB : nE;
+		e[2] = same4(nB, nF) ? nF : nE;
+		e[3] = (same4(nD, nB) && !same4(nE, nG)) || (same4(nD, nH) && !same4(nE, nA)) ? nD : nE;
+		e[4] = nE;
+		e[5] = (same4(nB, nF) && !same4(nE, nI)) || (same4(nH, nF) && !same4(nE, nC)) ? nF : nE;
+		e[6] = same4(nD, nH) ? nD : nE;
+		e[7] = (same4(nD, nH) && !same4(nE, nI)) || (same4(nH, nF) && !same4(nE, nG)) ? nH : nE;
+		e[8] = same4(nH, nF) ? nF : nE;
+		int k[9] = half == 0 ? int[](0, 0, 1, 3, 3, 4, 6, 6, 7) : int[](1, 2, 2, 4, 5, 5, 7, 8, 8);
+		int best = 0;
+		for (int i = 0; i < 9; i++) {
+			int n = 0;
+			for (int j = 0; j < 9; j++)
+				n += same4(e[k[i]], e[k[j]]) ? 1 : 0;
+			if (n > best) { best = n; c = e[k[i]]; }
+		}
+	}
+	return c;
 }
 
 // the pattern along `d` (7 samples, `d` apart) through `p`: x = how much of the other
@@ -119,10 +162,68 @@ void fragment() {
 		c = vec4(c.rgb * (1.0 + v * mix(0.7, 0.2, smoothstep(0.6, 0.95, dot(c.rgb, vec3(0.3, 0.59, 0.11))))), 1.0);
 		a = 1.0;
 	}
-	COLOR = vec4(c.rgb, a * e.a);
+	// the rest: in the game's own pixels
+	if (a == 0.0 && fine) {
+		vec4 f = split(TEXTURE, p);
+		if (!same4(f, e)) {
+			c = f.a < 0.5 ? vec4(0.0, 0.0, 0.0, 1.0) : f;   // (see-through shows black)
+			a = 1.0;
+		}
+	}
+	COLOR = vec4(c.rgb, a * max(e.a, c.a));
 }
 """
 
+
+## The same split for LevelState's copy of the C64's foreground, so it matches.
+const FOREGROUND := """
+shader_type canvas_item;
+// v2: the game's own pixels: each double-wide C64 pixel split into its two halves, each
+// taking the colour its shape runs into (Scale3x on the fat pixels, then the colour most
+// of each half has), so curves and diagonals step half as far (as Hires does)
+vec4 fpx(sampler2D t, ivec2 f) {
+	f = clamp(f, ivec2(0), ivec2(159, 159));
+	return texelFetch(t, ivec2(f.x * 2, f.y), 0);
+}
+bool same4(vec4 a, vec4 b) { return distance(a, b) < 0.01; }
+vec4 split(sampler2D t, ivec2 p) {
+	ivec2 f = ivec2(p.x >> 1, p.y);
+	int half = p.x & 1;
+	vec4 nE = fpx(t, f);
+	// a true hires pair (the two halves differ) is left as it is
+	if (!same4(texelFetch(t, ivec2(f.x * 2, f.y), 0), texelFetch(t, ivec2(f.x * 2 + 1, f.y), 0)))
+		return texelFetch(t, p, 0);
+	vec4 nA = fpx(t, f + ivec2(-1, -1)), nB = fpx(t, f + ivec2(0, -1)), nC = fpx(t, f + ivec2(1, -1));
+	vec4 nD = fpx(t, f + ivec2(-1, 0)), nF = fpx(t, f + ivec2(1, 0));
+	vec4 nG = fpx(t, f + ivec2(-1, 1)), nH = fpx(t, f + ivec2(0, 1)), nI = fpx(t, f + ivec2(1, 1));
+	vec4 c = nE;
+	if (!same4(nB, nH) && !same4(nD, nF)) {
+		vec4 e[9];
+		e[0] = same4(nD, nB) ? nD : nE;
+		e[1] = (same4(nD, nB) && !same4(nE, nC)) || (same4(nB, nF) && !same4(nE, nA)) ? nB : nE;
+		e[2] = same4(nB, nF) ? nF : nE;
+		e[3] = (same4(nD, nB) && !same4(nE, nG)) || (same4(nD, nH) && !same4(nE, nA)) ? nD : nE;
+		e[4] = nE;
+		e[5] = (same4(nB, nF) && !same4(nE, nI)) || (same4(nH, nF) && !same4(nE, nC)) ? nF : nE;
+		e[6] = same4(nD, nH) ? nD : nE;
+		e[7] = (same4(nD, nH) && !same4(nE, nI)) || (same4(nH, nF) && !same4(nE, nG)) ? nH : nE;
+		e[8] = same4(nH, nF) ? nF : nE;
+		int k[9] = half == 0 ? int[](0, 0, 1, 3, 3, 4, 6, 6, 7) : int[](1, 2, 2, 4, 5, 5, 7, 8, 8);
+		int best = 0;
+		for (int i = 0; i < 9; i++) {
+			int n = 0;
+			for (int j = 0; j < 9; j++)
+				n += same4(e[k[i]], e[k[j]]) ? 1 : 0;
+			if (n > best) { best = n; c = e[k[i]]; }
+		}
+	}
+	return c;
+}
+
+void fragment() {
+	COLOR = split(TEXTURE, ivec2(floor(UV * vec2(320.0, 160.0))));
+}
+"""
 
 const DESPOT := """
 shader_type canvas_item;
@@ -247,6 +348,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		return
 	position = map.position
 	(material as ShaderMaterial).set_shader_parameter("blend", screen not in _keep)
+	(material as ShaderMaterial).set_shader_parameter("fine", true)
 	_despotted.render_target_update_mode = SubViewport.UPDATE_ALWAYS if screen in _fill 		else SubViewport.UPDATE_DISABLED
 	_filling = screen in _fill
 	(material as ShaderMaterial).set_shader_parameter("steps", 4.0 if shades <= 32 else 8.0)

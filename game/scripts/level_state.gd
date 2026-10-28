@@ -33,6 +33,7 @@ var _textures := {}
 var _fg := Sprite2D.new()
 var _fg_image := Image.create_empty(320, 160, false, Image.FORMAT_RGBA8)
 var _fg_dirty := {}             # char cells to redraw in it
+var _fg_fine := ShaderMaterial.new()
 var _door_clock := 0
 var ending := 0                 # $13DC: the level's closing explosions so far (0: not ending)
 var level_over := false         # $13DB / $3E: on to the next level
@@ -55,6 +56,8 @@ func setup(level_data: LevelData, memory: Memory, the_player: Player, the_actors
 	actors = the_actors
 	_map = map
 	_fg.centered = false
+	_fg_fine.shader = Shader.new()               # v2: in the game's own pixels, like the rest
+	_fg_fine.shader.code = Shade.FOREGROUND
 	_fg.position = Vector2(0, 40)
 	map.get_parent().add_child.call_deferred(_fg)     # after the player and the actors
 	_find_tables()
@@ -286,6 +289,7 @@ func _put_tile(at: Vector2i, tile: int) -> void:
 
 
 func _fg_update() -> void:
+	_fg.material = _fg_fine if Smooth.enabled and Shade.shades > 6 else null
 	_fg.visible = not level.screen(screen).boxes.is_empty() and not v2_plain.call(screen)
 	if not _fg.visible or _fg_dirty.is_empty():
 		return
