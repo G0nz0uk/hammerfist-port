@@ -448,7 +448,7 @@ func _show_dev_flags() -> void:
 	if not Smooth.enabled:
 		flags.append("C64 LOOK - F6 FOR V2")              # all of v2's look is off
 	elif Water.shades != 6:
-		flags.append("OCEAN %d COLOURS - F8" % Water.shades)
+		flags.append("OCEAN %d COLOURS - O" % Water.shades)
 	dev_label.text = "  ".join(flags)
 
 
@@ -495,7 +495,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F6:
 		Smooth.enabled = not Smooth.enabled    # v2: its whole look on / off
 		_show_dev_flags()
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_F8:
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_O:
 		# v2: the ocean in 6, 32 or 64 colours, to compare
 		var shades := [6, 32, 64]
 		Water.shades = shades[(shades.find(Water.shades) + 1) % shades.size()]
