@@ -83,7 +83,8 @@ func _draw_shadows() -> void:
 			continue
 		var box := _drawn_box(a)
 		if box.size != Vector2.ZERO:
-			_shadow(box.get_center().x, box.end.y, clampf(box.size.x, 8, 26))
+			# only those on the ground: a flying robot's would land on the wall behind it
+			_shadow(box.get_center().x, box.end.y, clampf(box.size.x, 8, 26), 6)
 
 
 var _used := {}                 # texture -> the rectangle of its coloured pixels
@@ -116,13 +117,13 @@ func _used_rect(t: Texture2D) -> Rect2:
 
 
 ## A shadow on the first floor at or below `feet`, under `cx`.
-func _shadow(cx: float, feet: float, width: float) -> void:
+func _shadow(cx: float, feet: float, width: float, near := 90.0) -> void:
 	var best := -1.0
 	for f in floors:
 		var fy := float(f[1]) - 51
 		var x0 := float(f[0]) * 2 - 24
 		var x1 := float(f[2]) * 2 - 24
-		if fy >= feet - 3 and fy - feet < 90 and cx >= x0 and cx < x1 and (best < 0 or fy < best):
+		if fy >= feet - 3 and fy - feet < near and cx >= x0 and cx < x1 and (best < 0 or fy < best):
 			best = fy
 	if best < 0:
 		return
@@ -319,6 +320,8 @@ func _light(l: Array, hum: float) -> void:
 	var reach: int = l[3]
 	var c: Color = (l[2] as Color).lightened(0.25)
 	var strength: float = l[4] * hum
+	if l[5] == "down":
+		strength *= 0.55                    # ceiling lamps: the cone and pool are glare enough
 	_halo(mid, reach, c, strength)
 	var floor_y := _floor_under(mid.x, mid.y + 2)
 	if floor_y < 0:
