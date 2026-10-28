@@ -357,7 +357,7 @@ func _draw_life() -> void:
 		var speed: float = f[1]
 		var span := SIZE.x + w * 2 + 40
 		for n in int(f[6]):                         # a school swims together
-			var x := fposmod(f[5] + _clock * speed + n * 9, span) - w - 20
+			var x := fposmod(f[5] + _clock * absf(speed) + n * 9, span) - w - 20
 			if speed < 0:
 				x = SIZE.x - x - w
 			var y: float = f[0] + sin(t * 0.8 + f[2] + n) * 2.5 + (n % 2) * 4 - n
