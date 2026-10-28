@@ -303,7 +303,9 @@ func _fg_update() -> void:
 			var bits := charset[code * 8 + y]
 			for px in 8:
 				var c := clear
-				if colour & 8:
+				if Smooth.enabled and v2_lift_cells.has(cell):
+					pass                            # v2: Lifts draws it
+				elif colour & 8:
 					var b := (bits >> (6 - (px & 6))) & 3
 					if b >= 2:
 						c = pal[int(s.colours[2]) if b == 2 else colour & 7]
@@ -705,6 +707,9 @@ func terminal_door(param: int) -> bool:
 ## Standing on one sends it down with Hammerfist and up with Metalisis.
 
 var _lift_clock := 0            # $13BA
+## v2: the cells of the lifts and their shafts on this screen (they are drawn by Lifts,
+## sliding smoothly, so the C64's characters there are hidden).
+var v2_lift_cells := {}
 
 
 func _lifts() -> Array[int]:
@@ -718,6 +723,12 @@ func _lifts() -> Array[int]:
 ## $B24B (screen entry): each lift and its shaft below.
 func _lifts_enter() -> void:
 	_lift_clock = clock
+	v2_lift_cells.clear()
+	for l in v2_lifts():
+		var r: Rect2i = l.cells
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				v2_lift_cells[y * 40 + x] = true
 	for e in _lifts():
 		var cell := _lift_draw(e)
 		var p := mem.byte(e + 6) & 0xFE
@@ -745,6 +756,38 @@ func _lift_draw(e: int) -> int:
 		src += w
 		cell += 40
 	return cell
+
+
+## v2: this screen's lifts, in map pixels: x, width, top (of the lift, now), highest and
+## lowest top, the shaft's bottom, whether the player rides it, and its cells (Rect2i,
+## in screen cells: columns, and rows from its highest top to the shaft's bottom).
+func v2_lifts() -> Array:
+	var out := []
+	for e in _lifts():
+		var at := mem.word(e + 8) - 0x0400
+		var col := at % 40
+		var row := at / 40
+		var top_of := func(pos: int) -> int: return (row + (pos >> 1) - 5) * 8 + (pos & 1) * 4
+		var hi := mem.byte(e + 1)
+		var p := hi & 0xFE
+		var rows := 0
+		while p + 2 < mem.byte(e + 2):
+			p += 2
+			rows += 1
+		var last := mini(row + (hi >> 1) + 4 + rows, 25)
+		out.append({"x": col * 8, "w": t.lift_width * 8, "y": top_of.call(mem.byte(e + 6)),
+			"high": top_of.call(hi), "low": top_of.call(mem.byte(e + 2)),
+			"bottom": (last - 5) * 8, "ridden": _on_lift(e) & 1 == 1,
+			"cells": Rect2i(col, row + (hi >> 1), t.lift_width, last - row - (hi >> 1))})
+	return out
+
+
+## v2: F6 switched: show or hide the C64's lift characters.
+func v2_lifts_refresh() -> void:
+	for cell in v2_lift_cells:
+		if _overlay.has(cell):
+			_overlay[cell].visible = not Smooth.enabled
+		_fg_dirty[cell] = true
 
 
 ## $7FFE: bit 0 when the player stands on the lift's floor, bit 1 on another floor.
@@ -1008,6 +1051,7 @@ func _set_char(cell: int, value: Array) -> void:
 		add_child(sp)
 		_overlay[cell] = sp
 	_overlay[cell].texture = _char_texture(int(value[0]), int(value[1]) & 15)
+	_overlay[cell].visible = not (Smooth.enabled and v2_lift_cells.has(cell))
 
 
 func _char_texture(code: int, colour: int) -> Texture2D:

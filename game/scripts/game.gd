@@ -33,6 +33,7 @@ var water := Water.new()               # v2: the ocean outside the windows
 var sky := NightSky.new()                   # v2: night skies
 var shade := Shade.new()               # v2: the scenery's shading patterns blended (O key)
 var ground := Ground.new()             # v2: grass and bare ground outdoors
+var lifts := Lifts.new()               # v2: the lifts drawn anew, sliding smoothly
 var hires := Hires.new()               # v2: finer, smoother scenery (the plant monster)
 var arcs := Arcs.new()                 # v2: electric arcs
 var lights := Lights.new()             # v2: shadows under the sprites, glows over them
@@ -58,6 +59,8 @@ func _ready() -> void:
 	player.status = status
 	player.actors = actors
 	player.state = state
+	lifts.state = state
+	lifts.player = player
 	lines.draw.connect(_draw_lines)
 	add_child(foreground)
 	move_child(foreground, actors.get_index() + 1)
@@ -68,8 +71,10 @@ func _ready() -> void:
 	move_child(ground, shade.get_index() + 1)
 	ground.setup(level)
 	add_child(ground.grass)
+	add_child(lifts)
+	move_child(lifts, ground.get_index() + 1)
 	add_child(sky)
-	move_child(sky, ground.get_index() + 1)
+	move_child(sky, lifts.get_index() + 1)
 	sky.setup(level)
 	add_child(hires)
 	move_child(hires, sky.get_index() + 1)
@@ -251,6 +256,7 @@ func _physics_process(_delta: float) -> void:
 	debris.field = Rect2(map.position, Vector2(320, 160))
 	debris.tick()
 	shade.tick(map)
+	lifts.tick(map)
 	ground.tick(map, screen)
 	sky.tick(map, screen)
 	hires.tick(map, screen)

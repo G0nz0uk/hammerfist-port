@@ -85,8 +85,12 @@ func _draw_shadows() -> void:
 			continue
 		var box := _drawn_box(a)
 		if box.size != Vector2.ZERO:
+			# under its feet, not the middle of all of it (an arm held out with a gun);
 			# only those on the ground: a flying robot's would land on the wall behind it
-			_shadow(box.get_center().x, box.end.y, clampf(box.size.x, 8, 26), 6)
+			var feet := _feet_span(a, box.end.y)
+			if feet.size.x <= 0:
+				feet = box
+			_shadow(feet.get_center().x, box.end.y, clampf(feet.size.x + 6, 8, 26), 6)
 
 
 var _used := {}                 # texture -> the rectangle of its coloured pixels
@@ -110,6 +114,41 @@ func _drawn_box(a: Actors.Actor) -> Rect2:
 		box = r if not any else box.merge(r)
 		any = true
 	return box
+
+
+var _soles := {}                # texture -> the span of its lowest 3 rows' pixels
+
+
+## Across an actor's lowest pixels (those within 3 rows of `bottom`, as drawn).
+func _feet_span(a: Actors.Actor, bottom: float) -> Rect2:
+	var span := Rect2()
+	var any := false
+	for p in a.view.get_children():
+		var sp := p as Sprite2D
+		if sp == null or not sp.visible or sp.texture == null:
+			continue
+		var used := _used_rect(sp.texture)
+		if used.size == Vector2.ZERO or absf(sp.global_position.y + used.end.y - bottom) > 1.0:
+			continue
+		if not _soles.has(sp.texture):
+			var img := sp.texture.get_image()
+			var lo := int(used.end.x)
+			var hi := int(used.position.x) - 1
+			for y in range(int(used.end.y) - 3, int(used.end.y)):
+				for x in range(int(used.position.x), int(used.end.x)):
+					if img.get_pixel(x, y).a > 0.5:
+						lo = mini(lo, x)
+						hi = maxi(hi, x)
+			_soles[sp.texture] = Rect2(lo, used.end.y - 3, maxi(0, hi - lo + 1), 3)
+		var sole: Rect2 = _soles[sp.texture]
+		if sole.size.x <= 0:
+			continue
+		if sp.flip_h:
+			sole.position.x = sp.texture.get_width() - sole.end.x
+		var r := Rect2(sp.global_position + sole.position, sole.size)
+		span = r if not any else span.merge(r)
+		any = true
+	return span
 
 
 func _used_rect(t: Texture2D) -> Rect2:
