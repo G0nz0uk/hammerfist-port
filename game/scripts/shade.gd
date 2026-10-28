@@ -27,6 +27,8 @@ const SHADER := """
 shader_type canvas_item;
 uniform float steps = 4.0;
 uniform bool blend = true;  // false: patterns are kept (screens.json "keep_patterns")
+uniform bool fill = false;  // patterns made plain, the colour most of them is, then textured
+                            // like a plain wall (screens.json "plain_patterns")
 
 vec4 at(sampler2D t, ivec2 p) {
 	return texelFetch(t, clamp(p, ivec2(0), ivec2(319, 159)), 0);
@@ -88,7 +90,34 @@ void fragment() {
 	vec2 h = pattern(TEXTURE, ivec2(p.x & ~1, p.y), ivec2(2, 0), e, oh);   // fat pixels across
 	vec4 c = e;
 	float a = 0.0;
-	if (!blend) {
+	bool filled = false;
+	if (fill && e.a > 0.5) {
+		// two colours round about (5 fat pixels across, 7 rows): spots of the fewer one
+		// are filled in with the other; an even dither (many changes) becomes their mix
+		vec4 o = e;
+		float mine = 0.0, n = 0.0, flips = 0.0;
+		bool two = true;
+		for (int dy = -3; dy <= 3; dy++) {
+			vec4 last = at(TEXTURE, ivec2((p.x & ~1) - 4, p.y + dy));
+			for (int dx = -4; dx <= 4; dx += 2) {
+				vec4 q = at(TEXTURE, ivec2((p.x & ~1) + dx, p.y + dy));
+				if (!same(q, e)) {
+					if (same(o, e)) o = q;
+					else if (!same(q, o)) two = false;
+				} else
+					mine += 1.0;
+				if (!same(q, last)) flips += 1.0;
+				last = q;
+				n += 1.0;
+			}
+		}
+		float share = mine / n;
+		if (two && !same(o, e) && dot(o.rgb, vec3(1.0)) > 0.05 && dot(e.rgb, vec3(1.0)) > 0.05) {
+			if (share < 0.34) { c = o; filled = true; }
+			else if (share < 0.66 && flips >= 10.0) { c = mix(e, o, 0.5); filled = true; }
+			else if (share >= 0.66) { filled = true; }
+		}
+	} else if (!blend) {
 	} else if (v.y > 0.0 && h.y > 0.0 && same(ov, oh)) {
 		c = mix(e, ov, round((v.x + h.x) * 0.5 * steps) / steps);
 		a = 1.0;
@@ -98,11 +127,11 @@ void fragment() {
 	}
 	// patterns only across (posts of a railing, ribs) are detail, not shading: kept
 	// plain walls get a little texture: soft patches and grain, an eighth either way
-	if (a == 0.0 && plain(TEXTURE, p, e)) {
+	if (filled || a == 0.0 && plain(TEXTURE, p, e)) {
 		vec2 q = vec2(p);
 		float v = (fbm(q * vec2(0.06, 0.1)) - 0.5) * 1.6 + (hash(q) - 0.5) * 0.5;
 		v = floor(v * 1.5 + bayer(q)) / 8.0;
-		c = vec4(e.rgb * (1.0 + v * 0.7), 1.0);
+		c = vec4(c.rgb * (1.0 + v * 0.7), 1.0);
 		a = 1.0;
 	}
 	COLOR = vec4(c.rgb, a * e.a);
@@ -119,12 +148,14 @@ func _ready() -> void:
 
 
 var _keep := []             # screens whose patterns are detail, not shading: not blended
+var _fill := []             # screens whose patterns are made plain (and textured)
 
 
 func setup(level: LevelData) -> void:
 	var settings: Dictionary = JSON.parse_string(
 		FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	_keep = settings.get("keep_patterns", []).map(func(v): return int(v))
+	_fill = settings.get("plain_patterns", []).map(func(v): return int(v))
 
 
 func tick(map: TileMapLayer, screen: int) -> void:
@@ -133,6 +164,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		return
 	position = map.position
 	(material as ShaderMaterial).set_shader_parameter("blend", screen not in _keep)
+	(material as ShaderMaterial).set_shader_parameter("fill", screen in _fill)
 	(material as ShaderMaterial).set_shader_parameter("steps", 4.0 if shades <= 32 else 8.0)
 	var now := [map.tile_set]
 	for y in CELLS.y:
