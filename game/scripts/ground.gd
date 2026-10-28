@@ -137,6 +137,16 @@ void fragment() {
 		if (down < 1.5 && hash(vec2(floor(p.x / 3.0), p.y)) > 0.6)
 			col = mix(col, vec3(1.0), 0.35);           // the shine on its top edge
 		a = front(e) == (part == 1) ? 1.0 : 0.0;
+		// shading the C64 drew in lines or checks (two colours changing often up and down)
+		// is left to Shade, which blends it
+		int flips = 0;
+		vec4 last = at(TEXTURE, p - vec2(0.0, 3.0));
+		for (int k = -2; k <= 3; k++) {
+			vec4 o = at(TEXTURE, p + vec2(0.0, float(k)));
+			if (distance(o.rgb, last.rgb) > 0.01) flips++;
+			last = o;
+		}
+		if (flips >= 3) a = 0.0;
 	} else if (rock(e)) {
 		// the two browns' dither smoothed into the rock's form, lit from above: a bright
 		// rim along its tops, darker underneath, grain, and cracks running through it

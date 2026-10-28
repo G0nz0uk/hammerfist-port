@@ -7,8 +7,10 @@ extends Node2D
 ## turns into a gradient. Only patterns are blended (two colours alternating at least
 ## three times within 7 pixels up and down: lines, or checkers when across too); edges,
 ## lone lines and patterns only across (a railing's posts) stay as they are.
-## At 32 colours the mix is in quarters, at 64 in eighths. And plain walls (one colour
-## all round) get a little texture: soft patches and grain, an eighth lighter or darker.
+## At 32 colours the mix is in quarters, at 64 in eighths. Plain walls (one colour all
+## round) and the blended shading get a little texture: soft, smooth patches. On screens
+## in screens.json "plain_patterns", the walls' spots (dots, rivets, short dashes) are
+## taken out first (DESPOT, into a picture of its own), then all is blended as anywhere.
 
 ## How many colours the scenery's shading is blended in: 6 (the C64's patterns), 32, 64.
 static var shades := 32
@@ -27,8 +29,6 @@ const SHADER := """
 shader_type canvas_item;
 uniform float steps = 4.0;
 uniform bool blend = true;  // false: patterns are kept (screens.json "keep_patterns")
-uniform bool fill = false;  // patterns made plain, the colour most of them is, then textured
-                            // like a plain wall (screens.json "plain_patterns")
 
 vec4 at(sampler2D t, ivec2 p) {
 	return texelFetch(t, clamp(p, ivec2(0), ivec2(319, 159)), 0);
@@ -82,6 +82,46 @@ vec2 pattern(sampler2D t, ivec2 p, ivec2 d, vec4 e, out vec4 other) {
 	return flips >= 3 ? vec2(sum / w, 1.0) : vec2(0.0);
 }
 
+void fragment() {
+	ivec2 p = ivec2(floor(UV * vec2(320.0, 160.0)));
+	vec4 e = at(TEXTURE, p);
+	vec4 ov, oh;
+	vec2 v = pattern(TEXTURE, p, ivec2(0, 1), e, ov);
+	vec2 h = pattern(TEXTURE, ivec2(p.x & ~1, p.y), ivec2(2, 0), e, oh);   // fat pixels across
+	vec4 c = e;
+	float a = 0.0;
+	if (!blend) {
+	} else if (v.y > 0.0 && h.y > 0.0 && same(ov, oh)) {
+		c = mix(e, ov, round((v.x + h.x) * 0.5 * steps) / steps);
+		a = 1.0;
+	} else if (v.y > 0.0) {
+		c = mix(e, ov, round(v.x * steps) / steps);
+		a = 1.0;
+	}
+	// patterns only across (posts of a railing, ribs) are detail, not shading: kept
+	// plain walls get a little texture: soft patches, a few shades either way, no dots
+	// (and so do the blended patterns: shading, then the same texture over it)
+	if (a > 0.0 || plain(TEXTURE, p, e)) {
+		vec2 q = vec2(p);
+		float v = (fbm(q * vec2(0.05, 0.08)) - 0.5) * 0.3;          // smooth: no steps, no lines
+		// (lighter colours less: white can only go darker, which looks like dirt)
+		c = vec4(c.rgb * (1.0 + v * mix(0.7, 0.2, smoothstep(0.6, 0.95, dot(c.rgb, vec3(0.3, 0.59, 0.11))))), 1.0);
+		a = 1.0;
+	}
+	COLOR = vec4(c.rgb, a * e.a);
+}
+"""
+
+
+const DESPOT := """
+shader_type canvas_item;
+
+vec4 at(sampler2D t, ivec2 p) {
+	return texelFetch(t, clamp(p, ivec2(0), ivec2(319, 159)), 0);
+}
+
+bool same(vec4 a, vec4 b) { return distance(a.rgb, b.rgb) < 0.01; }
+
 // a field of spots: the colour most of the area round about (5 fat pixels across, 7
 // rows) is, if this one is under a third of it and near its brightness: that colour
 bool sparse(sampler2D t, ivec2 p, vec4 e, out vec4 o, out bool major) {
@@ -101,16 +141,12 @@ bool sparse(sampler2D t, ivec2 p, vec4 e, out vec4 o, out bool major) {
 		&& abs(dot(e.rgb - o.rgb, vec3(0.3, 0.59, 0.11))) < 0.3;
 }
 
+// spots out (screens.json "plain_patterns"): what Shade blends next has none
 void fragment() {
 	ivec2 p = ivec2(floor(UV * vec2(320.0, 160.0)));
 	vec4 e = at(TEXTURE, p);
-	vec4 ov, oh;
-	vec2 v = pattern(TEXTURE, p, ivec2(0, 1), e, ov);
-	vec2 h = pattern(TEXTURE, ivec2(p.x & ~1, p.y), ivec2(2, 0), e, oh);   // fat pixels across
 	vec4 c = e;
-	float a = 0.0;
-	bool filled = false;
-	if (fill && e.a > 0.5) {
+	if (e.a > 0.5) {
 		// a spot: a dot or short dash (up to 3 fat pixels across, 2 rows) inside one
 		// colour all round is filled in with that colour; longer lines (text) stay
 		int run = 1;
@@ -143,40 +179,11 @@ void fragment() {
 		bool dot1 = run == 1 && tall == 1 && others == 0.0;
 		if (dot1 || run <= 3 && tall <= 2 && others == 0.0 && dot(e.rgb, vec3(1.0)) > 0.05 && near < 0.3) {
 			c = o;
-			filled = true;
 		} else if (run <= 3 && tall <= 2 && spotty) {
-			filled = true;
 			c = m;
-		} else if (major) {
-			filled = true;                             // the wall's own colour: plain
-		} else if (v.y > 0.0 && h.y > 0.0 && same(ov, oh) && v.x > 0.3 && v.x < 0.7) {
-			c = mix(e, ov, 0.5);                       // an even checker: its mix
-			filled = true;
-		} else if (plain(TEXTURE, p, e)) {
-			filled = true;
 		}
 	}
-	// what isn't a spot is blended as anywhere else
-	if (filled) {
-	} else if (!blend) {
-	} else if (v.y > 0.0 && h.y > 0.0 && same(ov, oh)) {
-		c = mix(e, ov, round((v.x + h.x) * 0.5 * steps) / steps);
-		a = 1.0;
-	} else if (v.y > 0.0) {
-		c = mix(e, ov, round(v.x * steps) / steps);
-		a = 1.0;
-	}
-	// patterns only across (posts of a railing, ribs) are detail, not shading: kept
-	// plain walls get a little texture: soft patches, a few shades either way, no dots
-	// (and so do the blended patterns: shading, then the same texture over it)
-	if (filled || a > 0.0 || plain(TEXTURE, p, e)) {
-		vec2 q = vec2(p);
-		float v = round((fbm(q * vec2(0.05, 0.08)) - 0.5) * 1.6 * 8.0) / 8.0 * 0.22;
-		// (lighter colours less: white can only go darker, which looks like dirt)
-		c = vec4(c.rgb * (1.0 + v * mix(0.7, 0.2, smoothstep(0.6, 0.95, dot(c.rgb, vec3(0.3, 0.59, 0.11))))), 1.0);
-		a = 1.0;
-	}
-	COLOR = vec4(c.rgb, a * e.a);
+	COLOR = c;
 }
 """
 
@@ -187,10 +194,27 @@ func _ready() -> void:
 	m.shader.code = SHADER
 	material = m
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# the spots taken out first, on screens that want it, into a picture of their own
+	_despotted.size = SIZE
+	_despotted.transparent_bg = true
+	_despotted.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var dm := ShaderMaterial.new()
+	dm.shader = Shader.new()
+	dm.shader.code = DESPOT
+	var sp := Sprite2D.new()
+	sp.centered = false
+	sp.texture = _tex
+	sp.material = dm
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_despotted.add_child(sp)
+	add_child(_despotted)
+	queue_redraw()
 
 
 var _keep := []             # screens whose patterns are detail, not shading: not blended
-var _fill := []             # screens whose patterns are made plain (and textured)
+var _fill := []             # screens whose spotty walls are made plain (and textured)
+var _despotted := SubViewport.new()
+var _filling := false
 
 
 func setup(level: LevelData) -> void:
@@ -212,7 +236,8 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		return
 	position = map.position
 	(material as ShaderMaterial).set_shader_parameter("blend", screen not in _keep)
-	(material as ShaderMaterial).set_shader_parameter("fill", screen in _fill)
+	_despotted.render_target_update_mode = SubViewport.UPDATE_ALWAYS if screen in _fill 		else SubViewport.UPDATE_DISABLED
+	_filling = screen in _fill
 	(material as ShaderMaterial).set_shader_parameter("steps", 4.0 if shades <= 32 else 8.0)
 	var now := [map.tile_set]
 	for y in CELLS.y:
@@ -241,4 +266,4 @@ func tick(map: TileMapLayer, screen: int) -> void:
 
 
 func _draw() -> void:
-	draw_texture_rect(_tex, Rect2(Vector2.ZERO, Vector2(SIZE)), false)
+	draw_texture_rect(_despotted.get_texture() if _filling else _tex, Rect2(Vector2.ZERO, Vector2(SIZE)), false)
