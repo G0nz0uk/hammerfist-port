@@ -98,7 +98,8 @@ func setup(level: LevelData) -> void:
 	for k in mine:
 		# colour -1: everything in the box becomes sky (scenery taken out)
 		_boxes[int(k)] = mine[k].map(func(b): return [Rect2i(b[0], b[1], b[2], b[3]),
-			null if b.size() > 4 and int(b[4]) < 0 else C64Sprites.PALETTE[int(b[4]) if b.size() > 4 else 0]])
+			null if b.size() > 4 and int(b[4]) < 0 else C64Sprites.PALETTE[int(b[4]) if b.size() > 4 else 0],
+			b.size() <= 4])
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
 	m.shader.code = SHADER
@@ -137,13 +138,17 @@ func _build(map: TileMapLayer) -> void:
 				var at := map.get_cell_atlas_coords(Vector2i(x, y) / TILE)
 				var c := Color.TRANSPARENT if at.x < 0 else atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
 				# see-through pixels show the black behind the tiles: sky too
+				# (a box's own colour, given in sky.json, is all sky, dithered or not)
 				if b[1] == null or c.a < 0.5 or c.is_equal_approx(b[1]):
-					img.set_pixel(x, y, Color.WHITE)
+					img.set_pixel(x, y, Color(1, 1, 1, 1.0 if b[2] else 0.8))
 	# the sky's colour dithered with another (far mountains) isn't open sky: it stays
 	var open := img.duplicate() as Image
 	for y in SIZE.y:
 		for x in SIZE.x:
 			if img.get_pixel(x, y).a < 0.5:
+				continue
+			if img.get_pixel(x, y).a < 0.95:
+				open.set_pixel(x, y, Color.WHITE)
 				continue
 			# open sky has more of it beside and above or below: dither and lines don't
 			var across := 0

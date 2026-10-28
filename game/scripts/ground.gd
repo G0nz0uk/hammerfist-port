@@ -311,7 +311,9 @@ func _classified(at: Vector2i, kind := "") -> Image:
 			if c.a < 0.5:
 				continue
 			var fg := 0 if back.any(func(g): return c.is_equal_approx(g)) else 1
-			if kind == "metal":
+			if kind == "city" and green.any(func(g): return c.is_equal_approx(g)):
+				img.set_pixel(x, y, Color(c, 15 / 16.0))  # buildings, and grass at their feet
+			elif kind == "metal" or kind == "city":
 				if metal.any(func(g): return c.is_equal_approx(g)):
 					img.set_pixel(x, y, Color(c, (6 + fg) / 16.0))
 			elif kind == "brick":
