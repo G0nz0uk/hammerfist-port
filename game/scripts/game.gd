@@ -104,6 +104,7 @@ func _ready() -> void:
 	arcs.map = map
 	player.struck.connect(arcs.struck)
 	lights.dark = arcs.is_dark
+	lights.not_lamp = arcs.is_arc_tile
 	player.underside = arcs.underside
 	player.wall_struck.connect(func(at: Vector2i):
 		debris.dent(Vector2(at.x - 280, at.y - 51) + Vector2(map.position.x, 0)))

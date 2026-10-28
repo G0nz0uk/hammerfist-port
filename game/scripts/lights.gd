@@ -34,6 +34,8 @@ const FADE_STEP := 0.06         # per frame
 var _clock := 0
 ## Whether a screen point's lamps are out (Arcs.is_dark: wrecked machinery).
 var dark := func(_p: Vector2) -> bool: return false
+## Whether a tile is an arc frame (Arcs.is_arc_tile): its white zigzags are not lamps.
+var not_lamp := func(_ts: TileSet, _at: Vector2i) -> bool: return false
 
 
 func setup(the_level: LevelData, the_player: Player, the_actors: Actors) -> void:
@@ -229,6 +231,9 @@ func _lamps_in(ts: TileSet, at: Vector2i) -> Array:
 	var key := [ts, at]
 	if _found.has(key):
 		return _found[key]
+	if not_lamp.call(ts, at):
+		_found[key] = []
+		return []
 	var img := (ts.get_source(0) as TileSetAtlasSource).texture.get_image()
 	var o := at * TILE
 	var lit := {}

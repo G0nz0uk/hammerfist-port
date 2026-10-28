@@ -49,7 +49,7 @@ void fragment() {
 	float lum = dot(under, vec3(0.3, 0.59, 0.11));
 	// the shadows: dark, but not the black of empty space
 	float shadow = smoothstep(0.32, 0.12, lum) * smoothstep(0.0, 0.04, lum);
-	COLOR = vec4(under * COLOR.a * shadow + COLOR.rgb * COLOR.a * shadow * 0.08, 1.0);
+	COLOR = vec4(under * COLOR.a * shadow, 1.0);
 }
 """
 
@@ -376,20 +376,19 @@ func _draw_glow() -> void:
 		var flick := 0.7 + 0.3 * randf()
 		for o in [Vector2(-1, 0), Vector2(1, 0)]:
 			_polyline(shape[0], o, Color(c, 0.18 * flick), _glow)
-		var box := Rect2(b[0][0], Vector2.ZERO)
-		for q in b[0]:
-			box = box.expand(q)
-		for g in [6, 4, 2]:
-			_glow.draw_rect(box.grow(g), Color(c, 0.035 * flick))
+
+
+## Is tile `at` of tile set `ts` one of the C64's arc frames?
+func is_arc_tile(ts: TileSet, at: Vector2i) -> bool:
+	return _plain.has(LevelData.tile_key(at.y * _columns + at.x, _level.gfx_set_of(ts)))
 
 
 func _draw_flash() -> void:
 	if _bolts.is_empty() or map == null:
 		return
-	var c: Color = (_bolts[0][1] as Color).lightened(0.3)
 	# how much lighter: up to about half again, jumping with the bolt
 	_flash.draw_texture_rect(_white, Rect2(Vector2.ZERO, Vector2(320, 160)), false,
-		Color(c, 0.5 * randf() * minf(1.0, _bolts.size() / 2.0)))
+		Color(1, 1, 1, 0.5 * randf() * minf(1.0, _bolts.size() / 2.0)))
 
 
 ## A wrecked engine: its lamps out, scorch marks, sparks spitting now and then and smoke.
