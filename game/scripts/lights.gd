@@ -342,6 +342,24 @@ func _draw_glow() -> void:
 		if a.state >= 0xF4 and a.state <= 0xF7:
 			var mid := Vector2((a.left + a.right) / 2.0 - 280, (a.top + a.bottom) / 2.0 - 51)
 			_halo(mid, 22, Color(1, 0.85, 0.5), 0.12 * (0.7 + 0.3 * randf()))
+		elif a.state < 0xF0 and actors.level.level1_routine(a.ai_routine) != 0x9566:
+			_robot_light(a)
+
+
+## A red light blinks on a walking robot's head now and then (on the ground: not the
+## flying ones).
+func _robot_light(a: Actors.Actor) -> void:
+	if (_clock + a.index * 17) % 60 >= 6:
+		return
+	var box := _drawn_box(a)
+	if box.size == Vector2.ZERO:
+		return
+	var below := _floor_under(box.get_center().x, box.end.y - 3)
+	if below < 0 or below - box.end.y > 6:
+		return
+	var top := Vector2(roundf(box.get_center().x), box.position.y + 1)
+	_halo(top + Vector2(0.5, 0.5), 9, Color(1, 0.2, 0.1), 0.14)
+	_glow.draw_rect(Rect2(top, Vector2.ONE), Color(1, 0.4, 0.3, 0.9))
 
 
 ## A lamp's light: the glow round it, a cone down from a ceiling lamp, and the pool it
