@@ -8,8 +8,6 @@ extends Node2D
 ## And it moves more often: when the C64 swaps one of its tiles for the next frame of its
 ## animation, frames between the two are shown first, for the first half of the new
 ## frame's time (v2/hires/<level>.png, made by tools/v2/inbetween.py from the two tiles).
-## Then the same again at the window's resolution (each game pixel 3x3 window pixels):
-## flat areas keep the game's pixel size, edges and diagonals get the small pixels.
 ## Water (v2/screens.json "water") is left out: the Water layer draws that.
 
 const TILE := 32
@@ -30,8 +28,6 @@ var _tween_index := {}      # "palette:from>to" -> [tile at 1/4, 1/2, 3/4]
 var _delays := {}           # [cell, from, to] -> the C64's frames for `to`
 var _palette := 0
 var _clock := 0
-var _sub := SubViewport.new()   # the first pass, at the game's pixel size
-var _split := Sprite2D.new()
 
 const SHADER := """
 shader_type canvas_item;
@@ -86,40 +82,6 @@ void fragment() {
 """
 
 
-## The second pass: Scale3x of the first pass's game pixels, at the window's resolution.
-const FINE := """
-shader_type canvas_item;
-
-vec4 px(sampler2D t, ivec2 p) {
-	return texelFetch(t, clamp(p, ivec2(0), ivec2(319, 159)), 0);
-}
-
-bool same(vec4 a, vec4 b) { return distance(a, b) < 0.01; }
-
-void fragment() {
-	vec2 f = UV * vec2(320.0, 160.0);
-	ivec2 p = ivec2(floor(f));
-	ivec2 s = ivec2(floor(fract(f) * 3.0));
-	vec4 nA = px(TEXTURE, p + ivec2(-1, -1)), nB = px(TEXTURE, p + ivec2(0, -1)), nC = px(TEXTURE, p + ivec2(1, -1));
-	vec4 nD = px(TEXTURE, p + ivec2(-1, 0)), nE = px(TEXTURE, p), nF = px(TEXTURE, p + ivec2(1, 0));
-	vec4 nG = px(TEXTURE, p + ivec2(-1, 1)), nH = px(TEXTURE, p + ivec2(0, 1)), nI = px(TEXTURE, p + ivec2(1, 1));
-	vec4 c = nE;
-	if (!same(nB, nH) && !same(nD, nF)) {
-		int k = s.y * 3 + s.x;
-		if (k == 0) c = same(nD, nB) ? nD : nE;
-		else if (k == 1) c = (same(nD, nB) && !same(nE, nC)) || (same(nB, nF) && !same(nE, nA)) ? nB : nE;
-		else if (k == 2) c = same(nB, nF) ? nF : nE;
-		else if (k == 3) c = (same(nD, nB) && !same(nE, nG)) || (same(nD, nH) && !same(nE, nA)) ? nD : nE;
-		else if (k == 5) c = (same(nB, nF) && !same(nE, nI)) || (same(nH, nF) && !same(nE, nC)) ? nF : nE;
-		else if (k == 6) c = same(nD, nH) ? nD : nE;
-		else if (k == 7) c = (same(nD, nH) && !same(nE, nI)) || (same(nH, nF) && !same(nE, nG)) ? nH : nE;
-		else if (k == 8) c = same(nH, nF) ? nF : nE;
-	}
-	COLOR = c;
-}
-"""
-
-
 func setup(level: LevelData) -> void:
 	_level = level
 	var settings: Dictionary = JSON.parse_string(
@@ -131,21 +93,7 @@ func setup(level: LevelData) -> void:
 	m.shader = Shader.new()
 	m.shader.code = SHADER
 	m.set_shader_parameter("water", _water)
-	_split.material = m
-	_split.centered = false
-	_split.texture = _tex
-	_sub.size = SIZE
-	_sub.transparent_bg = true
-	_sub.disable_3d = true
-	_sub.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
-	_sub.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	_sub.add_child(_split)
-	add_child(_sub)
-	var fine := ShaderMaterial.new()
-	fine.shader = Shader.new()
-	fine.shader.code = FINE
-	material = fine
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	material = m
 	var path := "res://v2/hires/%s.json" % level.name
 	if not _screens.is_empty() and FileAccess.file_exists(path):
 		_tween_index = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -211,7 +159,6 @@ func tick(map: TileMapLayer, screen: int) -> void:
 				_cur.blit_rect(_atlas, Rect2i(at * TILE, Vector2i(TILE, TILE)), r.position)
 	if changed:
 		_tex.set_image(_cur)
-		_sub.render_target_update_mode = SubViewport.UPDATE_ONCE
 		queue_redraw()
 
 
@@ -220,4 +167,4 @@ func _id(at: Vector2i) -> int:
 
 
 func _draw() -> void:
-	draw_texture_rect(_sub.get_texture(), Rect2(Vector2.ZERO, Vector2(SIZE)), false)
+	draw_texture_rect(_tex, Rect2(Vector2.ZERO, Vector2(SIZE)), false)
