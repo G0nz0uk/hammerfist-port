@@ -109,8 +109,12 @@ back to this v2 list.
   drawn at the game's pixel size the same way (C64Sprites.fine_pixels), and when a piece
   changes frame, in-betweens made the same way (C64Sprites.tweens, worked out in the
   game and cached) are shown for half as long as the old frame was (1-4 frames).
-- Ocean colours: Water.shades (test option --water-shades=N), 6 by default; the owner
-  was shown 6 / 32 / 64 on 2026-10-28, to choose.
+- Colour looks, the O key (game.gd LOOKS: ocean colours, shading colours): C64 shading
+  (6/6), the default (6/32: pixelated ocean, blended shading - the owner's pick,
+  2026-10-28), 32/32, 64/64. Shade (scripts/shade.gd) blends the scenery's two-colour
+  line and checker patterns on every screen. Test options --water-shades, --shade-shades.
+- Electricity lights the shadows (owner 2026-10-28): each arc bolt throws a banded light
+  (Arcs._flash, 72 px) that is strongest on dark pixels and flickers with the bolt.
 - The three pods on level 1's first screen: their dark shadows stay black. Let the arcs
   light them: when a bolt crackles above a pod, its shadowed parts flicker with the
   bolt's colour (an added glow over the pod, strongest near the bolt, gone with it).

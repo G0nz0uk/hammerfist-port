@@ -175,6 +175,8 @@ func _parse_test_args() -> void:
 				_smash = Array(kv[1].split("@")).map(func(v): return int(v))
 			"water-shades":
 				Water.shades = int(kv[1])
+			"shade-shades":
+				Shade.shades = int(kv[1])
 			"shot-every":
 				_shot_every = maxi(1, int(kv[1]))
 			"smooth":
@@ -447,6 +449,12 @@ func _next_level() -> void:
 		get_tree().change_scene_to_file.call_deferred(TITLE_SCENE)
 
 
+## v2's colour looks, the O key: [ocean colours, shading colours, note]. The second (a
+## pixelated ocean with blended shading, the owner's pick of 2026-10-28) is the default.
+const LOOKS := [[6, 6, "C64 SHADING"], [6, 32, ""], [32, 32, "32 COLOURS"], [64, 64, "64 COLOURS"]]
+var _look := 1
+
+
 ## A small corner note while a dev option is on.
 func _show_dev_flags() -> void:
 	var flags := []
@@ -454,8 +462,8 @@ func _show_dev_flags() -> void:
 		flags.append("UNLIMITED ENERGY AND AMMO")
 	if not Smooth.enabled:
 		flags.append("C64 LOOK - F6 FOR V2")              # all of v2's look is off
-	elif Water.shades != 6:
-		flags.append("%d COLOURS - O" % Water.shades)
+	elif _look != 1:
+		flags.append(LOOKS[_look][2] + " - O")
 	dev_label.text = "  ".join(flags)
 
 
@@ -504,8 +512,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_show_dev_flags()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_O:
 		# v2: the ocean and the scenery's shading in 6, 32 or 64 colours, to compare
-		var shades := [6, 32, 64]
-		Water.shades = shades[(shades.find(Water.shades) + 1) % shades.size()]
+		_look = (_look + 1) % LOOKS.size()
+		Water.shades = LOOKS[_look][0]
+		Shade.shades = LOOKS[_look][1]
 		_show_dev_flags()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F9:
 		Player.unlimited_energy = not Player.unlimited_energy

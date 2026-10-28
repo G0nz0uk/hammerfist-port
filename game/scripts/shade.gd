@@ -1,13 +1,16 @@
 class_name Shade
 extends Node2D
 ## v2: the scenery's shading blended. The C64 shades with patterns of two colours (lines
-## that thicken towards the dark, checkers); with more colours (Water.shades 32 or 64,
+## that thicken towards the dark, checkers); with more colours (Shade.shades 32 or 64,
 ## the O key) those patterns become the colours in between: each pixel takes the mix of
 ## the two colours around it, weighted towards the nearest, so a run of thickening lines
 ## turns into a gradient. Only patterns are blended (two colours alternating at least
 ## three times within 7 pixels up and down: lines, or checkers when across too); edges,
 ## lone lines and patterns only across (a railing's posts) stay as they are.
 ## At 32 colours the mix is in quarters, at 64 in eighths.
+
+## How many colours the scenery's shading is blended in: 6 (the C64's patterns), 32, 64.
+static var shades := 32
 
 const TILE := 32
 const SIZE := Vector2i(320, 160)
@@ -81,11 +84,11 @@ func _ready() -> void:
 
 
 func tick(map: TileMapLayer) -> void:
-	visible = Smooth.enabled and Water.shades > 6 and map.tile_set != null
+	visible = Smooth.enabled and shades > 6 and map.tile_set != null
 	if not visible:
 		return
 	position = map.position
-	(material as ShaderMaterial).set_shader_parameter("steps", 4.0 if Water.shades <= 32 else 8.0)
+	(material as ShaderMaterial).set_shader_parameter("steps", 4.0 if shades <= 32 else 8.0)
 	var now := [map.tile_set]
 	for y in CELLS.y:
 		for x in CELLS.x:
