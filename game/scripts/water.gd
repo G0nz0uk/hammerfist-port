@@ -13,7 +13,9 @@ const SIZE := Vector2i(320, 160)
 static var shades := 6
 
 var _boxes := {}            # screen -> [[Rect2i, bed], ...]
-var _colour := Color.TRANSPARENT
+var _colour := Color.TRANSPARENT  # the level's water colour (v2/screens.json "water")
+const MARK := Color(1, 0, 1)     # water pixels in the mask, whatever their colour
+var _base := ImageTexture.new()  # their own colour; alpha 1: surface water, 0.5: the deep
 var _shown := []            # [tile set, screen, map position, cells] the mask was made for
 var _mask := ImageTexture.new()
 var _life := Node2D.new()
@@ -46,6 +48,7 @@ shader_type canvas_item;
 uniform float time;
 uniform float shades = 6.0;
 uniform vec4 water;
+uniform sampler2D base : filter_nearest;
 uniform int part = 0;       // 0: the water; 1: the frames and edges in it (Water.frame)
 uniform vec3 c0 : source_color;
 uniform vec3 c1 : source_color;
@@ -104,6 +107,19 @@ void fragment() {
 	} else {
 	float a = wet ? 1.0 : 0.0;
 	vec2 p = floor(UV * vec2(320.0, 160.0));
+	vec4 own = texelFetch(base, ivec2(p), 0);
+	if (own.a > 0.75) {
+		// surface water seen from the side: ripples running across, lighter crests and
+		// darker troughs round its own colour, now and then a glint
+		float w = sin(p.x * 0.11 + time * 1.2 + p.y * 1.7) * 0.6 + sin(p.x * 0.047 - time * 0.6 + p.y * 0.9) * 0.4;
+		float v = 0.5 + 0.3 * smoothstep(0.45, 0.95, w) - 0.3 * smoothstep(-0.45, -0.95, w);
+		v = clamp(floor(v * (shades - 1.0) + bayer(p)) / (shades - 1.0), 0.0, 1.0);
+		vec3 dark = own.rgb * 0.55, light = mix(own.rgb, vec3(0.85, 0.9, 1.0), 0.4);
+		vec3 col = v < 0.5 ? mix(dark, own.rgb, v * 2.0) : mix(own.rgb, light, (v - 0.5) * 2.0);
+		float g = fract(sin(dot(p + floor(time * 5.0), vec2(12.9898, 78.233))) * 43758.5453);
+		if (g > 0.996 && w > 0.3) col = vec3(0.95, 0.97, 1.0);
+		COLOR = vec4(col, a);
+	} else {
 	float depth = p.y / 160.0;
 	float v = 0.66 - depth * 0.7;
 	// shafts of light slanting down from the surface, slowly moving
@@ -122,6 +138,7 @@ void fragment() {
 	vec3 col = mix(ramp[i], ramp[i + 1], level - float(i));
 	COLOR = vec4(col, a);
 	}
+	}
 }
 """
 
@@ -134,8 +151,13 @@ func setup(level: LevelData) -> void:
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	var mine: Dictionary = all.get(level.name, {})
 	for k in mine:
-		_boxes[int(k)] = mine[k].map(func(b): return [Rect2i(b[0], b[1], b[2], b[3]),
-			b.size() > 4 and b[4]])
+		if not k.is_valid_int():
+			continue
+		# [x, y, w, h, bed?] or [x, y, w, h, {"bed", "colour", "kind": "deep" / "surface"}]
+		_boxes[int(k)] = mine[k].map(func(b):
+			var o: Dictionary = b[4] if b.size() > 4 and b[4] is Dictionary else {"bed": b.size() > 4 and b[4]}
+			return [Rect2i(b[0], b[1], b[2], b[3]), o.get("bed", false),
+				C64Sprites.PALETTE[int(o.colour)] if o.has("colour") else _colour, o.get("kind", "deep")])
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
 	m.shader.code = SHADER
@@ -143,11 +165,12 @@ func setup(level: LevelData) -> void:
 		Color8(0x34, 0x40, 0x96), Color8(0x3a, 0x62, 0xb0), Color8(0x6c, 0xa4, 0xd8)]
 	for i in ramp.size():
 		m.set_shader_parameter("c%d" % i, ramp[i])
-	m.set_shader_parameter("water", _colour)
+	m.set_shader_parameter("water", MARK)
+	m.set_shader_parameter("base", _base)
 	material = m
 	var fm := ShaderMaterial.new()
 	fm.shader = m.shader
-	fm.set_shader_parameter("water", _colour)
+	fm.set_shader_parameter("water", MARK)
 	fm.set_shader_parameter("part", 1)
 	frame.material = fm
 	frame.draw.connect(func(): frame.draw_texture(_mask, Vector2.ZERO))
@@ -159,7 +182,7 @@ func setup(level: LevelData) -> void:
 func tick(map: TileMapLayer, screen: int) -> void:
 	_clock += 1
 	_here = _boxes.get(screen, [])
-	visible = Smooth.enabled and not _here.is_empty() and _colour.a > 0
+	visible = Smooth.enabled and not _here.is_empty()
 	frame.visible = visible
 	if not visible:
 		return
@@ -180,16 +203,23 @@ func tick(map: TileMapLayer, screen: int) -> void:
 
 func _build(map: TileMapLayer, screen: int) -> void:
 	var img := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
+	var base := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
 	var atlas := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
 	for b in _here:
 		var r: Rect2i = b[0]
+		var colour: Color = b[2]
 		for y in range(r.position.y, r.end.y):
 			for x in range(r.position.x, r.end.x):
 				var at := map.get_cell_atlas_coords(Vector2i(x, y) / TILE)
 				if at.x >= 0:
 					var c := atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
-					img.set_pixel(x, y, _colour if c.is_equal_approx(_colour) else c)
+					if c.is_equal_approx(colour):
+						img.set_pixel(x, y, MARK)
+						base.set_pixel(x, y, Color(c, 1.0 if b[3] == "surface" else 0.5))
+					else:
+						img.set_pixel(x, y, c)
 	_mask.set_image(img)
+	_base.set_image(base)
 	_populate(img, screen)
 
 
@@ -203,7 +233,10 @@ func _populate(img: Image, screen: int) -> void:
 	_specks.clear()
 	var top := SIZE.y
 	var bottom := 0
-	for b in _here:
+	var deep := _here.filter(func(b): return b[3] != "surface")
+	if deep.is_empty():
+		return                                      # surface water: nothing swims in sight
+	for b in deep:
 		top = mini(top, (b[0] as Rect2i).position.y)
 		bottom = maxi(bottom, (b[0] as Rect2i).end.y)
 	# fish swim right across the screen and only show through the water
@@ -215,7 +248,7 @@ func _populate(img: Image, screen: int) -> void:
 			rng.randf() * TAU, kind,
 			FISH_COLOURS[0] if far else FISH_COLOURS[rng.randi_range(1, 3)],
 			rng.randf_range(0, 600), rng.randi_range(1, 5) if kind == "small" else 1])
-	for b in _here:
+	for b in deep:
 		var r: Rect2i = b[0]
 		for k in maxi(1, r.size.x / 50):
 			_bubbles.append([rng.randf_range(r.position.x + 2, r.end.x - 2), r.end.y,
