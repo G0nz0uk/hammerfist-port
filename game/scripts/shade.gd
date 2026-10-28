@@ -33,6 +33,9 @@ uniform bool fine = true;   // the scenery split into the game's own pixels (Smo
 // up to 4 boxes (x, y, w, h, map pixels) smoothed finer still, at the window's own pixels
 // (screens.json "finest": the capsule tops)
 uniform vec4 finest[4];
+// up to 4 boxes whose bands of colour are blended into smooth gradients (rounded metal:
+// screens.json "soften", level 4's big gun); their outline against black stays sharp
+uniform vec4 soften[4];
 
 vec4 at(sampler2D t, ivec2 p) {
 	return texelFetch(t, clamp(p, ivec2(0), ivec2(319, 159)), 0);
@@ -183,6 +186,28 @@ void fragment() {
 		float v = wall_texture(q);
 		// (lighter colours less: white can only go darker, which looks like dirt)
 		c = vec4(c.rgb * (1.0 + v * mix(0.7, 0.2, smoothstep(0.6, 0.95, dot(c.rgb, vec3(0.3, 0.59, 0.11))))), 1.0);
+		a = 1.0;
+	}
+	bool soft = false;
+	for (int i = 0; i < 4; i++)
+		soft = soft || (vec2(p).x >= soften[i].x && vec2(p).y >= soften[i].y
+			&& vec2(p).x < soften[i].x + soften[i].z && vec2(p).y < soften[i].y + soften[i].w);
+	if (soft && e.a > 0.5 && dot(e.rgb, vec3(1.0)) > 0.06) {
+		vec3 sum = vec3(0.0);
+		float n = 0.0;
+		for (int dy = -2; dy <= 2; dy++)
+			for (int dx = -2; dx <= 2; dx++) {
+				vec4 q = at(TEXTURE, p + ivec2(dx, dy));
+				if (q.a > 0.5 && dot(q.rgb, vec3(1.0)) > 0.06) {
+					float w = 3.0 - 0.5 * float(abs(dx) + abs(dy));
+					sum += q.rgb * w;
+					n += w;
+				}
+			}
+		vec3 g = sum / n;
+		// in 16 steps, with the highlight kept where the C64 had its brightest band
+		g = floor(g * 16.0 + bayer(vec2(p)) * 0.6) / 16.0;
+		c = vec4(mix(g, e.rgb, dot(e.rgb, vec3(0.3, 0.59, 0.11)) > 0.85 ? 0.5 : 0.2), 1.0);
 		a = 1.0;
 	}
 	// the rest: in the game's own pixels, or finer still in the "finest" boxes
@@ -377,6 +402,7 @@ var _fill := []             # screens whose spotty walls are made plain (and tex
 var _despotted := SubViewport.new()
 var _filling := false
 var _finest := {}           # screen -> boxes smoothed at the window's pixels
+var _soften := {}           # screen -> boxes whose colour bands are blended (rounded metal)
 
 
 func setup(level: LevelData) -> void:
@@ -387,6 +413,9 @@ func setup(level: LevelData) -> void:
 	var f: Dictionary = settings.get("finest", {})
 	for k in f:
 		_finest[int(k)] = f[k]
+	var sf: Dictionary = settings.get("soften", {})
+	for k in sf:
+		_soften[int(k)] = sf[k]
 
 
 ## Does this screen's spotty walls get made plain (screens.json plain_patterns)? Then
@@ -408,6 +437,12 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		var b: Array = boxes[i] if i < boxes.size() else [0, 0, 0, 0]
 		packed.append(Vector4(b[0], b[1], b[2], b[3]))
 	(material as ShaderMaterial).set_shader_parameter("finest", packed)
+	var sboxes: Array = _soften.get(screen, [])
+	var spacked := []
+	for i in 4:
+		var b: Array = sboxes[i] if i < sboxes.size() else [0, 0, 0, 0]
+		spacked.append(Vector4(b[0], b[1], b[2], b[3]))
+	(material as ShaderMaterial).set_shader_parameter("soften", spacked)
 	_despotted.render_target_update_mode = SubViewport.UPDATE_ALWAYS if screen in _fill 		else SubViewport.UPDATE_DISABLED
 	_filling = screen in _fill
 	(material as ShaderMaterial).set_shader_parameter("steps", 4.0 if shades <= 32 else 8.0)
