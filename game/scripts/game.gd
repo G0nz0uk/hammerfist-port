@@ -78,6 +78,8 @@ func _ready() -> void:
 	debris.glass = displays.is_glass
 	debris.electric = func(p: Vector2) -> bool:
 		return displays.is_glass(p) or lights.near_lamp(p, 6) or arcs.near_equipment(p, 10)
+	debris.sparks_only = func(p: Vector2) -> bool:
+		return lights.near_lamp(p, 6) and not displays.is_glass(p) and not arcs.near_equipment(p, 10)
 	actors.debris = debris
 	var v2_screens: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	debris.organic = v2_screens.get("organic", []).map(func(v): return int(v))

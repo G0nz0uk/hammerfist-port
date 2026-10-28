@@ -17,6 +17,9 @@ var glass := func(_p: Vector2) -> bool: return false
 ## Whether a screen point is on or by electrical equipment (screens, lamps, arcs, the
 ## engine; set by Game). Fires only start there, never on plain walls.
 var electric := func(_p: Vector2) -> bool: return false
+## Whether a point is on a small fitting, a lamp, that only sparks when broken, never burns
+## (set by Game).
+var sparks_only := func(_p: Vector2) -> bool: return false
 var _shards: Array = []     # [pos, vel, colour, age, resting]
 var _images := {}           # tile set -> Image of its atlas
 var _bodies := []           # people falling: [sprite, age, direction, width, feet y]
@@ -81,7 +84,12 @@ func _smoulder_some(blocks: Array) -> void:
 	for k in mini(randi_range(1, 4), kit.size()):
 		var b: Array = kit[k]
 		var at: Vector2 = b[0] + Vector2(randi_range(0, BLOCK - 1), randi_range(0, BLOCK - 1))
-		smoulder(at, "blood" if bleeds else ("fire" if randf() < 0.6 else "sparks"))
+		if bleeds:
+			smoulder(at, "blood")
+		elif sparks_only.call(at):
+			smoulder(at, "sparks")
+		else:                                            # screens mostly spark, the rest burn more
+			smoulder(at, "fire" if randf() < (0.3 if glass.call(at) else 0.6) else "sparks")
 	if bleeds:                                           # a spray of green blood
 		var middle: Vector2 = blocks[blocks.size() / 2][0]
 		for k in 40:
