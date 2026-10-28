@@ -1629,24 +1629,27 @@ class Actor:
 		view.add_child(_front)
 
 	## A front view from a side view: the half with more bright detail (the eye side),
-	## mirrored onto the other half.
+	## mirrored onto the other half - about the middle of the robot's own pixels, not of
+	## its sprites' box, so it stays the same size.
 	static func _facing_out(img: Image) -> Image:
-		var w := img.get_width()
+		var used := img.get_used_rect()
+		var x0 := used.position.x
+		var w := used.size.x
 		var h := img.get_height()
 		var half := w / 2
 		var bright := [0, 0]
 		for y in h:
 			for x in w:
-				var c := img.get_pixel(x, y)
+				var c := img.get_pixel(x0 + x, y)
 				if c.a > 0 and c.get_luminance() > 0.55:
 					bright[0 if x < half else 1] += 1
 		var out := img.duplicate() as Image
 		for y in h:
 			for x in half:
 				if bright[0] >= bright[1]:
-					out.set_pixel(w - 1 - x, y, img.get_pixel(x, y))
+					out.set_pixel(x0 + w - 1 - x, y, img.get_pixel(x0 + x, y))
 				else:
-					out.set_pixel(x, y, img.get_pixel(w - 1 - x, y))
+					out.set_pixel(x0 + x, y, img.get_pixel(x0 + w - 1 - x, y))
 		return out
 
 	func _end_front() -> void:

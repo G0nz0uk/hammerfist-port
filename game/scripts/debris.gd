@@ -68,7 +68,9 @@ const SMOKY := 1.5          # fires this big (smoke from smaller ones only once 
 
 ## A few random spots of what just broke start to smoulder.
 func _smoulder_some(blocks: Array) -> void:
-	var bleeds := screen in organic
+	# on a screen that bleeds (the plant monster's), machines broken there still burn
+	var bleeds := screen in organic and not blocks.any(
+		func(b): return b.size() > 2 and b[2] and electric.call(b[0]))
 	# fires only where electrical equipment broke (screens, lamps, arcs, the engine),
 	# never plain walls; a random few of its pieces, at random spots
 	var kit := blocks if bleeds else blocks.filter(
