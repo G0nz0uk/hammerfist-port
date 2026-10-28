@@ -149,7 +149,87 @@ var _sparks := []               # off the hammer: [position, velocity, age]
 var _steam := []                # off the hammer: [position, velocity, age]
 
 
+## v2: the bar in brass and glass (like a 16-bit game's panels): its browns a polished
+## gold, each shape bevelled (lit along its top and left, shaded along its bottom and
+## right, so the dotted lines read as rivets), the energy meters' green rounded glass
+## tubes with a highlight along the top. The portraits and the monster keep their own.
+var _bar_img: Image
+var _bar_dirty := false
+var _brass := Sprite2D.new()
+const BRASS_SHADER := """
+shader_type canvas_item;
+uniform vec4 olive : source_color;
+uniform vec4 brown : source_color;
+uniform vec4 green : source_color;
+uniform vec4 keep_a;        // rects (x, y, w, h) left as they are: the monster
+uniform vec4 keep_b;
+uniform vec4 keep_c;
+
+vec4 at(sampler2D t, ivec2 p) { return texelFetch(t, clamp(p, ivec2(0), ivec2(319, 39)), 0); }
+bool same(vec4 a, vec4 b) { return distance(a.rgb, b.rgb) < 0.02 && b.a > 0.5; }
+bool brass(vec4 c) { return same(c, olive) || same(c, brown); }
+bool inside(vec2 p, vec4 r) { return p.x >= r.x && p.y >= r.y && p.x < r.x + r.z && p.y < r.y + r.w; }
+
+vec3 gold(float v) {
+	vec3 k[7] = vec3[](vec3(0.16, 0.09, 0.02), vec3(0.32, 0.19, 0.05), vec3(0.52, 0.32, 0.08),
+		vec3(0.72, 0.48, 0.13), vec3(0.88, 0.64, 0.2), vec3(0.97, 0.82, 0.42), vec3(1.0, 0.95, 0.75));
+	float s = clamp(v, 0.0, 1.0) * 6.0;
+	int i = int(min(floor(s), 5.0));
+	return mix(k[i], k[i + 1], s - float(i));
+}
+
+void fragment() {
+	ivec2 p = ivec2(floor(UV * vec2(320.0, 40.0)));
+	vec4 e = at(TEXTURE, p);
+	vec2 q = vec2(p);
+	COLOR = vec4(0.0);
+	if (inside(q, keep_a) || inside(q, keep_b) || inside(q, keep_c)) {
+	} else if (brass(e)) {
+		float v = same(e, brown) ? 0.55 : 0.4;
+		// the bevel: how near its edges are, each side
+		for (int k = 1; k <= 2; k++) {
+			float f = k == 1 ? 1.0 : 0.5;
+			if (!brass(at(TEXTURE, p - ivec2(0, k)))) v += 0.3 * f;
+			if (!brass(at(TEXTURE, p - ivec2(k, 0)))) v += 0.12 * f;
+			if (!brass(at(TEXTURE, p + ivec2(0, k)))) v -= 0.28 * f;
+			if (!brass(at(TEXTURE, p + ivec2(k, 0)))) v -= 0.12 * f;
+		}
+		v = round(v * 6.0) / 6.0;
+		COLOR = vec4(gold(v), 1.0);
+	} else if (same(e, green)) {
+		// a glass tube: how far through it from top to bottom
+		float u = 0.0, d = 0.0;
+		for (int k = 1; k <= 4; k++) {
+			if (u == float(k - 1) && same(at(TEXTURE, p - ivec2(0, k)), green)) u += 1.0;
+			if (d == float(k - 1) && same(at(TEXTURE, p + ivec2(0, k)), green)) d += 1.0;
+		}
+		float t = (u + 0.5) / (u + d + 1.0);
+		vec3 c = mix(green.rgb * 1.5, green.rgb * 0.45, t);
+		if (u == 0.0) c = mix(c, vec3(0.9, 1.0, 0.9), 0.5);          // the highlight along its top
+		COLOR = vec4(clamp(c, 0.0, 1.0), 1.0);
+	}
+}
+"""
+
+
 func _v2_setup() -> void:
+	_bar_img = Image.create_empty(COLS * 8, ROWS * 8, false, Image.FORMAT_RGBA8)
+	for i in COLS * ROWS:
+		_draw_cell(i)
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = BRASS_SHADER
+	var pal := C64Sprites.PALETTE
+	m.set_shader_parameter("olive", pal[9])
+	m.set_shader_parameter("brown", pal[8])
+	m.set_shader_parameter("green", pal[5])
+	m.set_shader_parameter("keep_a", Vector4(126, 0, 68, 32))       # the monster
+	m.set_shader_parameter("keep_b", Vector4(FACES[0].box.position.x, 0, FACES[0].box.size.x, 32))
+	m.set_shader_parameter("keep_c", Vector4(FACES[1].box.position.x, 0, FACES[1].box.size.x, 32))
+	_brass.material = m
+	_brass.centered = false
+	_brass.texture = ImageTexture.create_from_image(_bar_img)
+	add_child(_brass)
 	for x in 2:
 		var v := Sprite2D.new()
 		v.centered = false
@@ -166,6 +246,10 @@ func _v2_setup() -> void:
 
 
 func _v2_tick() -> void:
+	_brass.visible = Smooth.enabled
+	if _bar_dirty:
+		_bar_dirty = false
+		(_brass.texture as ImageTexture).update(_bar_img)
 	_v2_over.visible = Smooth.enabled
 	_v2_glow.visible = Smooth.enabled
 	for x in 2:
@@ -531,6 +615,10 @@ func _draw_cell(i: int) -> void:
 	if not _textures.has(key):
 		_textures[key] = ImageTexture.create_from_image(_char_image(screen[i], colours[i] & 15))
 	_cells[i].texture = _textures[key]
+	if _bar_img:                                 # v2: the brass picture follows the bar
+		_bar_img.blit_rect((_textures[key] as ImageTexture).get_image(), Rect2i(0, 0, 8, 8),
+			Vector2i((i % COLS) * 8, (i / COLS) * 8))
+		_bar_dirty = true
 
 
 func _char_image(code: int, colour: int) -> Image:
