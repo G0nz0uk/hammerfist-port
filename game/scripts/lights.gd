@@ -1,11 +1,16 @@
 class_name Lights
 extends Node2D
 ## v2: shadows and lights. Under the sprites: a soft shadow on the floor below the player
-## and each enemy, smaller and fainter the higher they are. Added on top: a halo round
-## the scenery's little lamps (small white or yellow spots), round the player's shot,
-## round explosions, and a beacon blinks on robots.
+## and each enemy, smaller and fainter the higher they are. Added on top: the light of the
+## scenery's lamps (those in res://v2/lights.json, and little white or yellow spots found
+## in the tiles), round the player's shot, round explosions, and a beacon blinks on robots.
+## A light's glow falls off like a real one's, in bands as a 16-bit game would draw it:
+## the more pixels a lamp has and the brighter its colour, the wider and stronger it is,
+## and one near a floor (or a ceiling lamp over one) lights a pool on it.
 
 const TILE := 32
+const DATA := "res://v2/lights.json"
+const BANDS := 8                # steps in a glow, from its edge to its middle
 
 var player: Player
 var actors: Actors
@@ -15,9 +20,11 @@ var floors: Array = []
 var shadows := Node2D.new()     # put under the sprites by Game
 var _glow := Node2D.new()       # added on top
 var _columns := 16
-var _lamps := []                # [middle, radius, colour] on the screen now
+var _lamps := []                # [middle, radius, colour, glow reach, strength, kind] on the screen now
 var _shown := []
 var _found := {}                # [tile set, tile] -> lamps in it
+var _listed := {}               # screen -> [[Rect2i in the map, kind], ...] (lights.json)
+var _halos := {}                # glow reach -> its banded falloff texture
 var _clock := 0
 ## Whether a screen point's lamps are out (Arcs.is_dark: wrecked machinery).
 var dark := func(_p: Vector2) -> bool: return false
@@ -28,6 +35,11 @@ func setup(the_level: LevelData, the_player: Player, the_actors: Actors) -> void
 	player = the_player
 	actors = the_actors
 	_columns = int(level.data.atlas_columns)
+	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
+	var mine: Dictionary = all.get(level.name, {})
+	for k in mine:
+		_listed[int(k)] = mine[k].map(func(e): return [Rect2i(e[0], e[1], e[2], e[3]),
+			e[4] if e.size() > 4 else "lamp"])
 	shadows.draw.connect(_draw_shadows)
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
@@ -36,17 +48,17 @@ func setup(the_level: LevelData, the_player: Player, the_actors: Actors) -> void
 	add_child(_glow)
 
 
-func tick(map: TileMapLayer) -> void:
+func tick(map: TileMapLayer, screen: int) -> void:
 	_clock += 1
 	visible = Smooth.enabled
 	shadows.visible = Smooth.enabled
-	var now := [map.tile_set]
+	var now := [map.tile_set, screen, map.position]
 	for cell in map.get_used_cells():
 		var at := map.get_cell_atlas_coords(cell)
 		now.append(at)
 	if now != _shown:
 		_shown = now
-		_find_lamps(map)
+		_find_lamps(map, screen)
 	shadows.queue_redraw()
 	_glow.queue_redraw()
 
@@ -118,16 +130,56 @@ func _shadow(cx: float, feet: float, width: float) -> void:
 
 # --- lights ---
 
-## Little lamps in the tiles on screen: small spots of white or yellow with darker
-## pixels round them.
-func _find_lamps(map: TileMapLayer) -> void:
+## The lamps on screen: those listed for it that are still lit, and little lamps found
+## in the tiles (small spots of white or yellow with darker pixels round them).
+func _find_lamps(map: TileMapLayer, screen: int) -> void:
 	_lamps.clear()
 	if map.tile_set == null:
 		return
+	var img := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+	var boxes := []
+	for e in _listed.get(screen, []):
+		var box: Rect2i = e[0]
+		boxes.append(Rect2(box).grow(4))
+		# the light is the box's brightest colour; nothing bright enough and it is out
+		var top := 0.0
+		for y in range(box.position.y, box.end.y):
+			for x in range(box.position.x, box.end.x):
+				top = maxf(top, _map_pixel(map, img, Vector2i(x, y)).get_luminance())
+		if top <= 0.35:
+			continue
+		var sum := Vector2.ZERO
+		var n := 0
+		var colour := Color.WHITE
+		for y in range(box.position.y, box.end.y):
+			for x in range(box.position.x, box.end.x):
+				var c := _map_pixel(map, img, Vector2i(x, y))
+				if c.get_luminance() >= top - 0.05:
+					sum += Vector2(x, y)
+					n += 1
+					colour = c
+		_add_lamp(map.position + sum / n + Vector2(0.5, 0.5), n, colour, e[1])
 	for cell in map.get_used_cells():
 		var at := map.get_cell_atlas_coords(cell)
 		for l in _lamps_in(map.tile_set, at):
-			_lamps.append([map.position + Vector2(cell * TILE) + l[0], l[1], l[2]])
+			var mid: Vector2 = Vector2(cell * TILE) + l[0]
+			if not boxes.any(func(b): return b.has_point(mid)):
+				_add_lamp(map.position + mid, roundi((l[1] - 2.0) / 0.3), l[2], "lamp")
+
+
+## A lamp of `n` pixels: its glow's reach and strength come from its size and brightness.
+func _add_lamp(mid: Vector2, n: int, colour: Color, kind: String) -> void:
+	var b := colour.get_luminance()
+	var reach := clampf(6.0 + 3.2 * sqrt(n), 8, 40) * (0.6 + 0.4 * b)
+	var strength := clampf(0.09 + 0.012 * sqrt(n), 0.1, 0.2) * (0.5 + 0.5 * b)
+	_lamps.append([mid, 2.0 + n * 0.3, colour, roundi(reach), strength, kind])
+
+
+func _map_pixel(map: TileMapLayer, img: Image, p: Vector2i) -> Color:
+	var at := map.get_cell_atlas_coords(p / TILE)
+	if at.x < 0:
+		return Color.BLACK
+	return img.get_pixelv(at * TILE + p % TILE)
 
 
 ## Is screen point `p` within `reach` pixels of a lamp on this screen?
@@ -196,11 +248,10 @@ func _draw_glow() -> void:
 	for l in _lamps:
 		if dark.call(l[0]):
 			continue
-		var pulse := 0.8 + 0.2 * sin(_clock * 0.07 + l[0].x * 0.3)
-		_halo(l[0], l[1], l[2], 0.10 * pulse)
+		_light(l, 0.93 + 0.07 * sin(_clock * 0.07 + l[0].x * 0.3))
 	if player and player.shot_view.visible and player.shot_view.texture:
 		var s := player.shot_view
-		_halo(s.position + s.texture.get_size() / 2, 7, C64Sprites.PALETTE[7], 0.16)
+		_halo(s.position + s.texture.get_size() / 2, 11, C64Sprites.PALETTE[7], 0.16)
 	if actors == null:
 		return
 	for a in actors.actors:
@@ -208,7 +259,7 @@ func _draw_glow() -> void:
 			continue
 		if a.state >= 0xF4 and a.state <= 0xF7:
 			var mid := Vector2((a.left + a.right) / 2.0 - 280, (a.top + a.bottom) / 2.0 - 51)
-			_halo(mid, 14, Color(1, 0.85, 0.5), 0.12 * (0.7 + 0.3 * randf()))
+			_halo(mid, 22, Color(1, 0.85, 0.5), 0.12 * (0.7 + 0.3 * randf()))
 		elif a.state < 0xF0 and actors.level.level1_routine(a.ai_routine) != 0x9566:
 			_robot_lights(a)
 
@@ -220,11 +271,72 @@ func _robot_lights(a: Actors.Actor) -> void:
 		if box.size == Vector2.ZERO:
 			return
 		var top := Vector2(roundf(box.get_center().x), box.position.y + 1)
-		_glow.draw_rect(Rect2(top + Vector2(-1, -1), Vector2(3, 3)), Color(1, 0.2, 0.1, 0.35))
+		_halo(top + Vector2(0.5, 0.5), 9, Color(1, 0.2, 0.1), 0.14)
 		_glow.draw_rect(Rect2(top, Vector2.ONE), Color(1, 0.4, 0.3, 0.9))
 
 
+## A lamp's light: the glow round it, a cone down from a ceiling lamp, and the pool it
+## lights on the floor below (fainter the further down the floor is).
+func _light(l: Array, hum: float) -> void:
+	var mid: Vector2 = l[0]
+	var reach: int = l[3]
+	var c: Color = (l[2] as Color).lightened(0.25)
+	var strength: float = l[4] * hum
+	_halo(mid, reach, c, strength)
+	var floor_y := _floor_under(mid.x, mid.y + 2)
+	if floor_y < 0:
+		return
+	var drop := floor_y - mid.y
+	if l[5] == "down":
+		# the cone: bands widening towards the floor, fading as they go down
+		for y in range(int(mid.y) + 2, int(floor_y) - 2):
+			var t := (y - mid.y) / drop
+			for band in 3:
+				var w := roundf(lerpf(reach * 0.6, reach * 1.8, t) * (1.0 - band * 0.3))
+				_glow.draw_rect(Rect2(roundf(mid.x - w / 2), y, w, 1), Color(c, strength * 0.22 * (1.0 - t * 0.6)))
+		_pool(mid.x, floor_y, reach * 2.2, c, strength)
+	elif drop < reach * 3.0:
+		_pool(mid.x, floor_y, reach * 1.6, c, strength * (1.0 - drop / (reach * 3.0)))
+
+
+## A pool of light on a floor: an oval in rows, brighter towards the middle.
+func _pool(cx: float, floor_y: float, width: float, c: Color, strength: float) -> void:
+	for row in 5:
+		var e := absf(row - 1.5) / 2.5
+		var w := width * sqrt(maxf(0.0, 1.0 - e * e))
+		for band in 3:
+			var bw := roundf(w * (1.0 - band * 0.3))
+			_glow.draw_rect(Rect2(roundf(cx - bw / 2), floor_y - 2 + row, bw, 1), Color(c, strength * 0.6))
+
+
+## The nearest floor line at or below `y` under `x`, or -1.
+func _floor_under(x: float, y: float) -> float:
+	var best := -1.0
+	for f in floors:
+		var fy := float(f[1]) - 51
+		if fy >= y and x >= float(f[0]) * 2 - 24 and x < float(f[2]) * 2 - 24 and (best < 0 or fy < best):
+			best = fy
+	return best
+
+
+## A glow round `mid` reaching `radius` pixels, `strength` at its middle.
 func _halo(mid: Vector2, radius: float, c: Color, strength: float) -> void:
-	for k in 3:
-		var r := radius * (1.0 - k * 0.3)
-		_glow.draw_rect(Rect2(mid - Vector2(r, r * 0.8), Vector2(r * 2, r * 1.6)).abs(), Color(c, strength))
+	var r := maxi(2, roundi(radius))
+	_glow.draw_texture(_halo_texture(r), (mid - Vector2(r, r)).round(), Color(c, strength * 3.0))
+
+
+## Light falling off as 1 / (1 + (d / r0)^2), cut to nothing at `r` and stepped into
+## BANDS, in whole pixels; white, tinted when drawn.
+func _halo_texture(r: int) -> Texture2D:
+	if _halos.has(r):
+		return _halos[r]
+	var img := Image.create_empty(r * 2, r * 2, false, Image.FORMAT_RGBA8)
+	var r0 := r * 0.3
+	var edge := 1.0 / (1.0 + pow(r / r0, 2))
+	for y in r * 2:
+		for x in r * 2:
+			var d := Vector2(x + 0.5 - r, y + 0.5 - r).length()
+			var g := clampf((1.0 / (1.0 + pow(d / r0, 2)) - edge) / (1.0 - edge), 0, 1)
+			img.set_pixel(x, y, Color(1, 1, 1, floorf(g * BANDS) / BANDS))
+	_halos[r] = ImageTexture.create_from_image(img)
+	return _halos[r]

@@ -221,7 +221,7 @@ func _physics_process(_delta: float) -> void:
 	displays.tick(map)
 	arcs.tick(map, screen)
 	lights.floors = debris.floors
-	lights.tick(map)
+	lights.tick(map, screen)
 	if not _destroy.is_empty() and _frame == _destroy[1]:
 		state.destroy_group(_destroy[0])
 	if not _smash.is_empty() and _frame == _smash[1]:
