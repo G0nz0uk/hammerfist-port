@@ -30,6 +30,7 @@ var foreground := Foreground.new()     # v2: pillars in front of the sprites
 var debris := Debris.new()             # v2: shards of what gets smashed
 var displays := Displays.new()         # v2: computer screens that show something
 var water := Water.new()               # v2: the ocean outside the windows
+var shade := Shade.new()               # v2: the scenery's shading patterns blended (O key)
 var hires := Hires.new()               # v2: finer, smoother scenery (the plant monster)
 var arcs := Arcs.new()                 # v2: electric arcs
 var lights := Lights.new()             # v2: shadows under the sprites, glows over them
@@ -59,8 +60,10 @@ func _ready() -> void:
 	add_child(foreground)
 	move_child(foreground, actors.get_index() + 1)
 	foreground.setup(level)
+	add_child(shade)
+	move_child(shade, map.get_index() + 1)
 	add_child(hires)
-	move_child(hires, map.get_index() + 1)
+	move_child(hires, shade.get_index() + 1)
 	hires.setup(level)
 	add_child(water)
 	move_child(water, hires.get_index() + 1)
@@ -229,6 +232,7 @@ func _physics_process(_delta: float) -> void:
 	foreground.sync(map)
 	debris.floors = level.screen(screen).walls.floors   # live: doors and lifts move them
 	debris.tick()
+	shade.tick(map)
 	hires.tick(map, screen)
 	water.tick(map, screen)
 	displays.floors = debris.floors
@@ -448,7 +452,7 @@ func _show_dev_flags() -> void:
 	if not Smooth.enabled:
 		flags.append("C64 LOOK - F6 FOR V2")              # all of v2's look is off
 	elif Water.shades != 6:
-		flags.append("OCEAN %d COLOURS - O" % Water.shades)
+		flags.append("%d COLOURS - O" % Water.shades)
 	dev_label.text = "  ".join(flags)
 
 
@@ -496,7 +500,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Smooth.enabled = not Smooth.enabled    # v2: its whole look on / off
 		_show_dev_flags()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_O:
-		# v2: the ocean in 6, 32 or 64 colours, to compare
+		# v2: the ocean and the scenery's shading in 6, 32 or 64 colours, to compare
 		var shades := [6, 32, 64]
 		Water.shades = shades[(shades.find(Water.shades) + 1) % shades.size()]
 		_show_dev_flags()
