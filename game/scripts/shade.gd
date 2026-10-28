@@ -30,6 +30,9 @@ shader_type canvas_item;
 uniform float steps = 4.0;
 uniform bool blend = true;  // false: patterns are kept (screens.json "keep_patterns")
 uniform bool fine = true;   // the scenery split into the game's own pixels (Smooth.fine)
+// up to 4 boxes (x, y, w, h, map pixels) smoothed finer still, at the window's own pixels
+// (screens.json "finest": the capsule tops)
+uniform vec4 finest[4];
 
 vec4 at(sampler2D t, ivec2 p) {
 	return texelFetch(t, clamp(p, ivec2(0), ivec2(319, 159)), 0);
@@ -80,6 +83,26 @@ vec4 fpx(sampler2D t, ivec2 f) {
 	return texelFetch(t, ivec2(f.x * 2, f.y), 0);
 }
 bool same4(vec4 a, vec4 b) { return distance(a, b) < 0.01; }
+// Scale3x at the window's pixels: which of the fat pixel's 3x3 parts `sub` is in
+vec4 smooth3(sampler2D t, ivec2 f, ivec2 sub) {
+	vec4 nE = fpx(t, f);
+	vec4 nA = fpx(t, f + ivec2(-1, -1)), nB = fpx(t, f + ivec2(0, -1)), nC = fpx(t, f + ivec2(1, -1));
+	vec4 nD = fpx(t, f + ivec2(-1, 0)), nF = fpx(t, f + ivec2(1, 0));
+	vec4 nG = fpx(t, f + ivec2(-1, 1)), nH = fpx(t, f + ivec2(0, 1)), nI = fpx(t, f + ivec2(1, 1));
+	if (same4(nB, nH) || same4(nD, nF))
+		return nE;
+	int k = sub.y * 3 + sub.x;
+	if (k == 0) return same4(nD, nB) ? nD : nE;
+	if (k == 1) return (same4(nD, nB) && !same4(nE, nC)) || (same4(nB, nF) && !same4(nE, nA)) ? nB : nE;
+	if (k == 2) return same4(nB, nF) ? nF : nE;
+	if (k == 3) return (same4(nD, nB) && !same4(nE, nG)) || (same4(nD, nH) && !same4(nE, nA)) ? nD : nE;
+	if (k == 5) return (same4(nB, nF) && !same4(nE, nI)) || (same4(nH, nF) && !same4(nE, nC)) ? nF : nE;
+	if (k == 6) return same4(nD, nH) ? nD : nE;
+	if (k == 7) return (same4(nD, nH) && !same4(nE, nI)) || (same4(nH, nF) && !same4(nE, nG)) ? nH : nE;
+	if (k == 8) return same4(nH, nF) ? nF : nE;
+	return nE;
+}
+
 vec4 split(sampler2D t, ivec2 p) {
 	ivec2 f = ivec2(p.x >> 1, p.y);
 	int half = p.x & 1;
@@ -162,9 +185,15 @@ void fragment() {
 		c = vec4(c.rgb * (1.0 + v * mix(0.7, 0.2, smoothstep(0.6, 0.95, dot(c.rgb, vec3(0.3, 0.59, 0.11))))), 1.0);
 		a = 1.0;
 	}
-	// the rest: in the game's own pixels
+	// the rest: in the game's own pixels, or finer still in the "finest" boxes
+	bool finer = false;
+	for (int i = 0; i < 4; i++)
+		finer = finer || (vec2(p).x >= finest[i].x && vec2(p).y >= finest[i].y
+			&& vec2(p).x < finest[i].x + finest[i].z && vec2(p).y < finest[i].y + finest[i].w);
 	if (a == 0.0 && fine) {
-		vec4 f = split(TEXTURE, p);
+		vec2 fu = UV * vec2(160.0, 160.0);
+		vec4 f = finer ? smooth3(TEXTURE, ivec2(floor(fu)), ivec2(floor(fract(fu) * 3.0)))
+			: split(TEXTURE, p);
 		if (!same4(f, e)) {
 			c = f.a < 0.5 ? vec4(0.0, 0.0, 0.0, 1.0) : f;   // (see-through shows black)
 			a = 1.0;
@@ -186,6 +215,26 @@ vec4 fpx(sampler2D t, ivec2 f) {
 	return texelFetch(t, ivec2(f.x * 2, f.y), 0);
 }
 bool same4(vec4 a, vec4 b) { return distance(a, b) < 0.01; }
+// Scale3x at the window's pixels: which of the fat pixel's 3x3 parts `sub` is in
+vec4 smooth3(sampler2D t, ivec2 f, ivec2 sub) {
+	vec4 nE = fpx(t, f);
+	vec4 nA = fpx(t, f + ivec2(-1, -1)), nB = fpx(t, f + ivec2(0, -1)), nC = fpx(t, f + ivec2(1, -1));
+	vec4 nD = fpx(t, f + ivec2(-1, 0)), nF = fpx(t, f + ivec2(1, 0));
+	vec4 nG = fpx(t, f + ivec2(-1, 1)), nH = fpx(t, f + ivec2(0, 1)), nI = fpx(t, f + ivec2(1, 1));
+	if (same4(nB, nH) || same4(nD, nF))
+		return nE;
+	int k = sub.y * 3 + sub.x;
+	if (k == 0) return same4(nD, nB) ? nD : nE;
+	if (k == 1) return (same4(nD, nB) && !same4(nE, nC)) || (same4(nB, nF) && !same4(nE, nA)) ? nB : nE;
+	if (k == 2) return same4(nB, nF) ? nF : nE;
+	if (k == 3) return (same4(nD, nB) && !same4(nE, nG)) || (same4(nD, nH) && !same4(nE, nA)) ? nD : nE;
+	if (k == 5) return (same4(nB, nF) && !same4(nE, nI)) || (same4(nH, nF) && !same4(nE, nC)) ? nF : nE;
+	if (k == 6) return same4(nD, nH) ? nD : nE;
+	if (k == 7) return (same4(nD, nH) && !same4(nE, nI)) || (same4(nH, nF) && !same4(nE, nG)) ? nH : nE;
+	if (k == 8) return same4(nH, nF) ? nF : nE;
+	return nE;
+}
+
 vec4 split(sampler2D t, ivec2 p) {
 	ivec2 f = ivec2(p.x >> 1, p.y);
 	int half = p.x & 1;
@@ -327,6 +376,7 @@ var _keep := []             # screens whose patterns are detail, not shading: no
 var _fill := []             # screens whose spotty walls are made plain (and textured)
 var _despotted := SubViewport.new()
 var _filling := false
+var _finest := {}           # screen -> boxes smoothed at the window's pixels
 
 
 func setup(level: LevelData) -> void:
@@ -334,6 +384,9 @@ func setup(level: LevelData) -> void:
 		FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	_keep = settings.get("keep_patterns", []).map(func(v): return int(v))
 	_fill = settings.get("plain_patterns", []).map(func(v): return int(v))
+	var f: Dictionary = settings.get("finest", {})
+	for k in f:
+		_finest[int(k)] = f[k]
 
 
 ## Does this screen's spotty walls get made plain (screens.json plain_patterns)? Then
@@ -349,6 +402,12 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	position = map.position
 	(material as ShaderMaterial).set_shader_parameter("blend", screen not in _keep)
 	(material as ShaderMaterial).set_shader_parameter("fine", true)
+	var boxes: Array = _finest.get(screen, [])
+	var packed := []
+	for i in 4:
+		var b: Array = boxes[i] if i < boxes.size() else [0, 0, 0, 0]
+		packed.append(Vector4(b[0], b[1], b[2], b[3]))
+	(material as ShaderMaterial).set_shader_parameter("finest", packed)
 	_despotted.render_target_update_mode = SubViewport.UPDATE_ALWAYS if screen in _fill 		else SubViewport.UPDATE_DISABLED
 	_filling = screen in _fill
 	(material as ShaderMaterial).set_shader_parameter("steps", 4.0 if shades <= 32 else 8.0)
