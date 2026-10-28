@@ -23,6 +23,9 @@ var _bubbles := []          # [x, bottom, top, phase, speed]
 var _weed := []             # [base, height, phase, colour]
 var _specks := []           # [x, y, phase]
 var _here := []             # the current screen's boxes
+## The window frames and edges inside the boxes, drawn smooth over the water and what
+## swims in it (Game puts it right after the Water node).
+var frame := Node2D.new()
 
 const FISH := {             # facing right; # body, o belly, e eye
 	"small": ["#.###.", "######", "#.ooo."],
@@ -42,6 +45,8 @@ const SHADER := """
 shader_type canvas_item;
 uniform float time;
 uniform float shades = 6.0;
+uniform vec4 water;
+uniform int part = 0;       // 0: the water; 1: the frames and edges in it (Water.frame)
 uniform vec3 c0 : source_color;
 uniform vec3 c1 : source_color;
 uniform vec3 c2 : source_color;
@@ -56,8 +61,48 @@ float bayer(vec2 p) {
 	return (float(m[y * 4 + x]) + 0.5) / 16.0;
 }
 
+vec4 fat(sampler2D t, ivec2 p) {
+	return texelFetch(t, ivec2(clamp(p.x, 0, 159) * 2, clamp(p.y, 0, 159)), 0);
+}
+
+bool same(vec4 a, vec4 b) { return distance(a, b) < 0.01; }
+
+// the box's pixels (map colours, clear outside the boxes) enlarged with Scale3x at the
+// window's resolution, so the frames' diagonals and curves are smooth
+vec4 smooth_px(sampler2D t, vec2 uv) {
+	vec2 f = uv * vec2(160.0, 160.0);
+	ivec2 p = ivec2(floor(f));
+	ivec2 s = ivec2(floor(fract(f) * 3.0));
+	vec4 nA = fat(t, p + ivec2(-1, -1)), nB = fat(t, p + ivec2(0, -1)), nC = fat(t, p + ivec2(1, -1));
+	vec4 nD = fat(t, p + ivec2(-1, 0)), nE = fat(t, p), nF = fat(t, p + ivec2(1, 0));
+	vec4 nG = fat(t, p + ivec2(-1, 1)), nH = fat(t, p + ivec2(0, 1)), nI = fat(t, p + ivec2(1, 1));
+	if (same(nB, nH) || same(nD, nF))
+		return nE;
+	int k = s.y * 3 + s.x;
+	if (k == 0) return same(nD, nB) ? nD : nE;
+	if (k == 1) return (same(nD, nB) && !same(nE, nC)) || (same(nB, nF) && !same(nE, nA)) ? nB : nE;
+	if (k == 2) return same(nB, nF) ? nF : nE;
+	if (k == 3) return (same(nD, nB) && !same(nE, nG)) || (same(nD, nH) && !same(nE, nA)) ? nD : nE;
+	if (k == 5) return (same(nB, nF) && !same(nE, nI)) || (same(nH, nF) && !same(nE, nC)) ? nF : nE;
+	if (k == 6) return same(nD, nH) ? nD : nE;
+	if (k == 7) return (same(nD, nH) && !same(nE, nI)) || (same(nH, nF) && !same(nE, nG)) ? nH : nE;
+	if (k == 8) return same(nH, nF) ? nF : nE;
+	return nE;
+}
+
 void fragment() {
-	float a = texture(TEXTURE, UV).a;
+	vec4 here = smooth_px(TEXTURE, UV);
+	bool wet = here.a > 0.5 && same(here, water);
+	if (part == 1) {
+		// only the frames and edges: what is within two pixels of the water
+		ivec2 p = ivec2(floor(UV * vec2(160.0, 160.0)));
+		bool near = false;
+		for (int dy = -2; dy <= 2; dy++)
+			for (int dx = -2; dx <= 2; dx++)
+				near = near || same(fat(TEXTURE, p + ivec2(dx, dy)), water);
+		COLOR = wet || here.a < 0.5 || !near ? vec4(0.0) : here;
+	} else {
+	float a = wet ? 1.0 : 0.0;
 	vec2 p = floor(UV * vec2(320.0, 160.0));
 	float depth = p.y / 160.0;
 	float v = 0.66 - depth * 0.7;
@@ -76,6 +121,7 @@ void fragment() {
 	int i = int(min(floor(level), 4.0));
 	vec3 col = mix(ramp[i], ramp[i + 1], level - float(i));
 	COLOR = vec4(col, a);
+	}
 }
 """
 
@@ -97,7 +143,14 @@ func setup(level: LevelData) -> void:
 		Color8(0x34, 0x40, 0x96), Color8(0x3a, 0x62, 0xb0), Color8(0x6c, 0xa4, 0xd8)]
 	for i in ramp.size():
 		m.set_shader_parameter("c%d" % i, ramp[i])
+	m.set_shader_parameter("water", _colour)
 	material = m
+	var fm := ShaderMaterial.new()
+	fm.shader = m.shader
+	fm.set_shader_parameter("water", _colour)
+	fm.set_shader_parameter("part", 1)
+	frame.material = fm
+	frame.draw.connect(func(): frame.draw_texture(_mask, Vector2.ZERO))
 	clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	_life.draw.connect(_draw_life)
 	add_child(_life)
@@ -107,9 +160,11 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	_clock += 1
 	_here = _boxes.get(screen, [])
 	visible = Smooth.enabled and not _here.is_empty() and _colour.a > 0
+	frame.visible = visible
 	if not visible:
 		return
 	position = map.position
+	frame.position = map.position
 	var now := [map.tile_set, screen]
 	for cell in map.get_used_cells():
 		now.append(map.get_cell_atlas_coords(cell))
@@ -120,6 +175,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	(material as ShaderMaterial).set_shader_parameter("shades", float(shades))
 	queue_redraw()
 	_life.queue_redraw()
+	frame.queue_redraw()
 
 
 func _build(map: TileMapLayer, screen: int) -> void:
@@ -130,8 +186,9 @@ func _build(map: TileMapLayer, screen: int) -> void:
 		for y in range(r.position.y, r.end.y):
 			for x in range(r.position.x, r.end.x):
 				var at := map.get_cell_atlas_coords(Vector2i(x, y) / TILE)
-				if at.x >= 0 and atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE).is_equal_approx(_colour):
-					img.set_pixel(x, y, Color.WHITE)
+				if at.x >= 0:
+					var c := atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
+					img.set_pixel(x, y, _colour if c.is_equal_approx(_colour) else c)
 	_mask.set_image(img)
 	_populate(img, screen)
 

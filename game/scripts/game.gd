@@ -67,6 +67,8 @@ func _ready() -> void:
 	hires.setup(level)
 	add_child(water)
 	move_child(water, hires.get_index() + 1)
+	add_child(water.frame)
+	move_child(water.frame, water.get_index() + 1)
 	water.setup(level)
 	add_child(displays)
 	move_child(displays, water.get_index() + 1)
@@ -123,7 +125,7 @@ func _ready() -> void:
 	# (added deferred, for sprites behind the scenery), or it covers them with the C64's
 	# picture (the tape reels on level 1 screen 1); sprites in front stay above (z 1)
 	(func():
-		for n in [water, displays, arcs]:
+		for n in [water, water.frame, displays, arcs]:
 			n.get_parent().move_child(n, -1)).call_deferred()
 
 
