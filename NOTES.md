@@ -84,9 +84,21 @@ back to this v2 list.
 - Water (v2/screens.json "water": 6, not used yet): the blue windows on level 1 (screen 2
   and 3 by the owner's count) are ocean: dark at the bottom blending to light at the top,
   fish, swaying weed, bubbles; make it feel alive. Level 2's purple is night sky: leave it.
+  First pass 2026-10-28, owner to check (scripts/water.gd, v2/water.json boxes per
+  screen in map pixels; inside them only the water-colour pixels change): level 1 screens
+  1, 2, 3, 4, 7 (screen 0's blue panel is the wall monitor, screen 5's purple the lift
+  shaft walls). Dithered bands light to dark by height, light shafts and ripples from the
+  surface (shader), fish and schools, specks, bubbles, weed on boxes marked bed. Fish etc.
+  are clipped to the water pixels, so they pass behind the window frames.
 - The plant monster: finer resolution (Scale3x on the true pixels, widened 2x, drawn at
   1/3: one texel per window pixel at 960x600) and smoother animation (blend between its
   C64 tile frames). v2/screens.json "hires" is reserved for it.
+  First pass 2026-10-28, owner to check (scripts/hires.gd): the whole screen (not
+  only the monster) redrawn with Scale3x on the fat pixels at window resolution (6x3
+  window pixels each; true hires pairs left as they are; water pixels left to Water), and
+  each cell the C64 swaps blends from its old tile to the new one over as long as the old
+  one was held (at most 8 frames). If still too blocky: a smoother scaler (xBR) or
+  redrawn monster tiles, owner to choose.
 - The three pods on level 1's first screen: their dark shadows stay black. Let the arcs
   light them: when a bolt crackles above a pod, its shadowed parts flicker with the
   bolt's colour (an added glow over the pod, strongest near the bolt, gone with it).
