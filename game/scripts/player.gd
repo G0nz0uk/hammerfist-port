@@ -16,6 +16,8 @@ signal struck(box: Rect2i)
 var underside := Callable()
 ## v2: a blow landed on a wall or ceiling at this game point (for dents and cracks).
 signal wall_struck(at: Vector2i)
+## v2: a headbutt at a spot with no door hit the wall behind here (for cracks).
+signal wall_butted(at: Vector2i)
 
 enum { HAMMERFIST, METALISIS }
 enum { LEFT, RIGHT }
@@ -1136,6 +1138,8 @@ func _use() -> void:
 		action = Act.NONE
 
 
+var _butting := false          # v2: this go at a door is against plain wall
+
 ## $91C3 / $91BF: walk into the doorway, the door shuts behind, the zone takes the player
 ## to the next screen's door, which opens to let them out.
 func _through_door(back: bool) -> void:
@@ -1143,8 +1147,10 @@ func _through_door(back: bool) -> void:
 	var off := 0x20 if back else 0
 	if step == 0:
 		var z: Dictionary = state.zone_at(x, y, true) if state else {}
+		_butting = z.is_empty() and not back
 		if z.is_empty():
-			if _floor_flags() & 0x80:
+			# (v2: she butts the wall even where the C64 does nothing, a $80 floor)
+			if _floor_flags() & 0x80 and not Smooth.enabled:
 				action = Act.NONE
 				return
 		else:
@@ -1153,6 +1159,9 @@ func _through_door(back: bool) -> void:
 				step = 0x14 if screen.screen >= 3 and screen.screen < 7 else 8
 	var i := step + off + character
 	_show(DOOR_POSES[i], DOOR_DELAYS[i])
+	if step == 2 and _butting:                   # v2: her head meets the wall
+		wall_butted.emit(Vector2i(x + 12, y - 4))   # (just above it, so it shows)
+		Sound.effect(Sound.THUD)
 	step += 2
 	if step == 8 or step == 0x14 or step == 0x20:
 		action = Act.NONE

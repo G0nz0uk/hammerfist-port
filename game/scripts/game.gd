@@ -107,6 +107,7 @@ func _ready() -> void:
 		n.z_index = 1
 	lights.setup(level, player, actors)
 	debris.glass = displays.is_glass
+	debris.map = map
 	debris.electric = func(p: Vector2) -> bool:
 		return displays.is_glass(p) or lights.near_lamp(p, 6) or arcs.near_equipment(p, 10)
 	debris.sparks_only = func(p: Vector2) -> bool:
@@ -114,6 +115,10 @@ func _ready() -> void:
 	actors.debris = debris
 	var v2_screens: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	debris.organic = v2_screens.get("organic", []).map(func(v): return int(v))
+	var grime: Dictionary = v2_screens.get("grime", {})
+	for k in grime:                            # behind the monster: map cells
+		var b: Array = grime[k]
+		debris.monster[int(k)] = Rect2(b[0] * 32, b[1] * 32, (b[2] - b[0]) * 32, (b[3] - b[1]) * 32)
 	arcs.debris = debris
 	arcs.map = map
 	player.struck.connect(arcs.struck)
@@ -122,6 +127,8 @@ func _ready() -> void:
 	player.underside = arcs.underside
 	player.wall_struck.connect(func(at: Vector2i):
 		debris.dent(Vector2(at.x - 280, at.y - 51) + Vector2(map.position.x, 0)))
+	player.wall_butted.connect(func(at: Vector2i):
+		debris.crack(Vector2(at.x - 280, at.y - 51) + Vector2(map.position.x, 0)))
 	state.tiles_broken.connect(func(changes): debris.burst(map, changes))
 	if start_screen > 0:
 		# from the viewer: in by the screen's first entrance, as Page Up / Page Down do
@@ -159,6 +166,7 @@ var _shots := ""
 var _shot_every := 10
 var _smash := []                       # test: [handler arg, frame] - break it then
 var _destroy := []                     # test: [group, frame] - destroy the group then
+var _fire := []                        # test: [x, y, size, frame] - a fire there then
 var _trace: Array = []
 var _frame := 0
 var _kill_at := -1                     # test: every actor dies every this many frames
@@ -195,6 +203,9 @@ func _parse_test_args() -> void:
 				_destroy = Array(kv[1].split("@")).map(func(v): return int(v))
 			"smash":
 				_smash = Array(kv[1].split("@")).map(func(v): return int(v))
+			"fire":
+				var fv: PackedStringArray = kv[1].split("@")
+				_fire = Array(fv[0].split(",")).map(func(v): return float(v)) + [int(fv[1])]
 			"water-shades":
 				Water.shades = int(kv[1])
 			"shade-shades":
@@ -272,6 +283,8 @@ func _physics_process(_delta: float) -> void:
 	lights.tick(map, screen)
 	if not _destroy.is_empty() and _frame == _destroy[1]:
 		state.destroy_group(_destroy[0])
+	if not _fire.is_empty() and _frame == _fire[3]:
+		debris.ignite(Vector2(_fire[0], _fire[1]), _fire[2])
 	if not _smash.is_empty() and _frame == _smash[1]:
 		for k in 8:                        # hit it until it breaks
 			state._breakable(_smash[0], 0xFF)
@@ -476,7 +489,9 @@ func _next_level() -> void:
 
 ## v2's colour looks, the O key: [ocean colours, shading colours, note]. The second (a
 ## pixelated ocean with blended shading, the owner's pick of 2026-10-28) is the default.
-const LOOKS := [[6, 6, "C64 SHADING"], [6, 32, ""], [32, 32, "32 COLOURS"], [64, 64, "64 COLOURS"]]
+## 128 and 256 keep the ocean at 64 (more would be a smooth gradient, no pixels left).
+const LOOKS := [[6, 6, "C64 SHADING"], [6, 32, ""], [32, 32, "32 COLOURS"], [64, 64, "64 COLOURS"],
+	[64, 128, "128 COLOURS"], [64, 256, "256 COLOURS"]]
 var _look := 1
 
 

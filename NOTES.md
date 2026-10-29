@@ -64,7 +64,7 @@ off gives the same trace frame for frame).
 - Debris (scripts/debris.gd): when destroy_group swaps tiles (LevelState.tiles_broken),
   the pixels that vanish fall out as 2x2 shards, bounce on the floor lines and fade;
   shards from a screen face come out as glass.
-- Test helpers: `--destroy=group@frame`, `--smash=handler arg@frame`.
+- Test helpers: `--destroy=group@frame`, `--smash=handler arg@frame`, `--fire=x,y,size@frame`.
 
 **Also done (2026-10-26):** screen light pools, crackling arcs with shadows (v2/arcs.json,
 incl. tile 63 to the engine), the engine's pipe pulse and a wreckable engine (shoot it;
@@ -167,6 +167,38 @@ back to this v2 list.
   edge, dust and chips. Per screen, they stay. Random each time (spot, pit, cracks); a
   blow ending up to 12 px short of the wall it faces marks it too (Player._dent_near_wall:
   it looks like it lands; the C64 counts a miss).
+  Headbutts (owner 2026-10-29): done, owner to check. Fire + up facing the screen where
+  there is no door butts the wall behind (Player.wall_butted, on step 2 of the door
+  action, just above her head, so even the first one shows past her); the crack (Debris.crack) gets worse with each butt on
+  the same spot, up to 8: more, longer, branching lines, then the middle breaks out in a
+  ragged hole. On a computer screen's glass it is a pale star with rings, a web. v2 only
+  change: on a $80 floor the C64 ignores fire + up away from doors; v2 butts there too.
+  It thuds (Sound.THUD). Fire must be held before up: up first swaps character (the
+  C64's morph). Tested with real keys (Enter, hold Space, Up) on level 1 screens 2-3.
+- Pickups (owner 2026-10-29: the energy bubble with the E "looks terrible ... may all
+  need to be drawn better"): done, owner to check. In v2 every pickup is drawn as an
+  energy bubble (Actors._v2_bubble, _bubble_image) instead of the C64 disc and star
+  frames: a glossy see-through sphere in the item's colour, lit from the upper left
+  (dark rim, highlight, brighter core), a crisp 5x7 letter (white, dark edge), a soap
+  bubble wobble and two sparks swirling inside (8 frames); on its last flicker it pops
+  (a ring thrown out, droplets). Letters by item: 0 skull, 1-4 E, 5 L, 6 P, 7 ! (read
+  off the C64's lettered frames on level 1; assumed the same on all levels). Where it
+  falls, how long it stays and when it goes are the C64's.
+- Owner 2026-10-29: level 1 screen 3's graphics and ideas "need to be the template for
+  all levels".
+- Stains (owner 2026-10-29): done, owner to check. Where a monster dies (not people) and
+  where the plant monster's screen bleeds, an old-looking stain is left on the wall
+  (Debris.stain): ragged dull olive patches, a darker edge, dried runs and flecks; soaks
+  in over 120 frames and stays. Not drawn on the plant itself (green pixels), only
+  behind it.
+- Grime (owner 2026-10-29: "behind the green monster the wall needs to be really
+  grimy", then "keep the original grimy, i just mean behind the monster only"): done,
+  owner to check. Only the box behind the monster (v2/screens.json "grime", map cells;
+  level 1 screen 3: cells 5-8 across, 2-4 down, the big mass with the eyes) gets filthy
+  bare wall, fading out over 20 px past it (Debris._grime_texture, once per screen from
+  its tiles; pixels where red is the biggest part, so not the plant or the blue vent):
+  blotches at two sizes, green slime here and there, runs down, thicker low down. The
+  rest of the screen keeps its own look.
 - Tape reels (displays.gd _reels): redrawn 2026-10-27, now in whole C64 pixels (owner
   asked for more pixelated twice: 1/3 -> 1/2 -> 1; REEL_SUB): shaded
   yellow flanges with windows, brown tape packs that trade size, grey hubs, tape and
@@ -174,6 +206,11 @@ back to this v2 list.
 - Shading: today shaded areas jump straight from black to the colour. Add in-between
   steps: test palettes of 64, 128 and 256 colours as switchable versions the owner
   can compare, keeping the pixel-art look (no smooth gradients).
+  Done 2026-10-29, owner to compare (O key): 64 / 128 / 256 COLOURS. Patterns blend in
+  eighths / sixteenths / sixteenths (the 7-pixel window can't tell finer), and a broad
+  surface steps down into deep black beside it (black 3+ deep, so outlines stay sharp)
+  in 2 / 3 / 4 whole steps (Shade.RAMP, to_black). The ocean stays at 64 for 128/256.
+  The default look (6/32) is unchanged.
 - Computer screens: every screen on every level (all four levels, not just level 1)
   shows something animated; see Monitors below.
 - More to destroy: lots more areas the player can wreck (the owner finds it fun), like
@@ -183,8 +220,18 @@ back to this v2 list.
   mostly, sometimes 1.5-2.8, and only those big ones smoke while burning.
   Each fire burns 200-1500 frames, then leaves a dark ragged scorch mark its size.
   Flames are rows of tongues, each leaping on its own: lots of peaks and troughs.
-  Next (owner): some fires much bigger, and fires that spread to nearby equipment
-  (and burn out, scorched, as now).
+  Done 2026-10-29, owner to check: 8% of fires are blazes (size 3.5-6, Debris.HUGE),
+  with darker, thicker smoke; a fire past 120 frames tries every 20 frames to catch
+  equipment in its reach (8 + 6 x size px; 12 random spots, the first that is
+  electrical and not alight yet; lamps only spark); caught fires are 0.5-1.1 x its size,
+  at most 30 burn per screen. Test: --fire=x,y,size@frame (window pixels: y from the
+  top of the window, not the playfield; one --fire per run).
+  Owner 2026-10-29: fires must die down, not vanish, and leave soot. Now: the last 30%
+  of a fire's life (80+ frames, Debris._flare) the flames shrink and lower, yellow core
+  first, then orange; then embers for 100 frames (_embers), then thin smoke for 300
+  more, then nothing. Soot (_soot, a texture per fire) builds up while it burns: a dark
+  ragged patch at the base and streaks up as high as the flames reach, fading upwards;
+  it stays (it replaced the old small scorch mark).
 - Loose wires: done 2026-10-27. 1-3 hang from the top of each electrical break, swing
   from the blast as damped pendulums (far half trailing) and slow to a stop; coloured
   insulation, a copper tip that sparks now and then while swinging.

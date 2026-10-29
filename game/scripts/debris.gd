@@ -28,6 +28,7 @@ var _bodies := []           # people falling: [sprite, age, direction, width, fe
 var _spots := {}
 var screen := 0
 var organic: Array = []     # screens whose broken things bleed (v2/screens.json)
+var map: TileMapLayer       # the scenery (set by Game): which pixels are bare wall
 const BLOOD := Color(0.42, 0.85, 0.22)
 const BLOOD_DARK := Color(0.16, 0.42, 0.08)
 ## The smouldering spots are part of the scenery: drawn on `back`, which Game puts
@@ -67,12 +68,33 @@ func smoulder(at: Vector2, kind: String) -> void:
 		_spots[screen] = []
 	var inside := field.grow(-8)
 	at = at.clamp(inside.position, inside.end)
-	var size := randf_range(0.5, 1.3) if randf() < 0.7 else randf_range(1.5, 2.8)
+	var r := randf()
+	var size := randf_range(0.5, 1.3) if r < 0.7 \
+		else (randf_range(1.5, 2.8) if r < 0.92 else randf_range(3.5, HUGE))
+	_add_spot(at, kind, size)
+
+
+## Test (--fire): a fire of this size at `at`.
+func ignite(at: Vector2, size: float) -> void:
+	if not _spots.has(screen):
+		_spots[screen] = []
+	_add_spot(at, "fire", size)
+
+
+func _add_spot(at: Vector2, kind: String, size: float) -> void:
 	_spots[screen].append([at.round(), kind, 0, randi() % 1000, size,
 		randi_range(200, FIRE_LIFE)])
 
 
 const SMOKY := 1.5          # fires this big (smoke from smaller ones only once they're out)
+const HUGE := 6.0           # the biggest fire, now and then (a blaze two tiles tall)
+## Fires spread to equipment nearby: a burning fire past SPREAD_AGE tries every
+## SPREAD_EVERY frames to catch a random spot within its reach (bigger fires reach
+## further and catch more often); only electrical kit catches, at most MAX_FIRES burn.
+const SPREAD_AGE := 120
+const SPREAD_EVERY := 20
+const SPREAD_LOOKS := 12
+const MAX_FIRES := 30
 
 
 ## A few random spots of what just broke start to smoulder.
@@ -103,6 +125,7 @@ func _smoulder_some(blocks: Array) -> void:
 			smoulder(at, "fire" if randf() < (0.3 if glass.call(at) else 0.6) else "sparks")
 	if bleeds:                                           # a spray of green blood
 		var middle: Vector2 = blocks[blocks.size() / 2][0]
+		stain(middle + Vector2(BLOCK, BLOCK) / 2, randf_range(5.0, 8.0))
 		for k in 40:
 			_shards.append([middle + Vector2(randf_range(-6, 6), randf_range(-4, 4)),
 				Vector2(randf_range(-1.6, 1.6), randf_range(-2.2, 0.4)),
@@ -163,6 +186,109 @@ func _draw_dents() -> void:
 				p += dir
 				_art.draw_rect(Rect2(p.floor(), Vector2.ONE), DENT)
 				_art.draw_rect(Rect2(p.floor() + Vector2(0, 1), Vector2.ONE), DENT_EDGE)
+
+
+## Cracks in the wall behind, from headbutts, per screen: [position, seed, hits, glass].
+var _cracks := {}
+const CRACK_MAX := 8
+const GLASS_CRACK := Color(0.92, 0.97, 1.0, 0.75)
+const GLASS_GLINT := Color(1, 1, 1, 0.95)
+
+
+## v2: a headbutt against the wall behind at `at` (screen pixels): a crack starts, and
+## each butt on the same spot makes it bigger, until the plaster falls out in chunks.
+## Glass (a screen) cracks in a pale star and web instead.
+func crack(at: Vector2) -> void:
+	if not Smooth.enabled:
+		return
+	if not _cracks.has(screen):
+		_cracks[screen] = []
+	var d: Array = []
+	for o in _cracks[screen]:
+		if (o[0] as Vector2).distance_to(at) < 6:
+			d = o
+	var is_glass: bool = glass.call(at)
+	if d.is_empty():
+		d = [at.round(), randi() % 1000, 1, is_glass]
+		_cracks[screen].append(d)
+	else:
+		d[2] = mini(d[2] + 1, CRACK_MAX)
+	var hits: int = d[2]
+	for k in 4 + hits * 2:
+		var c: Color
+		if d[3]:
+			c = GLASS_GLINT if randf() < 0.5 else GLASS_CRACK
+		else:
+			var grey := randf_range(0.35, 0.65)
+			c = Color(grey, grey * 0.95, grey * 0.9, 0.9)
+		_shards.append([d[0] + Vector2(randi_range(-hits, hits), randi_range(-hits, hits) / 2),
+			Vector2(randf_range(-1.0, 1.0), randf_range(-1.2, 0.4)), c, randi_range(0, 30), false])
+
+
+## A crack: lines running out from where the head hit, more and longer with each butt,
+## branching; after a few butts the middle breaks out (a dark hole with a rough edge).
+## On glass: straight pale lines with rings joining them, a web. The same every frame.
+func _draw_cracks() -> void:
+	for d in _cracks.get(screen, []):
+		var at: Vector2 = d[0]
+		var hits: int = d[2]
+		var on_glass: bool = d[3]
+		var rng := RandomNumberGenerator.new()
+		rng.seed = d[1]
+		var line := GLASS_CRACK if on_glass else DENT
+		var lip := Color(1, 1, 1, 0.2) if on_glass else DENT_EDGE
+		var arms := []
+		for c in 3 + hits:
+			var dir := Vector2.RIGHT.rotated(rng.randf() * TAU)
+			var length := rng.randf_range(6.0, 10.0) + hits * rng.randf_range(1.5, 3.0)
+			var bend := 0.15 if on_glass else 0.6
+			var p := at
+			var points := [p]
+			var branched := false
+			for s in int(length):
+				dir = dir.rotated(rng.randf_range(-bend, bend))
+				p += dir
+				points.append(p)
+				_art.draw_rect(Rect2(p.floor(), Vector2.ONE), line)
+				_art.draw_rect(Rect2(p.floor() + Vector2(0, 1), Vector2.ONE), lip)
+				if not branched and hits >= 3 and s > 2 and rng.randf() < 0.25:
+					branched = true                      # a branch off the side
+					var q := p
+					var bd := dir.rotated(rng.randf_range(0.5, 1.0) * (1 if rng.randf() < 0.5 else -1))
+					for b in rng.randi_range(2, 2 + hits):
+						bd = bd.rotated(rng.randf_range(-bend, bend))
+						q += bd
+						_art.draw_rect(Rect2(q.floor(), Vector2.ONE), line)
+			arms.append(points)
+		if on_glass and hits >= 2:                       # rings across the arms: the web
+			for ring in range(1, hits / 2 + 1):
+				for i in arms.size():
+					var a: Array = arms[i]
+					var b: Array = arms[(i + 1) % arms.size()]
+					var k := ring * 3
+					if k < a.size() and k < b.size():
+						_line(a[k], b[k], line)
+		var hole := (hits - 3) / 2 if on_glass else hits - 3     # the middle breaks out
+		if hole > 0:
+			for y in range(-hole - 1, hole + 2):
+				for x in range(-hole - 2, hole + 3):
+					var q := Vector2(x, y)
+					var ragged := hole + 0.6 + absf(_hash(d[1], x, y))
+					if Vector2(x * 0.75, y).length() > ragged:
+						continue
+					var c := Color(0.03, 0.03, 0.04, 0.9) if Vector2(x * 0.75, y).length() < ragged - 1 \
+						else Color(0.15, 0.13, 0.12, 0.8)
+					if on_glass and Vector2(x * 0.75, y).length() >= ragged - 1:
+						c = GLASS_GLINT
+					_art.draw_rect(Rect2(at + q, Vector2.ONE), c)
+		if on_glass:                                     # a glint where it was struck
+			_art.draw_rect(Rect2(at + Vector2(-1, -1), Vector2.ONE), GLASS_GLINT)
+
+
+func _line(a: Vector2, b: Vector2, c: Color) -> void:
+	var n := int(maxf(absf(b.x - a.x), absf(b.y - a.y)))
+	for i in n + 1:
+		_art.draw_rect(Rect2(a.lerp(b, float(i) / maxf(n, 1)).floor(), Vector2.ONE), c)
 
 
 ## A wire left hanging from `at` (screen pixels), thrown sideways by the blast.
@@ -422,8 +548,14 @@ func _tick_chunks() -> void:
 
 
 func _tick_spots() -> void:
-	for s in _spots.get(screen, []):
+	var spots: Array = _spots.get(screen, [])
+	var burning := spots.filter(func(s): return s[1] == "fire" and s[2] < _fire_life(s)).size()
+	for s in spots.duplicate():
 		s[2] += 1
+		if s[1] == "fire" and s[2] < _fire_life(s) and s[2] >= SPREAD_AGE \
+				and (s[2] + s[3]) % SPREAD_EVERY == 0 and burning < MAX_FIRES and Smooth.enabled:
+			if _spread(s):
+				burning += 1
 		if s[1] == "blood" and (s[2] + s[3]) % 37 == 0 and Smooth.enabled:
 			_shards.append([s[0] + Vector2(randi_range(-1, 1), 1), Vector2(0, 0.2),
 				BLOOD if randf() < 0.5 else BLOOD_DARK, 20, false])    # a drop falls
@@ -436,8 +568,159 @@ func _tick_spots() -> void:
 	_art.queue_redraw()
 
 
+## Stains left on the wall behind where a monster died, per screen: [position, texture,
+## age]. Old-looking from the start: soaked in and dried to a dull olive brown, darker
+## round the edge (a tide mark), with runs that dripped down and dried, and flecks.
+var _stains := {}
+const STAIN := Color(0.17, 0.21, 0.04)
+const STAIN_EDGE := Color(0.08, 0.1, 0.02)
+const STAIN_IN := 120          # frames to soak in
+
+
+func stain(at: Vector2, size: float) -> void:
+	if not Smooth.enabled:
+		return
+	if not _stains.has(screen):
+		_stains[screen] = []
+	var tex := _stain_texture(randi() % 1000, size)
+	var corner := (at - Vector2(tex.get_size()) / 2).round()
+	var img := tex.get_image()                           # not on the plant, only behind it
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := _scenery_at(corner + Vector2(x, y))
+			if c.a < 0.5 or c.v < 0.08 or (c.g > c.r and c.g > c.b):
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+	_stains[screen].append([corner, ImageTexture.create_from_image(img), 0])
+
+
+func _stain_texture(seed: int, size: float) -> Texture2D:
+	var r := int(size)
+	var drips := int(size * 1.6)
+	var img := Image.create_empty(r * 4 + 1, r * 2 + drips + 1, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var blobs := []                                      # a few overlapping round splashes
+	for k in 7:
+		blobs.append([Vector2(rng.randf_range(-r, r), rng.randf_range(-r * 0.4, r * 0.4)),
+			rng.randf_range(r * 0.25, r * 0.6)])
+	var inside := func(x: int, y: int) -> float:
+		var best := 9.0
+		for b in blobs:
+			best = minf(best, (Vector2(x, y) - b[0]).length() / b[1])
+		return best + absf(_hash(seed, x, y)) * 0.45
+	for y in range(-r, r + 1):
+		for x in range(-r * 2, r * 2 + 1):
+			var d: float = inside.call(x, y)
+			if d > 1.0:
+				continue
+			var c := STAIN_EDGE if d > 0.82 else STAIN     # the dried edge is darkest
+			var a := 0.8 if d > 0.82 else 0.5 + 0.2 * absf(_hash(seed, x + 9, y))
+			img.set_pixel(x + r * 2, y + r, Color(c, floorf(a * 8.0) / 8.0))
+	for k in rng.randi_range(2, 4):                      # runs down from the lower edge
+		var x := rng.randi_range(-r, r)
+		var y := r
+		while y > -r and inside.call(x, y) > 1.0:
+			y -= 1
+		if y <= -r:
+			continue
+		var length := mini(rng.randi_range(2, drips), img.get_height() - (y + r) - 1)
+		for i in length:
+			img.set_pixel(x + r * 2, y + r + 1 + i, Color(STAIN, 0.65 * (1.0 - 0.5 * i / length)))
+		if length > 0:
+			img.set_pixel(x + r * 2, y + r + length, Color(STAIN_EDGE, 0.75))   # the bead at its end
+	for k in rng.randi_range(4, 8):                      # flecks thrown round it
+		var p := Vector2i(rng.randi_range(-r * 2, r * 2), rng.randi_range(-r, r))
+		if inside.call(p.x, p.y) > 1.2:
+			img.set_pixelv(p + Vector2i(r * 2, r), Color(STAIN_EDGE, 0.7))
+	return ImageTexture.create_from_image(img)
+
+
+func _draw_stains() -> void:
+	for s in _stains.get(screen, []):
+		s[2] = mini(s[2] + 1, STAIN_IN)
+		_art.draw_texture(s[1], s[0], Color(1, 1, 1, float(s[2]) / STAIN_IN))
+
+
+## v2: behind the plant monster the wall is filthy: grime over the bare wall in its box
+## (screens.json grime; not on the plant, not the vent), fading out a little way past; blotches at
+## a few sizes, slime, streaks running down and thicker low down where the muck has built
+## up. Made once per screen from its tiles; it stays.
+var _grime := {}
+var monster: Dictionary = {}   # screen -> Rect2 (map pixels) behind the monster (screens.json grime)
+const GRIME_REACH := 20.0      # px past it the grime fades out over
+const GRIME := Color(0.1, 0.11, 0.03)
+const SLIME := Color(0.2, 0.3, 0.05)
+
+
+func _wall_colour(c: Color) -> bool:
+	return c.a > 0.5 and c.r >= c.g and c.r >= c.b and c.v > 0.12
+
+
+## The scenery's own colour at `p` (screen pixels), from its tiles; clear if none.
+func _scenery_at(p: Vector2) -> Color:
+	if map == null or map.tile_set == null:
+		return Color(0, 0, 0, 0)
+	var q := Vector2i((p - map.position).floor())
+	var at := map.get_cell_atlas_coords(Vector2i(q.x >> 5, q.y >> 5))
+	if at.x < 0 or q.x < 0 or q.y < 0:
+		return Color(0, 0, 0, 0)
+	return _atlas(map.tile_set).get_pixel(at.x * 32 + (q.x & 31), at.y * 32 + (q.y & 31))
+
+
+func _grime_texture() -> Texture2D:
+	var img := Image.create_empty(int(field.size.x), int(field.size.y), false, Image.FORMAT_RGBA8)
+	var noise := FastNoiseLite.new()
+	noise.seed = screen * 977 + 13
+	noise.frequency = 0.03
+	noise.fractal_octaves = 3
+	var fine := FastNoiseLite.new()
+	fine.seed = screen * 977 + 41
+	fine.frequency = 0.15
+	var h := field.size.y
+	for x in range(0, int(field.size.x), 2):                 # whole C64 pixels, 2 wide
+		var streak := absf(_hash(screen, x >> 1, 3))         # this column's runs down
+		var start := absf(_hash(screen, x >> 1, 5)) * h
+		for y in int(h):
+			var near := _monster_near(Vector2(x, y))
+			if near <= 0.0:
+				continue
+			var c := _scenery_at(map.position + Vector2(x, y))
+			if not _wall_colour(c):
+				continue
+			var g := noise.get_noise_2d(x, y * 1.3) * 1.1 + 0.5         # blotches
+			var f := fine.get_noise_2d(x, y)
+			g += f * 0.35
+			g += 0.5 * (float(y) / h) * (float(y) / h)                  # muck builds up low down
+			if streak > 0.4 and y > start:                               # runs, fading as they go
+				g += 0.45 * (1.0 - minf((y - start) / 60.0, 1.0))
+			var a := clampf(g, 0.0, 1.0) * 0.8 * near
+			a = floorf(a * 6.0) / 6.0
+			if a <= 0.0:
+				continue
+			var tint := SLIME if f > 0.35 else GRIME                    # here and there, slime
+			for dx in 2:
+				img.set_pixel(x + dx, y, Color(tint, a))
+	return ImageTexture.create_from_image(img)
+
+
+## 1 behind the monster, falling to 0 at GRIME_REACH px from there (map pixels).
+func _monster_near(p: Vector2) -> float:
+	if not monster.has(screen):
+		return 0.0
+	var r: Rect2 = monster[screen]
+	var d := Vector2(maxf(maxf(r.position.x - p.x, p.x - r.end.x), 0.0),
+		maxf(maxf(r.position.y - p.y, p.y - r.end.y), 0.0)).length()
+	return 1.0 - minf(d, GRIME_REACH) / GRIME_REACH
+
+
 func _draw_spots() -> void:
+	if monster.has(screen) and Smooth.enabled and map != null:
+		if not _grime.has(screen):
+			_grime[screen] = _grime_texture()
+		_art.draw_texture(_grime[screen], map.position)
+	_draw_stains()
 	_draw_dents()
+	_draw_cracks()
 	_draw_wires()
 	for s in _spots.get(screen, []):
 		var at: Vector2 = s[0]
@@ -448,62 +731,153 @@ func _draw_spots() -> void:
 			if swell > 24:                                   # the next drop forming
 				_art.draw_rect(Rect2(at + Vector2(0, 2), Vector2(1, 1 + (swell - 24) / 7)), BLOOD)
 			continue
-		var burning: bool = s[1] == "fire" and s[2] < _fire_life(s)
-		if s[1] == "fire" and not burning:
-			_scorch(s)
+		var life := _fire_life(s)
+		var burning: bool = s[1] == "fire" and s[2] < life
+		if s[1] == "fire":
+			_soot(s, clampf(float(s[2]) / life, 0.0, 1.0))
 		if burning:
 			# tongues of flame side by side, each leaping up and dropping back on its own,
-			# so the fire's top is all peaks and troughs; the middle ones run tallest
+			# so the fire's top is all peaks and troughs; the middle ones run tallest.
+			# Dying down, the flames shrink and lower, the yellow core going first.
+			var flare := _flare(s)
 			var size: float = s[4] if s.size() > 4 else 1.0
-			var width := int(1 + size * 2.2)
+			var width := int(1 + size * 2.2 * (0.4 + 0.6 * flare))
 			for x in range(-width, width + 1):
 				var seed: int = s[3] + x * 37
 				var middle := 1.0 - absf(x) / (width + 1.0)
 				var leap := 0.5 + 0.5 * sin(_t * (0.35 + (seed % 7) * 0.06) + seed)
-				var tall := floorf((1.5 + 5.0 * middle * leap + randf() * 1.5) * size)
+				var tall := floorf((1.5 + 5.0 * middle * leap + randf() * 1.5) * size * flare)
 				for row in int(tall):
 					var t := row / maxf(tall, 1.0)
-					var c := Color(1, 0.95, 0.6) if t < 0.3 and absf(x) < width * 0.6 						else (Color(1, 0.65, 0.15) if t < 0.7 else Color(0.9, 0.25, 0.08))
+					var c := Color(0.9, 0.25, 0.08)
+					if t < 0.3 and absf(x) < width * 0.6 and flare > 0.6:
+						c = Color(1, 0.95, 0.6)
+					elif t < 0.7 and flare > 0.25:
+						c = Color(1, 0.65, 0.15)
 					_art.draw_rect(Rect2(at.x + x, at.y - row, 1, 1), c)
-		# smoke: off big fires, and thinly once a fire is out
-		var big: bool = (s[4] if s.size() > 4 else 1.0) >= SMOKY
-		if burning and not big:
+		elif s[1] == "fire" and s[2] < life + EMBERS:
+			_embers(s, 1.0 - float(s[2] - life) / EMBERS)
+		# smoke: off big fires, and thinly once a fire is out, until it stops
+		var fire_size: float = s[4] if s.size() > 4 else 1.0
+		if burning and fire_size < SMOKY:
 			continue
-		var puffs := 5 if burning or s[1] == "sparks" else 3
+		if s[1] == "fire" and s[2] >= life + EMBERS + WISPS:
+			continue
+		# (bigger blazes: more smoke, wider, rising higher)
+		var heavy := maxf(1.0, fire_size / 2.0) if burning else 1.0
+		var puffs := int((5 if burning or s[1] == "sparks" else 3) * heavy)
 		for k in puffs:
 			var phase := fmod(_t * 0.4 + k * 9.0 + s[3], 45.0)
-			var p := at + Vector2(sin(phase * 0.17 + k + s[3]) * 2.5, -4 - phase * 0.7)
-			var size := 1.0 + floorf(phase / 15.0)
-			_art.draw_rect(Rect2(p.round(), Vector2(size, size)), Color(0.45, 0.45, 0.48, 0.3 * (1.0 - phase / 45.0)))
+			var p := at + Vector2(sin(phase * 0.17 + k + s[3]) * 2.5 * heavy,
+				-4 * heavy - phase * 0.7 * (0.6 + 0.4 * heavy))
+			var size := 1.0 + floorf(phase / 15.0 * heavy)
+			# (a blaze's smoke is darker and thicker than a wisp off a burnt-out spot)
+			var grey := 0.45 if heavy <= 1.0 else 0.28
+			var thick := minf(0.3 * heavy, 0.55)
+			_art.draw_rect(Rect2(p.round(), Vector2(size, size)), Color(grey, grey, grey + 0.03, thick * (1.0 - phase / 45.0)))
+
+
+## Try to set equipment near the fire `s` alight; true if it caught.
+func _spread(s: Array) -> bool:
+	var size: float = s[4]
+	if randf() > 0.12 + 0.06 * size:
+		return false
+	var reach := 8.0 + size * 6.0
+	# (a few random spots in reach: the first that is equipment and not alight yet)
+	for k in SPREAD_LOOKS:
+		var at: Vector2 = s[0] + Vector2.from_angle(randf() * TAU) * randf_range(4.0, reach)
+		if not field.grow(-8).has_point(at) or not electric.call(at):
+			continue
+		if _spots[screen].any(func(o): return (o[0] as Vector2).distance_to(at) < 5.0):
+			continue                                     # burning (or burnt) there already
+		# lamps only spark; the rest burns, a size or so either way of what spread to it
+		var kind := "sparks" if sparks_only.call(at) else "fire"
+		_add_spot(at, kind, clampf(size * randf_range(0.5, 1.1), 0.5, HUGE))
+		return true
+	return false
 
 
 func _fire_life(s: Array) -> int:
 	return s[5] if s.size() > 5 else FIRE_LIFE
 
 
-## Where a fire has burnt out: a dark, ragged scorch mark the size of the fire, darkest
-## in the middle, the same shape every frame (from the spot's seed).
-func _scorch(s: Array) -> void:
-	var at: Vector2 = s[0]
+const EMBERS := 100         # frames embers glow once the flames are gone
+const WISPS := 300          # frames the last thin smoke rises after that
+
+
+## How high a fire burns: 1 at its height, down to 0 over the last 30% of its life
+## (at least 80 frames).
+func _flare(s: Array) -> float:
+	var life := _fire_life(s)
+	var die := maxi(80, int(life * 0.3))
+	return clampf(float(life - s[2]) / die, 0.0, 1.0)
+
+
+## After the flames: a few embers at the base, glowing red and orange, going out.
+func _embers(s: Array, left: float) -> void:
 	var size: float = s[4] if s.size() > 4 else 1.0
-	var r := int(ceilf(1.5 + size * 1.5))
+	var width := int(1 + size * 1.4)
+	for x in range(-width, width + 1):
+		var n := _hash(s[3], x, 0)
+		if n > left * 0.8:
+			continue                                     # (fewer as they go out)
+		var c := Color(1, 0.55, 0.1) if (_t / 6 + x * 3 + s[3]) % 5 == 0 else Color(0.7, 0.15, 0.05)
+		_art.draw_rect(Rect2(s[0] + Vector2(x, -int(n * 2.0)), Vector2.ONE), c)
+
+
+## A number 0-1 from a spot's seed and a place, the same every frame.
+func _hash(seed: int, x: int, y: int) -> float:
+	return ((seed * 7 + x * 13 + y * 31) * 2654435761) % 100 / 100.0
+
+
+## Soot where a fire burns: a dark ragged patch at its base and streaks up the wall as
+## high as the flames reach, fading upwards; it builds up as it burns (`strength` 0-1)
+## and stays. Made once per fire (the spot's seventh entry).
+func _soot(s: Array, strength: float) -> void:
+	if strength <= 0.0:
+		return
+	if s.size() < 7:
+		s.append(_soot_texture(s))
+	var tex: Texture2D = s[6]
+	var size: float = s[4] if s.size() > 4 else 1.0
+	var w := int(2 + size * 2.6)
+	_art.draw_texture(tex, s[0] - Vector2(w, int(8.0 * size) + 1), Color(1, 1, 1, strength))
+
+
+func _soot_texture(s: Array) -> Texture2D:
+	var size: float = s[4] if s.size() > 4 else 1.0
 	var seed: int = s[3]
-	for dy in range(-r, 2):
-		for dx in range(-r, r + 1):
+	var w := int(2 + size * 2.6)
+	var top := int(8.0 * size) + 1                       # the tallest flames' reach
+	var img := Image.create_empty(w * 2 + 1, top + 3, false, Image.FORMAT_RGBA8)
+	var r := 1.5 + size * 1.5                            # the base patch
+	for dx in range(-w, w + 1):
+		var middle := 1.0 - absf(dx) / (w + 1.0)
+		var streak := top * 0.85 * middle * (0.4 + 0.6 * _hash(seed, dx, 7))
+		for dy in range(-top, 3):
+			var a := 0.0
 			var d := Vector2(dx, dy * 1.4).length() / r
-			var n := ((seed * 7 + dx * 13 + dy * 31) * 2654435761) % 100 / 100.0
-			if d + n * 0.45 > 1.0:
-				continue
-			var a := 0.75 if d < 0.45 else 0.45
-			_art.draw_rect(Rect2(at + Vector2(dx, dy), Vector2.ONE), Color(0.06, 0.04, 0.03, a))
+			if d + _hash(seed, dx, dy) * 0.45 <= 1.0:
+				a = 0.9 if d < 0.45 else 0.75
+			elif dy <= 0 and -dy < streak:
+				var up := -dy / maxf(streak, 1.0)
+				a = 0.8 * (1.0 - up * 0.7) * (0.7 + 0.3 * _hash(seed, dx, dy))
+				if _hash(seed, dx + 50, dy) < up * 0.5:
+					a = 0.0                                  # (ragged towards the top)
+			if a > 0.0:
+				img.set_pixel(dx + w, dy + top, Color(0.05, 0.035, 0.03, floorf(a * 4.0) / 4.0))
+	return ImageTexture.create_from_image(img)
 
 
 func _draw_glow() -> void:
 	if not Smooth.enabled:
 		return
 	for s in _spots.get(screen, []):
-		if s[1] == "fire" and s[2] < _fire_life(s):
-			var f := 0.7 + 0.3 * randf()
+		var life := _fire_life(s)
+		if s[1] == "fire" and s[2] < life + EMBERS:
+			# (the glow dies down with the flames, and the embers keep a little)
+			var f := (0.7 + 0.3 * randf()) * (maxf(_flare(s), 0.25) if s[2] < life
+				else 0.25 * (1.0 - float(s[2] - life) / EMBERS))
 			var size: float = s[4] if s.size() > 4 else 1.0
 			for g in [6, 4, 2]:
 				var gs: float = g * size

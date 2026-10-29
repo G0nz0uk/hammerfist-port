@@ -1260,6 +1260,123 @@ func _pickup(a: Actor) -> void:
 	mem.put(pose[4], mem.byte(tables.item_colours[1] + item))
 	a.facing &= 0xFE
 	draw_actor(a)
+	if Smooth.enabled:
+		_v2_bubble(a)
+
+
+## v2: a pickup is an energy bubble: a glossy see-through sphere in the item's colour,
+## lit from the upper left, with a crisp letter in it, wobbling, sparks swirling inside;
+## on its last flicker ($9F59: the counter at 1, past the cycle) it pops. Drawn in place
+## of the C64's flat disc and star frames; where it is and when it goes don't change.
+const BUBBLE_R := 8.0
+const BUBBLE_SIZE := Vector2i(25, 23)
+## The letter on each item ($A28C/$A29E: 0 the skull, the bad one; 1-4 E; 5 L; 6 P; 7 !).
+const BUBBLE_GLYPHS := {
+	"skull": [".###.", "#####", "#.#.#", "#####", ".###.", ".###.", ".#.#."],
+	"E": ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+	"L": ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+	"P": ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+	"!": ["..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."],
+}
+const BUBBLE_LETTERS := ["skull", "E", "E", "E", "E", "L", "P", "!"]
+const BUBBLE_FRAMES := 8
+var _bubbles := {}
+
+
+func _v2_bubble(a: Actor) -> void:
+	var item := a.item - 8 if a.item >= 8 else a.item
+	var colour := mem.byte(tables.item_colours[0] + item) & 0x0F
+	var pose := mem.word(a.anim)                       # where the disc is: its first piece
+	var dx := 0
+	var dy := 0
+	if mem.byte(pose + 2) & 0x40 == 0:
+		dx = mem.sbyte(pose + 3)
+		dy = mem.byte(pose + 4)
+	var middle := Vector2(a.x + dx - 280 + 12, ((a.y + dy) & 0xFF) - 51 + 10)
+	var pop := -1
+	if a.counter == 1 and a.anim_i >= 6:
+		pop = mini((a.anim_i - 6) / 2, 3)
+	var k := (clock / 3 + a.rec) % BUBBLE_FRAMES if pop < 0 else BUBBLE_FRAMES + pop
+	var key := [item, colour, k]
+	if not _bubbles.has(key):
+		_bubbles[key] = ImageTexture.create_from_image(_bubble_image(item, colour, k))
+	var z := 0 if state and state.behind((a.x + dx - 256) >> 1, (a.y + dy) & 0xFF) else 1
+	a.show_piece(0, _bubbles[key], middle - Vector2(BUBBLE_SIZE) / 2, false, z, -1, 0)
+	a.hide_pieces(1)
+
+
+func _bubble_image(item: int, colour: int, k: int) -> Image:
+	var img := Image.create_empty(BUBBLE_SIZE.x, BUBBLE_SIZE.y, false, Image.FORMAT_RGBA8)
+	var c: Color = C64Sprites.PALETTE[colour]
+	var o := Vector2(BUBBLE_SIZE) / 2 - Vector2(0.5, 0.5)
+	var rim := c.darkened(0.55)
+	if k >= BUBBLE_FRAMES:                              # popping: a ring thrown out, thinning
+		var stage := k - BUBBLE_FRAMES
+		var r := BUBBLE_R + 1.5 + stage * 1.5
+		for y in BUBBLE_SIZE.y:
+			for x in BUBBLE_SIZE.x:
+				var d := (Vector2(x, y) - o).length()
+				if absf(d - r) < 0.6 and (x + y + stage) % (stage + 2) != 0:
+					img.set_pixel(x, y, Color(c.lightened(0.5), 0.9 - stage * 0.2))
+		for i in 6:                                     # droplets flying off
+			var p := o + Vector2.RIGHT.rotated(i * TAU / 6 + 0.3) * (r + 2)
+			if Rect2i(Vector2i.ZERO, BUBBLE_SIZE).has_point(Vector2i(p)):
+				img.set_pixelv(Vector2i(p), Color(1, 1, 1, 0.9 - stage * 0.2))
+		return img
+	var wob := sin(k * TAU / BUBBLE_FRAMES) * 0.45      # a soap bubble's wobble
+	var rx := BUBBLE_R + wob
+	var ry := BUBBLE_R - wob
+	var light := Vector2(-0.6, -0.7).normalized()
+	for y in BUBBLE_SIZE.y:
+		for x in BUBBLE_SIZE.x:
+			var q := (Vector2(x, y) - o) / Vector2(rx, ry)
+			var d := q.length()
+			if d > 1.0:
+				continue
+			var n := q                                   # the sphere's slope here
+			var lit := clampf(-n.dot(light), -1.0, 1.0)
+			var px: Color
+			if d > 0.86:                                 # the rim, darker away from the light
+				px = Color(rim.lerp(c, 0.35 + 0.35 * lit), 1.0)
+			else:
+				# see-through middle, more colour towards the edge (as glass does), a
+				# brighter core where the energy is
+				var body := c.lightened(0.15).lerp(c.darkened(0.2), 0.5 - 0.5 * lit)
+				body = body.lerp(c.lightened(0.6), maxf(0.0, 0.6 - d) * 1.4)
+				px = Color(body, 0.7 + 0.3 * d * d)
+			img.set_pixel(x, y, Color(floorf(px.r * 16) / 16, floorf(px.g * 16) / 16,
+				floorf(px.b * 16) / 16, floorf(px.a * 8) / 8))
+	# the window's reflection: a bright curved highlight top left, and a faint one opposite
+	for p in [Vector2(-4, -5), Vector2(-5, -4), Vector2(-3, -5), Vector2(-5, -3), Vector2(-4, -4)]:
+		img.set_pixelv(Vector2i(o + p), Color(1, 1, 1, 0.95))
+	for p in [Vector2(-2, -6), Vector2(-6, -2)]:
+		img.set_pixelv(Vector2i(o + p), Color(1, 1, 1, 0.6))
+	for p in [Vector2(4, 5), Vector2(5, 4)]:
+		img.set_pixelv(Vector2i(o + p), Color(c.lightened(0.6), 0.8))
+	# energy sparks swirling round inside
+	for i in 2:
+		var angle := k * TAU / BUBBLE_FRAMES + i * PI
+		var sp := Vector2i((o + Vector2(cos(angle) * 5.0, sin(angle) * 3.0)).round())
+		img.set_pixelv(sp, Color(1, 1, 0.85, 0.9))
+	# the letter: white with a dark edge, crisp, in the middle
+	var glyph: Array = BUBBLE_GLYPHS[BUBBLE_LETTERS[item % BUBBLE_LETTERS.size()]]
+	var top := Vector2i(o) - Vector2i(2, 3)
+	var ink := c.darkened(0.8)
+	for gy in glyph.size():
+		for gx in 5:
+			if glyph[gy][gx] != "#":
+				continue
+			for e in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1), Vector2i(1, 1)]:
+				var q: Vector2i = top + Vector2i(gx, gy) + e
+				var gq: Vector2i = Vector2i(gx, gy) + e
+				var inside: bool = gq.x >= 0 and gq.x < 5 and gq.y >= 0 and gq.y < glyph.size() 					and glyph[gq.y][gq.x] == "#"
+				if not inside:
+					img.set_pixelv(q, Color(ink, 1.0))
+	for gy in glyph.size():
+		for gx in 5:
+			if glyph[gy][gx] == "#":
+				img.set_pixelv(top + Vector2i(gx, gy), Color.WHITE)
+	return img
 
 
 ## $A65C: what a pickup gives.
@@ -1455,6 +1572,8 @@ func _v2_death(a: Actor) -> void:
 	if human:
 		return                           # people die as on the C64
 	debris.body(shot[0], shot[1], false, 0)
+	var size: Vector2 = (shot[0] as Image).get_size()
+	debris.stain(shot[1] + size / 2, clampf(size.x / 5.0, 3.0, 8.0))    # and leaves a stain
 
 
 ## One actor: the C64's per-actor table entries as fields.

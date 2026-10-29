@@ -7,13 +7,19 @@ extends Node2D
 ## turns into a gradient. Only patterns are blended (two colours alternating at least
 ## three times within 7 pixels up and down: lines, or checkers when across too); edges,
 ## lone lines and patterns only across (a railing's posts) stay as they are.
-## At 32 colours the mix is in quarters, at 64 in eighths. Plain walls (one colour all
+## At 32 colours the mix is in quarters, at 64 in eighths, at 128 and 256 in sixteenths;
+## from 64 up, walls also step down into deep black beside them (2, 3, 4 steps). Plain walls (one colour all
 ## round) and the blended shading get a little texture: soft, smooth patches. On screens
 ## in screens.json "plain_patterns", the walls' spots (dots, rivets, short dashes) are
 ## taken out first (DESPOT, into a picture of its own), then all is blended as anywhere.
 
-## How many colours the scenery's shading is blended in: 6 (the C64's patterns), 32, 64.
+## How many colours the scenery's shading is blended in: 6 (the C64's patterns), 32, 64,
+## 128, 256.
 static var shades := 32
+## By colours: the patterns' mix in quarters, eighths, sixteenths (the 7-pixel pattern
+## window tells no finer), and the steps of shadow where walls meet deep black.
+const STEPS := {32: 4.0, 64: 8.0, 128: 16.0, 256: 16.0}
+const RAMP := {64: 2, 128: 3, 256: 4}
 
 const TILE := 32
 const SIZE := Vector2i(320, 160)
@@ -28,6 +34,8 @@ var _atlas_of: TileSet
 const SHADER := """
 shader_type canvas_item;
 uniform float steps = 4.0;
+// steps of shadow where walls meet deep black (0: none, straight from colour to black)
+uniform int ramp = 0;
 uniform bool blend = true;  // false: patterns are kept (screens.json "keep_patterns")
 uniform bool fine = true;   // the scenery split into the game's own pixels (Smooth.fine)
 // up to 4 boxes (x, y, w, h, map pixels) smoothed finer still, at the window's own pixels
@@ -55,6 +63,33 @@ float noise(vec2 p) {
 	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
 float fbm(vec2 p) { return 0.5 * noise(p) + 0.3 * noise(p * 2.1) + 0.2 * noise(p * 4.3); }
+
+bool dark(vec4 c) { return c.a < 0.5 || dot(c.rgb, vec3(1.0)) < 0.05; }
+
+// how near deep black is (black at least 3 deep: a shadow or a gap, not an outline),
+// up and down a pixel at a time, across a fat pixel at a time: 1 = next to it,
+// ramp + 1 = not within reach. Only for a broad surface: the pixel's colour `e` runs on
+// at least 2 more the other way, and all the way to the black (no detail in between).
+int to_black(sampler2D t, ivec2 p, vec4 e) {
+	int best = ramp + 1;
+	ivec2 dirs[4] = ivec2[](ivec2(0, -1), ivec2(0, 1), ivec2(-2, 0), ivec2(2, 0));
+	for (int k = 0; k < 4; k++) {
+		ivec2 d = dirs[k];
+		if (!same(at(t, p - d), e) || !same(at(t, p - d * 2), e))
+			continue;
+		for (int i = 1; i <= ramp && i < best; i++) {
+			vec4 q = at(t, p + d * i);
+			if (dark(q)) {
+				if (dark(at(t, p + d * (i + 1))) && dark(at(t, p + d * (i + 2))))
+					best = i;
+				break;
+			}
+			if (!same(q, e))
+				break;
+		}
+	}
+	return best;
+}
 
 // the texture of the rocks and the monsters, in the wall's own colour: grain, soft
 // patches, the odd crack with a lit lip, in eighths either side, dithered
@@ -221,6 +256,15 @@ void fragment() {
 			: split(TEXTURE, p);
 		if (!same4(f, e)) {
 			c = f.a < 0.5 ? vec4(0.0, 0.0, 0.0, 1.0) : f;   // (see-through shows black)
+			a = 1.0;
+		}
+	}
+	// the 64-256 colour looks: a surface darkens in whole steps into the deep black
+	// beside it, instead of going straight from its colour to black
+	if (ramp > 0 && !dark(e)) {
+		int d = to_black(TEXTURE, p, e);
+		if (d <= ramp) {
+			c.rgb *= 1.0 - 0.7 * float(ramp + 1 - d) / float(ramp + 1);
 			a = 1.0;
 		}
 	}
@@ -445,7 +489,8 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	(material as ShaderMaterial).set_shader_parameter("soften", spacked)
 	_despotted.render_target_update_mode = SubViewport.UPDATE_ALWAYS if screen in _fill 		else SubViewport.UPDATE_DISABLED
 	_filling = screen in _fill
-	(material as ShaderMaterial).set_shader_parameter("steps", 4.0 if shades <= 32 else 8.0)
+	(material as ShaderMaterial).set_shader_parameter("steps", STEPS.get(shades, 4.0))
+	(material as ShaderMaterial).set_shader_parameter("ramp", RAMP.get(shades, 0))
 	var now := [map.tile_set]
 	for y in CELLS.y:
 		for x in CELLS.x:
