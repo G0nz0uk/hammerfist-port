@@ -290,10 +290,17 @@ func _put_tile(at: Vector2i, tile: int) -> void:
 
 func _fg_update() -> void:
 	_fg.material = _fg_fine if Smooth.enabled and Shade.shades > 6 else null
-	_fg.visible = not level.screen(screen).boxes.is_empty() and not v2_plain.call(screen)
+	_fg.visible = not level.screen(screen).boxes.is_empty()
 	if not _fg.visible or _fg_dirty.is_empty():
 		return
 	var s := level.screen(screen)
+	# v2: a screen whose spots are made plain keeps the foreground only where a sprite can
+	# go behind it (the boxes), so the spots don't come back over the rest of the wall
+	var clip: Array[Rect2i] = []
+	if v2_plain.call(screen):
+		for b in s.boxes:
+			clip.append(Rect2i(Vector2i(int(b.x[0]) * 2 - 24, int(b.y[0]) - 91),
+				Vector2i((int(b.x[1]) - int(b.x[0])) * 2 + 48, int(b.y[1]) - int(b.y[0]) + 42)))
 	var charset: PackedByteArray = level.charset(int(s.gfx_set))
 	var pal := C64Sprites.PALETTE
 	var clear := Color(0, 0, 0, 0)
@@ -309,7 +316,13 @@ func _fg_update() -> void:
 			var bits := charset[code * 8 + y]
 			for px in 8:
 				var c := clear
-				if Smooth.enabled and (v2_lift_cells.has(cell) 						or v2_hires.call(screen, Vector2i((cell % 40) / 4, (cell / 40 - 5) / 4))):
+				var hidden := not clip.is_empty()
+				for r in clip:
+					if r.has_point(Vector2i(ox + px, oy + y)):
+						hidden = false
+				if hidden:
+					pass
+				elif Smooth.enabled and (v2_lift_cells.has(cell) 						or v2_hires.call(screen, Vector2i((cell % 40) / 4, (cell / 40 - 5) / 4))):
 					pass                            # v2: Lifts / Hires draws it
 				elif colour & 8:
 					var b := (bits >> (6 - (px & 6))) & 3
