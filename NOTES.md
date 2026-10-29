@@ -176,6 +176,9 @@ back to this v2 list.
   screen's glass it is a pale star with rings, a web. (A first go used fire + up, the
   door walk-in; the owner meant the terminal move, so fire + up is as the C64 again.)
   Tested with real keys (Enter, hold Space, Down) on level 1 screen 2.
+  Owner: each butt made a new crack. Fixed: each arm has its own fixed randomness, so
+  another butt lengthens the arms there and adds new ones (the same crack growing), and
+  a butt within 16 px of a crack adds to it. Cracks skip the plant's (green) pixels.
 - Pickups (owner 2026-10-29: the energy bubble with the E "looks terrible ... may all
   need to be drawn better"): done, owner to check. In v2 every pickup is drawn as an
   energy bubble (Actors._v2_bubble, _bubble_image) instead of the C64 disc and star
@@ -198,7 +201,8 @@ back to this v2 list.
   level 1 screen 3: cells 5-8 across, 2-4 down, the big mass with the eyes) gets filthy
   bare wall, fading out over 20 px past it (Debris._grime_texture, once per screen from
   its tiles; pixels where red is the biggest part, so not the plant or the blue vent):
-  blotches at two sizes, green slime here and there, runs down, thicker low down. The
+  blotches at two sizes, runs down, thicker low down (no green: the owner saw green
+  marks everywhere, so the slime went and the grime is dark brown, at 0.6 not 0.8). The
   rest of the screen keeps its own look.
 - Tape reels (displays.gd _reels): redrawn 2026-10-27, now in whole C64 pixels (owner
   asked for more pixelated twice: 1/3 -> 1/2 -> 1; REEL_SUB): shaded

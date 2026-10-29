@@ -205,7 +205,7 @@ func crack(at: Vector2) -> void:
 		_cracks[screen] = []
 	var d: Array = []
 	for o in _cracks[screen]:
-		if (o[0] as Vector2).distance_to(at) < 6:
+		if (o[0] as Vector2).distance_to(at) < 16:      # (she may stand a step off)
 			d = o
 	var is_glass: bool = glass.call(at)
 	if d.is_empty():
@@ -233,32 +233,37 @@ func _draw_cracks() -> void:
 		var at: Vector2 = d[0]
 		var hits: int = d[2]
 		var on_glass: bool = d[3]
-		var rng := RandomNumberGenerator.new()
-		rng.seed = d[1]
 		var line := GLASS_CRACK if on_glass else DENT
 		var lip := Color(1, 1, 1, 0.2) if on_glass else DENT_EDGE
+		var bend := 0.15 if on_glass else 0.6
 		var arms := []
+		# each arm has its own fixed randomness, so another butt only makes the arms
+		# there longer and adds new ones: the same crack, growing
 		for c in 3 + hits:
-			var dir := Vector2.RIGHT.rotated(rng.randf() * TAU)
-			var length := rng.randf_range(6.0, 10.0) + hits * rng.randf_range(1.5, 3.0)
-			var bend := 0.15 if on_glass else 0.6
+			var arm := RandomNumberGenerator.new()
+			arm.seed = d[1] * 131 + c
+			var dir := Vector2.RIGHT.rotated(arm.randf() * TAU)
+			var grows_from := maxi(0, c - 3)                 # the butt that added this arm
+			var length := arm.randf_range(6.0, 10.0) + (hits - grows_from) * arm.randf_range(1.5, 3.0)
+			var fork := arm.randi_range(3, 7)                # where its branch comes off
+			var fork_turn := arm.randf_range(0.5, 1.0) * (1 if arm.randf() < 0.5 else -1)
+			var fork_rng := RandomNumberGenerator.new()
+			fork_rng.seed = d[1] * 131 + c + 7919
 			var p := at
 			var points := [p]
-			var branched := false
-			for s in int(length):
-				dir = dir.rotated(rng.randf_range(-bend, bend))
+			for st in int(length):
+				dir = dir.rotated(arm.randf_range(-bend, bend))
 				p += dir
 				points.append(p)
-				_art.draw_rect(Rect2(p.floor(), Vector2.ONE), line)
-				_art.draw_rect(Rect2(p.floor() + Vector2(0, 1), Vector2.ONE), lip)
-				if not branched and hits >= 3 and s > 2 and rng.randf() < 0.25:
-					branched = true                      # a branch off the side
+				_crack_px(p.floor(), line)
+				_crack_px(p.floor() + Vector2(0, 1), lip)
+				if st == fork and hits - grows_from >= 3:         # a branch off the side
 					var q := p
-					var bd := dir.rotated(rng.randf_range(0.5, 1.0) * (1 if rng.randf() < 0.5 else -1))
-					for b in rng.randi_range(2, 2 + hits):
-						bd = bd.rotated(rng.randf_range(-bend, bend))
+					var bd := dir.rotated(fork_turn)
+					for b in 2 + (hits - grows_from - 3) * 2:
+						bd = bd.rotated(fork_rng.randf_range(-bend, bend))
 						q += bd
-						_art.draw_rect(Rect2(q.floor(), Vector2.ONE), line)
+						_crack_px(q.floor(), line)
 			arms.append(points)
 		if on_glass and hits >= 2:                       # rings across the arms: the web
 			for ring in range(1, hits / 2 + 1):
@@ -280,15 +285,23 @@ func _draw_cracks() -> void:
 						else Color(0.15, 0.13, 0.12, 0.8)
 					if on_glass and Vector2(x * 0.75, y).length() >= ragged - 1:
 						c = GLASS_GLINT
-					_art.draw_rect(Rect2(at + q, Vector2.ONE), c)
+					_crack_px(at + q, c)
 		if on_glass:                                     # a glint where it was struck
 			_art.draw_rect(Rect2(at + Vector2(-1, -1), Vector2.ONE), GLASS_GLINT)
+
+
+## One pixel of a crack: on the wall, not on a plant in front of it.
+func _crack_px(p: Vector2, c: Color) -> void:
+	var under := _scenery_at(p)
+	if under.a > 0.5 and under.g > under.r and under.g > under.b:
+		return
+	_art.draw_rect(Rect2(p, Vector2.ONE), c)
 
 
 func _line(a: Vector2, b: Vector2, c: Color) -> void:
 	var n := int(maxf(absf(b.x - a.x), absf(b.y - a.y)))
 	for i in n + 1:
-		_art.draw_rect(Rect2(a.lerp(b, float(i) / maxf(n, 1)).floor(), Vector2.ONE), c)
+		_crack_px(a.lerp(b, float(i) / maxf(n, 1)).floor(), c)
 
 
 ## A wire left hanging from `at` (screen pixels), thrown sideways by the blast.
@@ -643,13 +656,12 @@ func _draw_stains() -> void:
 
 ## v2: behind the plant monster the wall is filthy: grime over the bare wall in its box
 ## (screens.json grime; not on the plant, not the vent), fading out a little way past; blotches at
-## a few sizes, slime, streaks running down and thicker low down where the muck has built
+## a few sizes, streaks running down and thicker low down where the muck has built
 ## up. Made once per screen from its tiles; it stays.
 var _grime := {}
 var monster: Dictionary = {}   # screen -> Rect2 (map pixels) behind the monster (screens.json grime)
 const GRIME_REACH := 20.0      # px past it the grime fades out over
-const GRIME := Color(0.1, 0.11, 0.03)
-const SLIME := Color(0.2, 0.3, 0.05)
+const GRIME := Color(0.09, 0.06, 0.03)
 
 
 func _wall_colour(c: Color) -> bool:
@@ -693,13 +705,12 @@ func _grime_texture() -> Texture2D:
 			g += 0.5 * (float(y) / h) * (float(y) / h)                  # muck builds up low down
 			if streak > 0.4 and y > start:                               # runs, fading as they go
 				g += 0.45 * (1.0 - minf((y - start) / 60.0, 1.0))
-			var a := clampf(g, 0.0, 1.0) * 0.8 * near
+			var a := clampf(g, 0.0, 1.0) * 0.6 * near
 			a = floorf(a * 6.0) / 6.0
 			if a <= 0.0:
 				continue
-			var tint := SLIME if f > 0.35 else GRIME                    # here and there, slime
 			for dx in 2:
-				img.set_pixel(x + dx, y, Color(tint, a))
+				img.set_pixel(x + dx, y, Color(GRIME, a))
 	return ImageTexture.create_from_image(img)
 
 
