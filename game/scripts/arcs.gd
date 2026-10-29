@@ -244,10 +244,12 @@ func struck(box: Rect2i) -> void:
 	var e: Dictionary = _engines[_screen]
 	var area := Rect2(e.box[0], e.box[1], e.box[2] - e.box[0], e.box[3] - e.box[1])
 	var hit := Rect2(box.position.x - 280, box.position.y - 51 - position.y, box.size.x, box.size.y)
-	if not area.intersects(hit) or _clock - _last_dent < 10:
+	# (reach: blows this far below it count, for machinery just over the player's head)
+	var target := area.grow_side(SIDE_BOTTOM, float(e.get("reach", 0)))
+	if not target.intersects(hit) or _clock - _last_dent < 10:
 		return
 	_last_dent = _clock
-	var at := hit.intersection(area).get_center()
+	var at := hit.intersection(target).get_center().clamp(area.position, area.end)
 	for k in 10:
 		_sparks.append([at, Vector2(randf_range(-1.5, 1.5), randf_range(-2.0, 0.5)), 0])
 	Sound.effect(Sound.HURT)
