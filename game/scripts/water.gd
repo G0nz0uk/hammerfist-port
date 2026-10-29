@@ -38,6 +38,7 @@ var _here := []             # the current screen's boxes
 var frame := Node2D.new()
 
 const MIN_WATER := 120      # pixels: fewer joined up are scenery of the water's colour
+const MIN_WIDE := 10        # pixels across: narrower is scenery too
 const FISH := {             # facing right; # body, o belly, e eye
 	"small": ["#..###.", ".####e#", "#..ooo."],
 	"medium": ["......###.", "#...######", "##.#####e#", "#...oooooo", "......oo.."],
@@ -295,6 +296,15 @@ func _build(map: TileMapLayer, screen: int) -> void:
 						seen[n] = true
 						part.append(n)
 			if part.size() < MIN_WATER:
+				continue
+			# nor a narrow upright strip of it: a door's bars (level 2 screens 2 and 3),
+			# not a window
+			var left := part[0].x
+			var right := part[0].x
+			for q in part:
+				left = mini(left, q.x)
+				right = maxi(right, q.x)
+			if right - left < MIN_WIDE:
 				continue
 			for q in part:
 				img.set_pixelv(q, MARK)
