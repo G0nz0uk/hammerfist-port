@@ -563,9 +563,13 @@ func _tick_chunks() -> void:
 	_chunks = keep
 
 
+var _burning := 0             # fires alight on this screen now: lots of them, lots of smoke
+
+
 func _tick_spots() -> void:
 	var spots: Array = _spots.get(screen, [])
 	var burning := spots.filter(func(s): return s[1] == "fire" and s[2] < _fire_life(s)).size()
+	_burning = burning
 	for s in spots.duplicate():
 		s[2] += 1
 		if s[1] == "fire" and s[2] < _fire_life(s) and s[2] >= SPREAD_AGE \
@@ -765,7 +769,11 @@ func _draw_spots() -> void:
 				# column flickers a pixel, and the very bottom is a dim deep red, as a real
 				# flame is darkest where it meets what burns
 				var edge := 1.0 - middle
-				var lift := int(edge * edge * (1.0 + size * 1.5)) + (1 if randf() < 0.3 else 0)
+				# (ragged and never the same two frames: each column's foot jumps about, more on
+				# bigger fires, and now and then licks a pixel below the rest)
+				var lift := int(edge * edge * (1.0 + size * 1.5) + randf() * (1.0 + size * 0.7))
+				if randf() < 0.15:
+					lift -= 1
 				for row in range(lift, int(tall)):
 					var t := row / maxf(tall, 1.0)
 					var c := Color(0.9, 0.25, 0.08)
@@ -780,24 +788,28 @@ func _draw_spots() -> void:
 					_art.draw_rect(Rect2(at.x + x, at.y - row, 1, 1), c)
 		elif s[1] == "fire" and s[2] < life + EMBERS:
 			_embers(s, 1.0 - float(s[2] - life) / EMBERS)
-		# smoke: off big fires, and thinly once a fire is out, until it stops
+		# smoke: off big fires (off every fire once a lot are burning), and thinly once a
+		# fire is out, until it stops
 		var fire_size: float = s[4] if s.size() > 4 else 1.0
-		if burning and fire_size < SMOKY:
+		var crowd := 1.0 + clampf((_burning - 2) / 4.0, 0.0, 2.0)     # lots alight: more
+		if burning and fire_size < SMOKY and _burning < 4:
 			continue
 		if s[1] == "fire" and s[2] >= life + EMBERS + WISPS:
 			continue
 		# (bigger blazes: more smoke, wider, rising higher)
-		var heavy := maxf(1.0, fire_size / 2.0) if burning else 1.0
+		var heavy := maxf(1.0, fire_size / 2.0) * crowd if burning else 1.0
 		var puffs := int((5 if burning or s[1] == "sparks" else 3) * heavy)
+		# (lots alight: the smoke climbs further, billows wider and hangs thicker)
+		var rise := 45.0 if not burning else 45.0 + 35.0 * (crowd - 1.0)
 		for k in puffs:
-			var phase := fmod(_t * 0.4 + k * 9.0 + s[3], 45.0)
-			var p := at + Vector2(sin(phase * 0.17 + k + s[3]) * 2.5 * heavy,
+			var phase := fmod(_t * 0.4 + k * 9.0 + s[3], rise)
+			var p := at + Vector2(sin(phase * 0.17 + k + s[3]) * (2.5 + phase * 0.08 * (crowd - 1.0)) * heavy,
 				-4 * heavy - phase * 0.7 * (0.6 + 0.4 * heavy))
 			var size := 1.0 + floorf(phase / 15.0 * heavy)
 			# (a blaze's smoke is darker and thicker than a wisp off a burnt-out spot)
-			var grey := 0.45 if heavy <= 1.0 else 0.28
-			var thick := minf(0.3 * heavy, 0.55)
-			_art.draw_rect(Rect2(p.round(), Vector2(size, size)), Color(grey, grey, grey + 0.03, thick * (1.0 - phase / 45.0)))
+			var grey := 0.45 if heavy <= 1.0 else (0.28 if crowd <= 1.0 else 0.2)
+			var thick := minf(0.3 * heavy, 0.55 + 0.1 * (crowd - 1.0))
+			_art.draw_rect(Rect2(p.round(), Vector2(size, size)), Color(grey, grey, grey + 0.03, thick * (1.0 - phase / rise)))
 
 
 ## Try to set equipment near the fire `s` alight; true if it caught.

@@ -260,6 +260,11 @@ back to this v2 list.
   Owner 2026-10-29: the flames had a straight light along the bottom. Now the base is
   rounded (outer tongues start higher, a pixel of flicker each), its bottom pixel a dim
   deep red, and the yellow core a rounded blob just above the base, not a band.
+  Owner: much better; more random at the bottom, and lots of flames, lots more smoke
+  (and loves the black soot). Now each column's foot jumps about every frame (more on
+  big fires) and now and then licks a pixel lower; with 4+ fires alight every fire
+  smokes, and Debris._burning scales it (crowd 1-3: more and wider puffs, rising up to
+  115 px, darker and thicker).
 - Loose wires: done 2026-10-27. 1-3 hang from the top of each electrical break, swing
   from the blast as damped pendulums (far half trailing) and slow to a stop; coloured
   insulation, a copper tip that sparks now and then while swinging.
