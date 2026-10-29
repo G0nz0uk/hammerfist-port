@@ -251,6 +251,9 @@ back to this v2 list.
   more, then nothing. Soot (_soot, a texture per fire) builds up while it burns: a dark
   ragged patch at the base and streaks up as high as the flames reach, fading upwards;
   it stays (it replaced the old small scorch mark).
+  Owner 2026-10-29: the flames had a straight light along the bottom. Now the base is
+  rounded (outer tongues start higher, a pixel of flicker each), its bottom pixel a dim
+  deep red, and the yellow core a rounded blob just above the base, not a band.
 - Loose wires: done 2026-10-27. 1-3 hang from the top of each electrical break, swing
   from the blast as damped pendulums (far half trailing) and slow to a stop; coloured
   insulation, a copper tip that sparks now and then while swinging.

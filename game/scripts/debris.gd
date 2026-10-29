@@ -761,13 +761,22 @@ func _draw_spots() -> void:
 				var middle := 1.0 - absf(x) / (width + 1.0)
 				var leap := 0.5 + 0.5 * sin(_t * (0.35 + (seed % 7) * 0.06) + seed)
 				var tall := floorf((1.5 + 5.0 * middle * leap + randf() * 1.5) * size * flare)
-				for row in int(tall):
+				# no flat bottom: the outer tongues start higher (the base is rounded), each
+				# column flickers a pixel, and the very bottom is a dim deep red, as a real
+				# flame is darkest where it meets what burns
+				var edge := 1.0 - middle
+				var lift := int(edge * edge * (1.0 + size * 1.5)) + (1 if randf() < 0.3 else 0)
+				for row in range(lift, int(tall)):
 					var t := row / maxf(tall, 1.0)
 					var c := Color(0.9, 0.25, 0.08)
-					if t < 0.3 and absf(x) < width * 0.6 and flare > 0.6:
+					# the yellow core: a rounded blob just above the base, widest in the middle
+					var core := 0.08 + 0.3 * middle
+					if row > lift and t < core and absf(x) < width * 0.6 and flare > 0.6:
 						c = Color(1, 0.95, 0.6)
 					elif t < 0.7 and flare > 0.25:
 						c = Color(1, 0.65, 0.15)
+					if row == lift:
+						c = Color(0.7, 0.16, 0.06, 0.75)
 					_art.draw_rect(Rect2(at.x + x, at.y - row, 1, 1), c)
 		elif s[1] == "fire" and s[2] < life + EMBERS:
 			_embers(s, 1.0 - float(s[2] - life) / EMBERS)
