@@ -182,8 +182,8 @@ Godot actor and level code reads tables from by address).
 ## To do next (owner, 2026-10-27)
 1. The handspring from level 4 screen 5's ledge onto the box and up to the roof works
    (hand landing, $9BDC) but looks rough: smooth its animation.
-2. The game's end: when the last boss dies and explodes, the player should walk into
-   the explosion, Hammerfist and Metalisis separate, then the closing text ($67F4).
+2. Done 2026-10-29: the game's end (Hammerfist and Metalisis part, $A0DD, then the
+   closing text). Item 1 too: the drop now falls 12 lines every 2 frames (owner to judge).
 3. Level 4 screen 5's laser gun: what has to be hit first (breakables 52-68 chain).
 4. Parked: death sequence + GAME OVER ($8167, $A06F), high scores and name entry
    ($8204, table code at $3203). VICE can play level 4 with work: a stash holds
@@ -232,8 +232,12 @@ Status (2026-10-25): levels 2-4 load and play; their doors and lifts work.
   off while the player changes character; screen 3's lift snaps top/bottom by the
   player's height ($7D0E); screen 7: switches $23-$26 set $28, $27 beats the boss;
   the closing explosions repeat until the player is at the energy machine, then the
-  game is won ($13DD; $A0DD beam-out). Still to do: the closing text after it
-  ($67F4: score bonus, "SO DIE ALL ..." message), then back to the title.
+  game is won ($13DD: $887C holds the player still). Then $67F4, level 4's level end:
+  tune 2, +1000, $A0DD: the player sprite shows Metalisis (pose $36, x $135) and
+  Hammerfist (pose $15, x $221) on line $71 by turns every 4 frames, so both stand
+  there; 200 frames, tune 1, on until fire is pressed ($4D bit 4: presses, $691F);
+  then the closing lines as on every level (game.gd `_parting_tick`), then the high
+  scores ($8204, parked: the port goes back to the title).
 - The entrance list now also covers objects' respawn entrances (level 4 has 28).
 - Object groups live at $02C0 in the memory image (actor code reads them).
 - GitHub (done 2026-10-27): https://github.com/G0nz0uk/hammerfist-port, PRIVATE (it

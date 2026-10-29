@@ -1124,5 +1124,6 @@ func _level4_update() -> void:
 				else:
 					ending = 1
 	if _final:
-		# $A0DD: the player flickers away (the closing text is not done yet)
+		# $887C: the player stands still at the machine while the explosions run out
+		# (then game.gd: Hammerfist and Metalisis part, $A0DD, and the closing text)
 		player.view.visible = (clock >> 2) & 1 == 0
