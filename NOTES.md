@@ -167,14 +167,15 @@ back to this v2 list.
   edge, dust and chips. Per screen, they stay. Random each time (spot, pit, cracks); a
   blow ending up to 12 px short of the wall it faces marks it too (Player._dent_near_wall:
   it looks like it lands; the C64 counts a miss).
-  Headbutts (owner 2026-10-29): done, owner to check. Fire + up facing the screen where
-  there is no door butts the wall behind (Player.wall_butted, on step 2 of the door
-  action, just above her head, so even the first one shows past her); the crack (Debris.crack) gets worse with each butt on
-  the same spot, up to 8: more, longer, branching lines, then the middle breaks out in a
-  ragged hole. On a computer screen's glass it is a pale star with rings, a web. v2 only
-  change: on a $80 floor the C64 ignores fire + up away from doors; v2 butts there too.
-  It thuds (Sound.THUD). Fire must be held before up: up first swaps character (the
-  C64's morph). Tested with real keys (Enter, hold Space, Up) on level 1 screens 2-3.
+  Headbutts (owner 2026-10-29): done, owner to check. The terminal move, fire + down
+  facing the screen ($906A, the one that opens doors), away from any terminal, panel or
+  the energy machine butts the wall behind (Player.wall_butted, on step 0, when a
+  terminal thuds too; at just above her head, so even the first one shows) with a thud;
+  the crack (Debris.crack) gets worse with each butt on the same spot, up to 8: more,
+  longer, branching lines, then the middle breaks out in a ragged hole. On a computer
+  screen's glass it is a pale star with rings, a web. (A first go used fire + up, the
+  door walk-in; the owner meant the terminal move, so fire + up is as the C64 again.)
+  Tested with real keys (Enter, hold Space, Down) on level 1 screen 2.
 - Pickups (owner 2026-10-29: the energy bubble with the E "looks terrible ... may all
   need to be drawn better"): done, owner to check. In v2 every pickup is drawn as an
   energy bubble (Actors._v2_bubble, _bubble_image) instead of the C64 disc and star
