@@ -208,6 +208,24 @@ back to this v2 list.
   colour 2 rows above or below (rivets are 4 apart, staggered), so they are blended
   into a shadow like the lower half. Same on screen 1's (raw stripes before, now a
   blended shadow) and a few striped edges on screen 5.
+- Behind the tubes (owner 2026-10-29, level 1 screen 4): the player stood in front of
+  the tube bars. plain_patterns screens hid LevelState's foreground (the C64's sprite
+  priority) so the wall spots it holds don't come back; now it is drawn there, clipped
+  to the screen's boxes (plus a sprite's size), so screen 4's tubes and screen 7's
+  poles cover the player again.
+- Glass cracks (owner 2026-10-29): headbutting a window on the ocean cracks it like a
+  computer screen (Water.is_window is glass too). A butt just under the frame moves onto
+  the glass; glass cracks stop at the frame. Debris.back (cracks, stains, soot) now goes
+  over the water and screens in Game's deferred reorder, or the water hid them.
+- Fish in a door (owner 2026-10-29, level 2 screens 2 and 3): the door's blue bars, 6 px
+  wide strips of the water colour, passed as windows. Water skips anything under 10 px
+  across (MIN_WIDE).
+- Level 1 screen 7's engine (owner 2026-10-29: "make it explode like screen 1"): the
+  cylinder bank under the walkway is an arcs.json engine, box [6, 62, 96, 100], its 11
+  lamps, 3 hits. It sits just over the player's head, so engines take "reach": blows up
+  to 8 px below the box count.
+- Wires too long (owner 2026-10-29): wires from a smashed screen or lamp are 5-11 px (were
+  9-18) and never hang past the bottom of the hole.
 - Owner 2026-10-29: level 1 screen 3's graphics and ideas "need to be the template for
   all levels".
 - Stains (owner 2026-10-29): done, owner to check. Where a monster dies (not people) and

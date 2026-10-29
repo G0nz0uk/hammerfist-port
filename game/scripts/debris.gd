@@ -112,8 +112,11 @@ func _smoulder_some(blocks: Array) -> void:
 		top.sort_custom(func(p, q): return p[0].y < q[0].y)
 		top = top.slice(0, maxi(1, top.size() / 5))
 		top.shuffle()
+		var bottom := 0.0                                # (no lower than what broke)
+		for b in kit:
+			bottom = maxf(bottom, b[0].y + BLOCK)
 		for k in mini(randi_range(1, 3), top.size()):
-			_add_wire(top[k][0])
+			_add_wire(top[k][0], bottom - top[k][0].y)
 	for k in mini(randi_range(1, 4), kit.size()):
 		var b: Array = kit[k]
 		var at: Vector2 = b[0] + Vector2(randi_range(0, BLOCK - 1), randi_range(0, BLOCK - 1))
@@ -312,12 +315,13 @@ func _line(a: Vector2, b: Vector2, c: Color) -> void:
 		_crack_px(a.lerp(b, float(i) / maxf(n, 1)).floor(), c)
 
 
-## A wire left hanging from `at` (screen pixels), thrown sideways by the blast.
-func _add_wire(at: Vector2) -> void:
+## A wire left hanging from `at` (screen pixels), thrown sideways by the blast; short, and
+## no longer than `most` (down to the bottom of the hole).
+func _add_wire(at: Vector2, most: float) -> void:
 	if not _wires.has(screen):
 		_wires[screen] = []
 	var a := randf_range(-1.1, 1.1)
-	_wires[screen].append([at.round(), randf_range(9, 18), a, randf_range(-0.12, 0.12),
+	_wires[screen].append([at.round(), clampf(randf_range(5, 11), 4, maxf(most, 4)), a, randf_range(-0.12, 0.12),
 		WIRE_COLOURS[randi() % WIRE_COLOURS.size()], randi() % 1000, a])
 
 
