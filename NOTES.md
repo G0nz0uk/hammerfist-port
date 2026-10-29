@@ -202,6 +202,12 @@ back to this v2 list.
   game falling behind. Now it looks only at the cells its boxes touch, and on the same
   screen rebuilds once they have settled for 8 frames (Water.SETTLE); a new screen still
   builds at once. The first frame on any screen still takes ~100 ms (water + lights).
+- Pillar shadows half drawn (owner 2026-10-29, level 1 screen 2): the upper half of the
+  shadow beside each pillar is a column of short black dashes every other row, and
+  plain_patterns took them out as rivets. Shade's DESPOT now keeps dashes with the same
+  colour 2 rows above or below (rivets are 4 apart, staggered), so they are blended
+  into a shadow like the lower half. Same on screen 1's (raw stripes before, now a
+  blended shadow) and a few striped edges on screen 5.
 - Owner 2026-10-29: level 1 screen 3's graphics and ideas "need to be the template for
   all levels".
 - Stains (owner 2026-10-29): done, owner to check. Where a monster dies (not people) and

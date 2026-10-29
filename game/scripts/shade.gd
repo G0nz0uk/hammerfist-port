@@ -407,7 +407,12 @@ void fragment() {
 		bool spotty = sparse(TEXTURE, p, e, m, major);
 		// (a single dark dot, a rivet, goes too)
 		bool dot1 = run == 1 && tall == 1 && others == 0.0;
-		if (dot1 || run <= 3 && tall <= 2 && others == 0.0 && dot(e.rgb, vec3(1.0)) > 0.05 && near < 0.3) {
+		// dashes stacked every other row in a column are a shadow's pattern (beside level
+		// 1 screen 2's pillars), not rivets (those are 4 rows apart, staggered): kept, so
+		// Shade blends them
+		bool stacked = same(at(TEXTURE, p + ivec2(0, 2)), e) || same(at(TEXTURE, p + ivec2(0, -2)), e);
+		if (stacked) {
+		} else if (dot1 || run <= 3 && tall <= 2 && others == 0.0 && dot(e.rgb, vec3(1.0)) > 0.05 && near < 0.3) {
 			c = o;
 		} else if (run <= 3 && tall <= 2 && spotty) {
 			c = m;
