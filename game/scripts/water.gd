@@ -28,6 +28,9 @@ var _fish := []             # [y, speed, phase, kind, colour, start x, school]
 var _bubbles := []          # [x, bottom, top, phase, speed]
 var _weed := []             # [base, height, phase, colour]
 var _specks := []           # [x, y, phase]
+var _pending := []          # the cells as they are now, and since when
+var _settled := 0
+const SETTLE := 8
 var _here := []             # the current screen's boxes
 ## The window frames and edges inside the boxes, drawn smooth over the water and what
 ## swims in it (Game puts it right after the Water node).
@@ -222,10 +225,21 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		return
 	position = map.position
 	frame.position = map.position
+	# Rebuilt (24 ms) at once for a new screen; when tiles in the water's boxes change on
+	# the same screen, only once they have stayed put for SETTLE frames (an animation in
+	# level 1 screen 2's window ran for 20 frames on coming in: a rebuild every 2 frames,
+	# a stutter)
 	var now := [map.tile_set, screen]
-	for cell in map.get_used_cells():
-		now.append(map.get_cell_atlas_coords(cell))
-	if now != _shown:
+	for b in _here:
+		var r: Rect2i = b[0]
+		for cy in range(r.position.y / TILE, (r.end.y - 1) / TILE + 1):
+			for cx in range(r.position.x / TILE, (r.end.x - 1) / TILE + 1):
+				now.append(map.get_cell_atlas_coords(Vector2i(cx, cy)))
+	if now != _pending:
+		_pending = now
+		_settled = _clock
+	var new_screen: bool = _shown.size() < 2 or _shown[0] != now[0] or _shown[1] != now[1]
+	if now != _shown and (new_screen or _clock - _settled >= SETTLE):
 		_shown = now
 		_build(map, screen)
 	(material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)

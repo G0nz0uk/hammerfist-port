@@ -20,7 +20,7 @@ var electric := func(_p: Vector2) -> bool: return false
 ## Whether a point is on a small fitting, a lamp, that only sparks when broken, never burns
 ## (set by Game).
 var sparks_only := func(_p: Vector2) -> bool: return false
-var _shards: Array = []     # [pos, vel, colour, age, resting]
+var _shards: Array = []     # [pos, vel, colour, age, resting, (how far in front of the floor line it lands)]
 var _images := {}           # tile set -> Image of its atlas
 var _bodies := []           # people falling: [sprite, age, direction, width, feet y]
 ## What is left smouldering where things broke, per screen: [position, kind, age, seed],
@@ -222,7 +222,8 @@ func crack(at: Vector2) -> void:
 			var grey := randf_range(0.35, 0.65)
 			c = Color(grey, grey * 0.95, grey * 0.9, 0.9)
 		_shards.append([d[0] + Vector2(randi_range(-hits, hits), randi_range(-hits, hits) / 2),
-			Vector2(randf_range(-1.0, 1.0), randf_range(-1.2, 0.4)), c, randi_range(0, 30), false])
+			Vector2(randf_range(-1.0, 1.0), randf_range(-1.2, 0.4)), c, randi_range(0, 20), false,
+			randf_range(1.0, 5.0)])                      # (falls out onto the floor in front)
 
 
 ## A crack: lines running out from where the head hit, more and longer with each butt,
@@ -477,9 +478,11 @@ func tick() -> void:
 			var before: Vector2 = s[0]
 			s[1].y += GRAVITY
 			s[0] += s[1]
-			var land := _floor_between(before, s[0])
+			# (a crumb from the wall behind may come to rest further forward on the floor)
+			var deep: Vector2 = Vector2(0, s[5]) if s.size() > 5 else Vector2.ZERO
+			var land := _floor_between(before - deep, s[0] - deep)
 			if land >= 0:
-				s[0].y = land - BLOCK
+				s[0].y = land + deep.y - BLOCK
 				if s[1].y > 1.2:
 					s[1] = Vector2(s[1].x * 0.5, -s[1].y * 0.3)    # a small bounce
 				else:

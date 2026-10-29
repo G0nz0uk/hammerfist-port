@@ -105,6 +105,12 @@ back to this v2 list.
   per change (tools/v2/inbetween.py -> v2/hires/level1.png/.json: each colour's signed
   distance blended), shown for the first half of the new frame's C64 time (max 6 frames).
   Rerun the tool if level.json's anims or tiles change.
+  Owner 2026-10-29: level 2 screen 8's monster should run as smoothly as level 1's. Its
+  in-betweens were there and shown, but only for half of each hold, and its holds are
+  long (4-26 frames, level 1's are short), so it moved, then stood still. Now
+  screens.json "hires_tween": "full" (level 2 only) spreads them over the whole hold
+  (the anim delay, up to 16 frames). Still 3 in-betweens per change: if it looks
+  steppy on the long holds, inbetween.py could make more for level 2. Owner to check.
 - Enemies (owner 2026-10-28: too blocky, animate better): their multicolour frames are
   drawn at the game's pixel size the same way (C64Sprites.fine_pixels), and when a piece
   changes frame, in-betweens made the same way (C64Sprites.tweens, worked out in the
@@ -176,6 +182,8 @@ back to this v2 list.
   screen's glass it is a pale star with rings, a web. (A first go used fire + up, the
   door walk-in; the owner meant the terminal move, so fire + up is as the C64 again.)
   Tested with real keys (Enter, hold Space, Down) on level 1 screen 2.
+  Owner: the crumbs stopped early. They landed on the floor line, at the back of the
+  walkway where it meets the wall; now crack crumbs land 1-5 px further forward, on it.
   Owner: each butt made a new crack. Fixed: each arm has its own fixed randomness, so
   another butt lengthens the arms there and adds new ones (the same crack growing), and
   a butt within 16 px of a crack adds to it. Cracks skip the plant's (green) pixels.
@@ -188,6 +196,12 @@ back to this v2 list.
   (a ring thrown out, droplets). Letters by item: 0 skull, 1-4 E, 5 L, 6 P, 7 ! (read
   off the C64's lettered frames on level 1; assumed the same on all levels). Where it
   falls, how long it stays and when it goes are the C64's.
+- Slow-down on coming in to level 1 screen 2 (owner 2026-10-29): fixed. Water rebuilt
+  its mask (24 ms) whenever any tile on the screen changed, and an animation in that
+  screen's window runs for about 20 frames on coming in: a rebuild every 2 frames, the
+  game falling behind. Now it looks only at the cells its boxes touch, and on the same
+  screen rebuilds once they have settled for 8 frames (Water.SETTLE); a new screen still
+  builds at once. The first frame on any screen still takes ~100 ms (water + lights).
 - Owner 2026-10-29: level 1 screen 3's graphics and ideas "need to be the template for
   all levels".
 - Stains (owner 2026-10-29): done, owner to check. Where a monster dies (not people) and

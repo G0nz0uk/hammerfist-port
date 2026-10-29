@@ -14,6 +14,11 @@ const TILE := 32
 const SIZE := Vector2i(320, 160)
 const CELLS := Vector2i(10, 5)
 const MAX_TWEEN := 6        # frames the in-betweens last, at most
+## (v2/screens.json "hires_tween": "full": the in-betweens take the whole time the new tile
+## is held, its anim delay (up to 16 frames), so the monster never stops between frames;
+## level 2's has long holds, up to 26 frames, and only half of each moved)
+var _full := false
+const MAX_FULL := 16
 
 var _screens := []
 var _water := Color.TRANSPARENT
@@ -227,6 +232,7 @@ func setup(level: LevelData) -> void:
 	m.shader = Shader.new()
 	m.shader.code = SHADER
 	m.set_shader_parameter("water", _water)
+	_full = settings.get("hires_tween", "") == "full"
 	var kinds: Array = settings.get("hires_shade", [])
 	m.set_shader_parameter("shade_green", "green" in kinds)
 	m.set_shader_parameter("shade_rock", "rock" in kinds)
@@ -291,6 +297,8 @@ func tick(map: TileMapLayer, screen: int) -> void:
 					var b := _id(at)
 					tweens = _tween_index.get("%d:%d>%d" % [_palette, a, b], [])
 					span = clampi(_delays.get([screen, cell, a, b], 4) / 2, 1, MAX_TWEEN)
+					if _full:                       # all the time the new tile is held
+						span = clampi(_delays.get([screen, cell, a, b], 4), 1, MAX_FULL)
 				was = [at, _clock, tweens, span, Vector2i(-2, -2)]
 				_cells[cell] = was
 			# what to show now: an in-between (nearest to how far through it is), or the tile
