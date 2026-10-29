@@ -18,6 +18,7 @@ const MARK := Color(1, 0, 1)     # water pixels in the mask, whatever their colo
 var _base := ImageTexture.new()  # their own colour; alpha 1: surface water, 0.5: the deep
 var _shown := []            # [tile set, screen, map position, cells] the mask was made for
 var _mask := ImageTexture.new()
+var _mask_image: Image          # the same, to look up (is_window)
 ## Only the water pixels of _mask (and their edges): what Water draws, so its fish and
 ## bubbles (clipped to what it draws) show through the water alone, not the scenery in
 ## its boxes.
@@ -299,6 +300,7 @@ func _build(map: TileMapLayer, screen: int) -> void:
 				img.set_pixelv(q, MARK)
 				base.set_pixelv(q, Color(colour, {"surface": 1.0, "night": 0.85, "puddle": 0.78}.get(b[3], 0.5)))
 	_mask.set_image(img)
+	_mask_image = img
 	# and a fat pixel round them, where the water's smoothed edge reaches (the frames,
 	# drawn over it, cover the fish there)
 	var wet := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
@@ -309,6 +311,20 @@ func _build(map: TileMapLayer, screen: int) -> void:
 	_wet.set_image(wet)
 	_base.set_image(base)
 	_populate(img, screen)
+
+
+## Is a point (in the parent's coordinates) on a window's water, or within `reach`
+## pixels of it? Headbutted there the glass cracks (Debris).
+func is_window(p: Vector2, reach := 0) -> bool:
+	if not visible or _mask_image == null:
+		return false
+	var at := Vector2i(p - position)
+	for dy in range(-reach, reach + 1):
+		for dx in range(-reach, reach + 1):
+			var q := at + Vector2i(dx, dy)
+			if Rect2i(Vector2i.ZERO, SIZE).has_point(q) and _mask_image.get_pixelv(q) == MARK:
+				return true
+	return false
 
 
 ## What lives on this screen: the same every time it is shown.

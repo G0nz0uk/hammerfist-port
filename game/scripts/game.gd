@@ -106,7 +106,8 @@ func _ready() -> void:
 	for n in [foreground, debris, lights]:
 		n.z_index = 1
 	lights.setup(level, player, actors)
-	debris.glass = displays.is_glass
+	# glass: the computer screens, and the windows on the ocean
+	debris.glass = func(p: Vector2) -> bool: return displays.is_glass(p) or water.is_window(p)
 	debris.map = map
 	debris.electric = func(p: Vector2) -> bool:
 		return displays.is_glass(p) or lights.near_lamp(p, 6) or arcs.near_equipment(p, 10)
@@ -128,7 +129,13 @@ func _ready() -> void:
 	player.wall_struck.connect(func(at: Vector2i):
 		debris.dent(Vector2(at.x - 280, at.y - 51) + Vector2(map.position.x, 0)))
 	player.wall_butted.connect(func(at: Vector2i):
-		debris.crack(Vector2(at.x - 280, at.y - 51) + Vector2(map.position.x, 0)))
+		var p := Vector2(at.x - 280, at.y - 51) + Vector2(map.position.x, 0)
+		# just under a window's frame: the crack goes on the glass
+		for dy in 12:
+			if water.is_window(p + Vector2(0, dy)):
+				p.y += dy + 3
+				break
+		debris.crack(p))
 	state.tiles_broken.connect(func(changes): debris.burst(map, changes))
 	if start_screen > 0:
 		# from the viewer: in by the screen's first entrance, as Page Up / Page Down do
@@ -151,7 +158,8 @@ func _ready() -> void:
 	# (added deferred, for sprites behind the scenery), or it covers them with the C64's
 	# picture (the tape reels on level 1 screen 1); sprites in front stay above (z 1)
 	(func():
-		for n in [sky, ground.grass, water, water.frame, displays, arcs]:
+		# (and the wall's cracks, stains and soot over the windows and screens: glass cracks)
+		for n in [sky, ground.grass, water, water.frame, displays, arcs, debris.back]:
 			n.get_parent().move_child(n, -1)
 		# and the collision lines (F2) and the labels over all of it
 		for n in [lines, $DevLabel, $Label]:

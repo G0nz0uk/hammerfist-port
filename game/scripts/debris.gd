@@ -234,6 +234,7 @@ func _draw_cracks() -> void:
 		var at: Vector2 = d[0]
 		var hits: int = d[2]
 		var on_glass: bool = d[3]
+		_glass_only = on_glass
 		var line := GLASS_CRACK if on_glass else DENT
 		var lip := Color(1, 1, 1, 0.2) if on_glass else DENT_EDGE
 		var bend := 0.15 if on_glass else 0.6
@@ -289,12 +290,18 @@ func _draw_cracks() -> void:
 					_crack_px(at + q, c)
 		if on_glass:                                     # a glint where it was struck
 			_art.draw_rect(Rect2(at + Vector2(-1, -1), Vector2.ONE), GLASS_GLINT)
+	_glass_only = false
+
+
+var _glass_only := false        # a crack in glass stops at its frame
 
 
 ## One pixel of a crack: on the wall, not on a plant in front of it.
 func _crack_px(p: Vector2, c: Color) -> void:
 	var under := _scenery_at(p)
 	if under.a > 0.5 and under.g > under.r and under.g > under.b:
+		return
+	if _glass_only and not glass.call(p):
 		return
 	_art.draw_rect(Rect2(p, Vector2.ONE), c)
 
