@@ -280,6 +280,32 @@ func setup(level: LevelData) -> void:
 				_only[int(a.screen)][cell] = true
 
 
+## Do these in-betweens lose a good part of what both tiles have (level 2 screen 8's
+## claw: moving across cells, an in-between had only a piece of it, a gap)? Then none.
+func _gappy(tweens: Array, from: Vector2i, to: Vector2i) -> bool:
+	var least := mini(_cover(_atlas, from * TILE), _cover(_atlas, to * TILE))
+	for i in tweens:
+		if _cover(_tweens, Vector2i(int(i) % 16, int(i) / 16) * TILE) < least * 0.85:
+			return true
+	return false
+
+
+var _covers := {}           # [image, corner] -> how many pixels of the tile there aren't black
+
+
+func _cover(img: Image, corner: Vector2i) -> int:
+	var key := [img.get_instance_id(), corner]
+	if not _covers.has(key):
+		var n := 0
+		for y in TILE:
+			for x in TILE:
+				var c := img.get_pixelv(corner + Vector2i(x, y))
+				if c.a > 0.5 and c.r + c.g + c.b > 0.15:
+					n += 1
+		_covers[key] = n
+	return _covers[key]
+
+
 ## Does this redraw `cell` (32-pixel cell of the map) on `screen`? Ground leaves those.
 func covers(screen: int, cell: Vector2i) -> bool:
 	return Smooth.enabled and screen in _screens and (not _only.has(screen) or _only[screen].has(cell))
@@ -316,6 +342,8 @@ func tick(map: TileMapLayer, screen: int) -> void:
 					var a := _id(was[0])
 					var b := _id(at)
 					tweens = _tween_index.get("%d:%d>%d" % [_palette, a, b], [])
+					if _gappy(tweens, was[0], at):
+						tweens = []                 # (straight to the new tile)
 					span = clampi(_delays.get([screen, cell, a, b], 4) / 2, 1, MAX_TWEEN)
 					if _full:                       # all the time the new tile is held
 						span = clampi(_delays.get([screen, cell, a, b], 4), 1, MAX_FULL)
