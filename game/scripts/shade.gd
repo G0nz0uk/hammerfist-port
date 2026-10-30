@@ -455,6 +455,8 @@ var _soften := {}           # screen -> boxes whose colour bands are blended (ro
 var _wall := Color.TRANSPARENT   # screens.json plain_walls: the wall's colour and its marks
 var _marks := []
 var _dots := []             # screens.json plain_walls "dots": the light green dashes, taken out
+var _dark := Color.TRANSPARENT   # plain_walls "dark": the shaded wall, and its dashes ("dots")
+var _dark_dots := []
 var _plain := {}            # tile set -> [its atlas as the C64 has it, with plain walls, as a texture]
 
 
@@ -473,6 +475,9 @@ func setup(level: LevelData) -> void:
 	_wall = Color.html(pw.wall) if pw else Color.TRANSPARENT
 	_marks = pw.get("marks", []).map(func(h): return Color.html(h))
 	_dots = pw.get("dots", []).map(func(h): return Color.html(h))
+	var dk: Dictionary = pw.get("dark", {}) if pw else {}
+	_dark = Color.html(dk.wall) if dk else Color.TRANSPARENT
+	_dark_dots = dk.get("dots", []).map(func(h): return Color.html(h))
 
 
 ## screens.json "plain_walls": every character cell (8x8) of the tiles that is only the
@@ -494,14 +499,22 @@ func _plain_walls(img: Image) -> void:
 						other = true
 			if not other and wall >= 40 and wall < 64:
 				img.fill_rect(Rect2i(bx, by, 8, 8), _wall)
-	# then the light green dots left (beside pillars, at edges): a dot one pixel high, at
-	# most 4 across, with wall or its marks above or below, becomes wall; nothing else
+	# then the light green dots left (beside pillars, at edges), and the dark wall's
+	# black dashes (the grid in its shading): taken out, nothing else
+	_take_dots(img, _wall, _dots, _marks)
+	if _dark.a > 0.0:
+		_take_dots(img, _dark, _dark_dots, [])
+
+
+## A dot: one pixel high, at most 4 across, `wall` (or `marks`) above or below it, in
+## one of the `dots` colours. It becomes wall.
+func _take_dots(img: Image, wall: Color, dots: Array, marks: Array) -> void:
 	var is_dot := func(x: int, y: int) -> bool:
 		var c := img.get_pixel(x, y)
-		return _dots.any(func(d): return c.is_equal_approx(d))
+		return dots.any(func(d): return c.is_equal_approx(d))
 	var on_wall := func(x: int, y: int) -> bool:
 		var c := img.get_pixel(x, y)
-		return c.is_equal_approx(_wall) or _marks.any(func(m): return c.is_equal_approx(m))
+		return c.is_equal_approx(wall) or marks.any(func(m): return c.is_equal_approx(m))
 	for y in img.get_height():
 		var x := 0
 		while x < img.get_width():
@@ -521,7 +534,7 @@ func _plain_walls(img: Image) -> void:
 				if (top and on_wall.call(i, y - 1)) or (bottom and on_wall.call(i, y + 1)):
 					walled = true
 			if ok and walled:
-				img.fill_rect(Rect2i(x, y, end - x, 1), _wall)
+				img.fill_rect(Rect2i(x, y, end - x, 1), wall)
 			x = end
 
 
