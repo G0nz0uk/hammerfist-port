@@ -159,6 +159,7 @@ var _clock := 0                # $3A
 var _last_update := 0          # $13B5
 var _probe := 0                # $72 / $73
 var _history: Array[Vector2i] = []   # flip positions for bouncing back off walls
+var _flip_drop := false              # the first hop is coming down over a drop
 var _wall_hit := false               # $A1: this move has struck a wall or an enemy
 var _last_wall: Array = []           # the wall entry the last move stopped at
 ## v2 (Smooth): what is drawn between the C64's updates.
@@ -506,6 +507,7 @@ func _start(act: Act) -> void:
 func _start_flip(first_step: int) -> void:
 	_start(Act.FLIP)
 	step = first_step
+	_flip_drop = false
 	_history = [Vector2i(x, y)]
 	if state:
 		state.lifts_flip_start()                 # $9A31
@@ -562,6 +564,9 @@ func _sequence() -> void:
 
 
 func _flip() -> void:
+	if _flip_drop:
+		_flip_down()
+		return
 	if step == 10 and joy & UP == 0:
 		edges &= ~UP
 		step = 18
@@ -588,17 +593,13 @@ func _flip() -> void:
 		# $9BDC / $9DD0: the first hop comes down over a drop: she goes down to what is
 		# below and lands on her hands there (pose $52, a thud and a spark), and the second
 		# hop starts from that height (level 4 screen 5: ledge, box, roof); nothing below,
-		# and she just falls
-		var floor_y := _floor_below(y + _bottom(), 255)
-		if floor_y < 0:
+		# and she just falls. The C64 puts her down there at once; here she comes down
+		# FALL_STEP lines an update in the hop's pose first, so it reads as a fall.
+		if _floor_below(y + _bottom(), 255) < 0:
 			action = Act.NONE
 			return
-		y = floor_y - _bottom() - 1
-		_show(0x52, 5)
-		Sound.effect(Sound.THUD)
-		show_effect(0x0A, x + dir * 10, y + _bottom() - 8)
-		_history.append(Vector2i(x, y))
-		step += 2
+		_flip_drop = true
+		_flip_down()
 		return
 	var i := step + (1 if phase & 4 else 0)
 	_show(FLIP_POSES[i], FLIP_DELAYS[i])
@@ -621,6 +622,24 @@ func _flip() -> void:
 	step += 2
 	if step == 18 or step == 30:
 		action = Act.NONE
+
+
+## The first hop's way down over a drop (see step 6 in _flip): fall until the floor
+## is within reach, then the hand landing, and the second hop goes on from there.
+func _flip_down() -> void:
+	var dir := 1 if facing == RIGHT else -1
+	var floor_y := _floor_below(y + _bottom(), y + _bottom() + FALL_STEP)
+	if floor_y < 0:
+		y = mini(y + FALL_STEP, 255)
+		_show(FLIP_POSES[6 + (1 if phase & 4 else 0)], 2)
+		return
+	_flip_drop = false
+	y = floor_y - _bottom() - 1
+	_show(0x52, 5)
+	Sound.effect(Sound.THUD)
+	show_effect(0x0A, x + dir * 10, y + _bottom() - 8)
+	_history.append(Vector2i(x, y))
+	step += 2
 
 
 ## Attack boxes are tested on these steps of each move (probe, damage):

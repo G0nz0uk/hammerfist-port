@@ -259,7 +259,7 @@ func _physics_process(_delta: float) -> void:
 			get_tree().quit()
 			return
 	if not _end.is_empty():
-		_end_tick()
+		_end_tick(j)
 		status.tick()
 		if _shots and _frame % _shot_every == 0:
 			# no waiting for the draw: a hidden window never draws, which would stall the replay
@@ -404,6 +404,23 @@ func _level_done() -> void:
 			_end.chars.append([cell, code, line[0]])
 			cell += 1
 		_end.chars.append([-1, 0, 0])           # the terminator waits too
+	var last := start_level + 1 >= LevelData.names().size()
+	Sound.forced_music = true               # $13B3 | 1
+	# $8740: tune 3, the end of a level; the game's last screen has tune 2
+	Sound.music("game" if last else "level_end")
+	player.add_score(1000)                  # $178F: A = 0, Y = $10
+	if last:
+		# $A0DD: first Hammerfist and Metalisis part, on the screen as it is
+		_end.parting = 0
+		for n in [actors, lines, player.shot_view]:
+			n.visible = false
+		player.view.visible = true
+	else:
+		_clear_play_area()
+
+
+## $1FDC: sprites off and the play area cleared for the closing lines.
+func _clear_play_area() -> void:
 	for n in [map, player, actors, state, lines]:
 		n.visible = false
 	var back := ColorRect.new()
@@ -412,10 +429,32 @@ func _level_done() -> void:
 	back.size = Vector2(320, 160)
 	add_child(back)
 	_end.node = back
-	player.add_score(1000)                  # $178F: A = 0, Y = $10
-	Sound.forced_music = true               # $13B3 | 1
-	# $8740: tune 3, the end of a level; the game's last screen has tune 2
-	Sound.music("game" if start_level + 1 >= LevelData.names().size() else "level_end")
+
+
+## $A0DD / $A109: the player sprite shows Hammerfist and Metalisis by turns, 4 frames
+## each, standing apart (so both are seen); after 200 frames tune 1 plays, and they
+## stay until fire is pressed ($4D bit 4, set by a press).
+const PART_X := [0x135, 0x221]          # $A12B / $A12D
+const PART_Y := 0x71                    # $A12F
+const PART_POSE := [0x36, 0x15]         # $A131
+const PART_FRAMES := 200                # $13DD = $C8
+
+
+func _parting_tick(fire: bool) -> void:
+	var i: int = (_end.clock >> 2) & 1
+	player.x = PART_X[i]
+	player.y = PART_Y
+	player.position = Vector2(player.x - 280, player.y - 51)
+	player.view.pose = PART_POSE[i]
+	_end.parting += 1
+	if _end.parting == PART_FRAMES:
+		Sound.music("title")                # $8785: A = 1
+		_end.fire_down = fire               # a press counts, not a held button
+	elif _end.parting > PART_FRAMES:
+		if fire and not _end.fire_down:
+			_end.erase("parting")
+			_clear_play_area()
+		_end.fire_down = fire
 
 
 ## The closing lines in the level's code: after JSR $1FDC (sprites off, screen cleared),
@@ -451,8 +490,11 @@ func _screen_code(c: int) -> int:
 	return (c + (0xCA if c >= 0x40 else 0xD1)) & 0xFF
 
 
-func _end_tick() -> void:
+func _end_tick(joy: int) -> void:
 	_end.clock += 1
+	if _end.has("parting"):
+		_parting_tick(joy & Player.FIRE == 0)
+		return
 	if _end.typed < _end.chars.size():
 		if _end.clock % TYPE_FRAMES == 0:
 			var c: Array = _end.chars[_end.typed]
@@ -491,7 +533,7 @@ func _next_level() -> void:
 		start_screen = -1
 		get_tree().reload_current_scene.call_deferred()
 	else:
-		start_level = 0                        # the game is won (its closing text is to do)
+		start_level = 0                        # the game is won (high scores, $8204, to do)
 		get_tree().change_scene_to_file.call_deferred(TITLE_SCENE)
 
 
