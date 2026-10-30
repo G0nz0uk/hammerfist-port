@@ -454,6 +454,8 @@ var _finest := {}           # screen -> boxes smoothed at the window's pixels
 var _soften := {}           # screen -> boxes whose colour bands are blended (rounded metal)
 var _wall := Color.TRANSPARENT   # screens.json plain_walls: the wall's colour and its marks
 var _marks := []
+var _dots := []             # screens.json plain_walls "dots": the light green dashes, taken out
+var _plain := {}            # tile set -> [its atlas as the C64 has it, with plain walls, as a texture]
 
 
 func setup(level: LevelData) -> void:
@@ -470,6 +472,7 @@ func setup(level: LevelData) -> void:
 	var pw: Dictionary = settings.get("plain_walls", {})
 	_wall = Color.html(pw.wall) if pw else Color.TRANSPARENT
 	_marks = pw.get("marks", []).map(func(h): return Color.html(h))
+	_dots = pw.get("dots", []).map(func(h): return Color.html(h))
 
 
 ## screens.json "plain_walls": every character cell (8x8) of the tiles that is only the
@@ -491,6 +494,83 @@ func _plain_walls(img: Image) -> void:
 						other = true
 			if not other and wall >= 40 and wall < 64:
 				img.fill_rect(Rect2i(bx, by, 8, 8), _wall)
+	# then the light green dots left (beside pillars, at edges): a dot one pixel high, at
+	# most 4 across, with wall or its marks above or below, becomes wall; nothing else
+	var is_dot := func(x: int, y: int) -> bool:
+		var c := img.get_pixel(x, y)
+		return _dots.any(func(d): return c.is_equal_approx(d))
+	var on_wall := func(x: int, y: int) -> bool:
+		var c := img.get_pixel(x, y)
+		return c.is_equal_approx(_wall) or _marks.any(func(m): return c.is_equal_approx(m))
+	for y in img.get_height():
+		var x := 0
+		while x < img.get_width():
+			if not is_dot.call(x, y):
+				x += 1
+				continue
+			var end := x
+			while end < img.get_width() and end / TILE == x / TILE and is_dot.call(end, y):
+				end += 1
+			var top := y % TILE > 0
+			var bottom := y % TILE < TILE - 1
+			var ok := end - x <= 4
+			var walled := false
+			for i in range(x, end):
+				if (top and is_dot.call(i, y - 1)) or (bottom and is_dot.call(i, y + 1)):
+					ok = false
+				if (top and on_wall.call(i, y - 1)) or (bottom and on_wall.call(i, y + 1)):
+					walled = true
+			if ok and walled:
+				img.fill_rect(Rect2i(x, y, end - x, 1), _wall)
+			x = end
+
+
+## The tile set's atlas with plain walls (cached): [the C64's, the plain one, as a texture].
+func _plained(ts: TileSet) -> Array:
+	if not _plain.has(ts):
+		var c64 := (ts.get_source(0) as TileSetAtlasSource).texture.get_image()
+		c64.convert(Image.FORMAT_RGBA8)
+		var img := c64.duplicate() as Image
+		_plain_walls(img)
+		_plain[ts] = [c64, img, ImageTexture.create_from_image(img)]
+	return _plain[ts]
+
+
+## The atlas to draw the scenery from in v2 (Foreground's pillars): the plain walls'.
+func plain_texture(ts: TileSet) -> Texture2D:
+	if _wall.a == 0.0 or not visible:
+		return (ts.get_source(0) as TileSetAtlasSource).texture
+	return _plained(ts)[2]
+
+
+## Was map pixel `p` a mark the plain walls took out? LevelState's foreground leaves it.
+func plained_at(map: TileMapLayer, p: Vector2i) -> bool:
+	if _wall.a == 0.0 or not visible or map.tile_set == null:
+		return false
+	var at := map.get_cell_atlas_coords(p / TILE)
+	if at.x < 0:
+		return false
+	var q := at * TILE + Vector2i(p.x % TILE, p.y % TILE)
+	var pl := _plained(map.tile_set)
+	return (pl[0] as Image).get_pixelv(q) != (pl[1] as Image).get_pixelv(q)
+
+
+## The map under this drawn from the plain walls too (where Shade leaves gaps, by detail,
+## the dots showed through); the C64's own with v2 off.
+func _plain_map(map: TileMapLayer) -> void:
+	if _wall.a == 0.0:
+		return
+	if not visible:
+		map.material = null
+		return
+	if map.material == null:
+		var m := ShaderMaterial.new()
+		m.shader = Shader.new()
+		m.shader.code = "shader_type canvas_item;
+uniform sampler2D plain : filter_nearest;
+" 			+ "void fragment() { COLOR = texture(plain, UV); }"
+		map.material = m
+	(map.material as ShaderMaterial).set_shader_parameter("plain", plain_texture(map.tile_set))
 
 
 ## Does this screen's spotty walls get made plain (screens.json plain_patterns)? Then
@@ -501,6 +581,7 @@ func fills(screen: int) -> bool:
 
 func tick(map: TileMapLayer, screen: int) -> void:
 	visible = Smooth.enabled and shades > 6 and map.tile_set != null
+	_plain_map(map)
 	if not visible:
 		return
 	position = map.position
@@ -530,9 +611,8 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		return
 	if map.tile_set != _atlas_of:
 		_atlas_of = map.tile_set
-		_atlas = (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+		_atlas = _plained(map.tile_set)[1] if _wall.a > 0.0 else 			(map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
 		_atlas.convert(Image.FORMAT_RGBA8)
-		_plain_walls(_atlas)
 	for y in CELLS.y:
 		for x in CELLS.x:
 			var i := 1 + y * CELLS.x + x

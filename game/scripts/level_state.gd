@@ -330,6 +330,8 @@ func _fg_update() -> void:
 						c = pal[int(s.colours[2]) if b == 2 else colour & 7]
 				elif (bits >> (7 - px)) & 1:
 					c = pal[colour]
+				if c.a > 0.0 and Smooth.enabled and not _chars.has(cell) 						and v2_plained.call(_map, Vector2i(ox + px, oy + y)):
+					c = clear                           # v2: a wall's dot, taken out
 				_fg_image.set_pixel(ox + px, oy + y, c)
 	_fg_dirty.clear()
 	if _fg.texture:
@@ -735,6 +737,7 @@ var v2_hires := func(_s: int, _c: Vector2i) -> bool: return false
 ## v2: whether Shade makes this screen's spotty walls plain (screen) -> bool: the
 ## foreground isn't drawn then, its spots are in it.
 var v2_plain := func(_s: int) -> bool: return false
+var v2_plained := func(_m: TileMapLayer, _p: Vector2i) -> bool: return false   # Shade.plained_at
 
 
 func _lifts() -> Array[int]:

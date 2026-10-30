@@ -337,6 +337,11 @@ back to this v2 list.
   the map, Ground, Foreground and LevelState drawn from a cleaned atlas) was REVERTED:
   the owner said it ruined the grey. Back to the first batch's 8x8 blocks. Don't redo
   it without asking; the leftover dashes and the dark wall's bars are the owner's call.
+- Then, asked for: only the light green dots taken out (plain_walls "dots": a green run one
+  pixel high, <= 4 across, with wall or marks above or below, becomes wall). The cleaned
+  atlas (Shade._plained) also feeds the map (a shader, COLOR = the plain texture: last
+  time it multiplied by the C64's, which darkened it: that was the ruin), Foreground and
+  LevelState's foreground (plained_at). Only while Shade shows.
 - Dents, cracks, stains and soot only on what is there now: Debris._mark_px leaves out
   the backdrop (sea, black) per pixel at draw time, so a boulder/rock broken after it
   was marked leaves no marks floating on the sea or the wreck; stains and soot masked

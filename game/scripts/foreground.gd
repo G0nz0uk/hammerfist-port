@@ -11,6 +11,8 @@ var _rects := {}            # LevelData.tile_key -> Array of Rect2i inside the t
 var _level: LevelData
 var _columns := 16          # tiles per row in the level's atlas
 var _shown := []            # what is drawn now: [tile set, cell, id, ...]
+## the tile set's atlas to draw from: Shade's, with level 2's wall dots taken out
+var atlas := func(ts: TileSet) -> Texture2D: return (ts.get_source(0) as TileSetAtlasSource).texture
 
 
 func setup(level: LevelData) -> void:
@@ -44,7 +46,7 @@ func sync(map: TileMapLayer) -> void:
 		c.queue_free()
 	if map.tile_set == null:
 		return
-	var texture := (map.tile_set.get_source(0) as TileSetAtlasSource).texture
+	var texture: Texture2D = atlas.call(map.tile_set) if Smooth.enabled else 		(map.tile_set.get_source(0) as TileSetAtlasSource).texture
 	for i in range(1, now.size(), 2):
 		var cell: Vector2i = now[i]
 		var id: int = now[i + 1]
