@@ -184,7 +184,12 @@ Godot actor and level code reads tables from by address).
    (hand landing, $9BDC) but looks rough: smooth its animation.
 2. Done 2026-10-29: the game's end (Hammerfist and Metalisis part, $A0DD, then the
    closing text). Item 1 too: the drop now falls 12 lines every 2 frames (owner to judge).
-3. Level 4 screen 5's laser gun: what has to be hit first (breakables 52-68 chain).
+3. Level 4's laser gun (2026-10-30: it is on screen 4, the overlay's screen 5, on the
+   roof): breakables 52-68 are a chain, each needing the switch the one before sets
+   ($B1C2 "needs"; until then a hit only sparks). First the base right of the barrels
+   (52, map 148,57, 8 hp), then 56 (100,24), 60 (122,34), 64 (134,42), 68 (182,49)
+   (16-24 hp each; switches 6-10). The port already does this; owner to try in that
+   order.
 4. Parked: death sequence + GAME OVER ($8167, $A06F), high scores and name entry
    ($8204, table code at $3203). VICE can play level 4 with work: a stash holds
    vice_run.py --level=4 (boots the disk, loads level 4 through level 1's end; the
