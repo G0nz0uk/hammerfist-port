@@ -17,6 +17,11 @@ var glass := func(_p: Vector2) -> bool: return false
 ## Whether a screen point is on or by electrical equipment (screens, lamps, arcs, the
 ## engine; set by Game). Fires only start there, never on plain walls.
 var electric := func(_p: Vector2) -> bool: return false
+## Whether a screen point is open sea outdoors (set by Game). There, and on black (a
+## wreck's silhouette, deep shadow), blows and butts leave no dent or crack.
+var open_sea := func(_p: Vector2) -> bool: return false
+## Whether a screen point is outdoors, in the ground's boxes (set by Game): rock, no wires.
+var outdoors := func(_p: Vector2) -> bool: return false
 ## Whether a point is on a small fitting, a lamp, that only sparks when broken, never burns
 ## (set by Game).
 var sparks_only := func(_p: Vector2) -> bool: return false
@@ -43,6 +48,9 @@ const FIRE_LIFE := 1500     # frames a fire burns at most (each picks its own, s
 ## Loose wires hanging out of broken equipment, per screen: [anchor, length, angle, swing,
 ## colour, seed, tail angle]. The blast sets them swinging; they slow to a stop.
 var _wires := {}
+const WIRE_CHANCE := 0.45       # how often something that breaks leaves wires at all
+const WIRE_SHORTEST := 2.0
+const WIRE_LONGEST := 7.0
 const WIRE_COLOURS := [Color(0.85, 0.2, 0.15), Color(0.95, 0.8, 0.2), Color(0.55, 0.6, 0.7),
 	Color(0.25, 0.6, 0.3), Color(0.2, 0.35, 0.8)]
 const COPPER := Color(0.95, 0.6, 0.3)
@@ -104,10 +112,11 @@ func _smoulder_some(blocks: Array) -> void:
 		func(b): return b.size() > 2 and b[2] and electric.call(b[0]))
 	# fires only where electrical equipment broke (screens, lamps, arcs, the engine),
 	# never plain walls; a random few of its pieces, at random spots
+	# (nor rocks outdoors, under the sea: the cave's glowing spots there pass for lamps)
 	var kit := blocks if bleeds else blocks.filter(
-		func(b): return b.size() > 2 and b[2] and electric.call(b[0]))
+		func(b): return b.size() > 2 and b[2] and electric.call(b[0]) and not outdoors.call(b[0]))
 	kit.shuffle()
-	if not bleeds:                                       # wires hang from the top of the hole
+	if not bleeds and randf() < WIRE_CHANCE:             # wires hang from the top of the hole
 		var top := kit.duplicate()
 		top.sort_custom(func(p, q): return p[0].y < q[0].y)
 		top = top.slice(0, maxi(1, top.size() / 5))
@@ -115,7 +124,7 @@ func _smoulder_some(blocks: Array) -> void:
 		var bottom := 0.0                                # (no lower than what broke)
 		for b in kit:
 			bottom = maxf(bottom, b[0].y + BLOCK)
-		for k in mini(randi_range(1, 3), top.size()):
+		for k in mini(randi_range(1, 2), top.size()):
 			_add_wire(top[k][0], bottom - top[k][0].y)
 	for k in mini(randi_range(1, 4), kit.size()):
 		var b: Array = kit[k]
@@ -153,7 +162,9 @@ func dent(at: Vector2) -> void:
 	for o in _dents[screen]:
 		if (o[0] as Vector2).distance_to(at) < 3:
 			d = o
-	if d.is_empty():
+	if _backdrop(at):
+		pass                                                  # (only the chips fly)
+	elif d.is_empty():
 		_dents[screen].append([at.round(), randi() % 1000, randi_range(0, 2)])
 	else:
 		d[2] = mini(d[2] + randi_range(1, 2), 5)
@@ -202,7 +213,7 @@ const GLASS_GLINT := Color(1, 1, 1, 0.95)
 ## each butt on the same spot makes it bigger, until the plaster falls out in chunks.
 ## Glass (a screen) cracks in a pale star and web instead.
 func crack(at: Vector2) -> void:
-	if not Smooth.enabled:
+	if not Smooth.enabled or _backdrop(at):
 		return
 	if not _cracks.has(screen):
 		_cracks[screen] = []
@@ -316,12 +327,13 @@ func _line(a: Vector2, b: Vector2, c: Color) -> void:
 
 
 ## A wire left hanging from `at` (screen pixels), thrown sideways by the blast; short, and
-## no longer than `most` (down to the bottom of the hole).
+## a random part of `most` (down to the bottom of the hole), so no two look alike.
 func _add_wire(at: Vector2, most: float) -> void:
 	if not _wires.has(screen):
 		_wires[screen] = []
 	var a := randf_range(-1.1, 1.1)
-	_wires[screen].append([at.round(), clampf(randf_range(5, 11), 4, maxf(most, 4)), a, randf_range(-0.12, 0.12),
+	var length := clampf(most * randf_range(0.15, 0.6), WIRE_SHORTEST, WIRE_LONGEST)
+	_wires[screen].append([at.round(), length, a, randf_range(-0.12, 0.12),
 		WIRE_COLOURS[randi() % WIRE_COLOURS.size()], randi() % 1000, a])
 
 
@@ -684,6 +696,10 @@ const GRIME := Color(0.09, 0.06, 0.03)
 
 func _wall_colour(c: Color) -> bool:
 	return c.a > 0.5 and c.r >= c.g and c.r >= c.b and c.v > 0.12
+
+
+func _backdrop(p: Vector2) -> bool:
+	return open_sea.call(p) or _scenery_at(p).v < 0.06
 
 
 ## The scenery's own colour at `p` (screen pixels), from its tiles; clear if none.

@@ -15,6 +15,8 @@ static var shades := 6
 var _boxes := {}            # screen -> [[Rect2i, bed], ...]
 var _colour := Color.TRANSPARENT  # the level's water colour (v2/screens.json "water")
 const MARK := Color(1, 0, 1)     # water pixels in the mask, whatever their colour
+const HIDE := Color(0, 1, 0)     # a pool's spray in the mask: drawn black
+const POOL_ALPHA := 0.55         # _base's alpha for a pool's water (else deep's 0.5)
 var _base := ImageTexture.new()  # their own colour; alpha 1: surface water, 0.5: the deep
 var _shown := []            # [tile set, screen, map position, cells] the mask was made for
 var _mask := ImageTexture.new()
@@ -29,8 +31,8 @@ var _fish := []             # [y, speed, phase, kind, colour, start x, school]
 var _bubbles := []          # [x, bottom, top, phase, speed]
 var _weed := []             # [base, height, phase, colour]
 var _specks := []           # [x, y, phase]
-var _pending := []          # the cells as they are now, and since when
-var _settled := 0
+var _pending := []          # the cells as they are now, and since when (per cell)
+var _settled_at: Array[int] = []
 const SETTLE := 8
 var _here := []             # the current screen's boxes
 ## The window frames and edges inside the boxes, drawn smooth over the water and what
@@ -58,6 +60,7 @@ shader_type canvas_item;
 uniform float time;
 uniform float shades = 6.0;
 uniform vec4 water;
+uniform vec4 hide;          // a pool's spray in the mask: drawn black
 uniform sampler2D base : filter_nearest;
 uniform sampler2D full : filter_nearest;   // the box's pixels, the water's marked
 uniform int part = 0;       // 0: the water; 1: the frames and edges in it (Water.frame)
@@ -107,6 +110,13 @@ vec4 smooth_px(sampler2D t, vec2 uv) {
 void fragment() {
 	vec4 here = smooth_px(full, UV);
 	bool wet = here.a > 0.5 && same(here, water);
+	// a line one window pixel thin in the water (level 2 screen 5's wire down to the
+	// charging point) falls between the fat pixels smooth_px looks at: keep it
+	ivec2 q = ivec2(floor(UV * vec2(320.0, 160.0)));
+	vec4 exact = texelFetch(full, q, 0);
+	if (exact.a > 0.5 && !same(exact, water) && same(texelFetch(full, q - ivec2(1, 0), 0), water)
+			&& same(texelFetch(full, q + ivec2(1, 0), 0), water))
+		wet = false;
 	if (part == 1) {
 		// only the frames and edges: what is within two pixels of the water
 		ivec2 p = ivec2(floor(UV * vec2(160.0, 160.0)));
@@ -114,7 +124,7 @@ void fragment() {
 		for (int dy = -2; dy <= 2; dy++)
 			for (int dx = -2; dx <= 2; dx++)
 				near = near || same(fat(full, p + ivec2(dx, dy)), water);
-		COLOR = wet || here.a < 0.5 || !near ? vec4(0.0) : here;
+		COLOR = wet || here.a < 0.5 || !near || same(here, hide) ? vec4(0.0) : here;
 	} else {
 	float a = wet ? 1.0 : 0.0;
 	vec2 p = floor(UV * vec2(320.0, 160.0));
@@ -172,8 +182,24 @@ void fragment() {
 	vec3 ramp[6] = vec3[](c0, c1, c2, c3, c4, c5);
 	int i = int(min(floor(level), 4.0));
 	vec3 col = mix(ramp[i], ramp[i + 1], level - float(i));
+	if (abs(own.a - 0.55) < 0.02) {
+		// a pool: gentle ripples along its top, white where the light catches them
+		int d = 0;
+		for (int k = 1; k <= 2; k++)
+			if (d == 0 && !same(texelFetch(full, ivec2(p) - ivec2(0, k), 0), water)) d = k;
+		if (d > 0) {
+			float r = sin(p.x * 0.17 + time * 1.1) * 0.6 + sin(p.x * 0.061 - time * 0.55 + 2.0) * 0.4;
+			vec3 lit = vec3(0.92, 0.96, 1.0);
+			if (d == 1)
+				col = mix(col, lit, r > 0.5 ? 0.85 : r > 0.0 ? 0.3 : 0.1);
+			else if (r > 0.75)
+				col = mix(col, lit, 0.35);
+		}
+	}
 	COLOR = vec4(col, a);
 	}
+	if (same(exact, hide))
+		COLOR = vec4(0.0, 0.0, 0.0, 1.0);
 	}
 }
 """
@@ -194,7 +220,7 @@ func setup(level: LevelData) -> void:
 			var o: Dictionary = b[4] if b.size() > 4 and b[4] is Dictionary else {"bed": b.size() > 4 and b[4]}
 			return [Rect2i(b[0], b[1], b[2], b[3]), o.get("bed", false),
 				C64Sprites.PALETTE[int(o.colour)] if o.has("colour") else _colour, o.get("kind", "deep"),
-				o.get("dry", []).map(func(d): return Rect2i(d[0], d[1], d[2], d[3]))])
+				o.get("dry", []).map(func(d): return Rect2i(d[0], d[1], d[2], d[3])), o.get("pool", false)])
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
 	m.shader.code = SHADER
@@ -203,12 +229,14 @@ func setup(level: LevelData) -> void:
 	for i in ramp.size():
 		m.set_shader_parameter("c%d" % i, ramp[i])
 	m.set_shader_parameter("water", MARK)
+	m.set_shader_parameter("hide", HIDE)
 	m.set_shader_parameter("base", _base)
 	m.set_shader_parameter("full", _mask)
 	material = m
 	var fm := ShaderMaterial.new()
 	fm.shader = m.shader
 	fm.set_shader_parameter("water", MARK)
+	fm.set_shader_parameter("hide", HIDE)
 	fm.set_shader_parameter("part", 1)
 	fm.set_shader_parameter("full", _mask)
 	frame.material = fm
@@ -237,11 +265,21 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		for cy in range(r.position.y / TILE, (r.end.y - 1) / TILE + 1):
 			for cx in range(r.position.x / TILE, (r.end.x - 1) / TILE + 1):
 				now.append(map.get_cell_atlas_coords(Vector2i(cx, cy)))
-	if now != _pending:
-		_pending = now
-		_settled = _clock
+	# each cell settles on its own: one that animates all the time (level 2 screen 6's, every
+	# 2 frames) must not hold back a broken rock's new cell
+	if _pending.size() != now.size():
+		_pending = now.duplicate()
+		_settled_at.resize(now.size())
+		_settled_at.fill(_clock)
+	var settled := false
+	for i in range(2, now.size()):
+		if now[i] != _pending[i]:
+			_pending[i] = now[i]
+			_settled_at[i] = _clock
+		elif _shown.size() == now.size() and now[i] != _shown[i] and _clock - _settled_at[i] >= SETTLE:
+			settled = true
 	var new_screen: bool = _shown.size() < 2 or _shown[0] != now[0] or _shown[1] != now[1]
-	if now != _shown and (new_screen or _clock - _settled >= SETTLE):
+	if now != _shown and (new_screen or settled):
 		_shown = now
 		_build(map, screen)
 	(material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)
@@ -308,7 +346,18 @@ func _build(map: TileMapLayer, screen: int) -> void:
 				continue
 			for q in part:
 				img.set_pixelv(q, MARK)
-				base.set_pixelv(q, Color(colour, {"surface": 1.0, "night": 0.85, "puddle": 0.78}.get(b[3], 0.5)))
+				base.set_pixelv(q, Color(colour, {"surface": 1.0, "night": 0.85, "puddle": 0.78}.get(b[3],
+					POOL_ALPHA if b[5] else 0.5)))
+		# a pool: the C64's spray, its colour in specks just over the surface, goes
+		if b[5]:
+			for y in range(r.position.y, r.end.y):
+				for x in range(r.position.x, r.end.x):
+					if not img.get_pixel(x, y).is_equal_approx(colour):
+						continue
+					for d in range(1, 9):
+						if y + d < SIZE.y and img.get_pixel(x, y + d) == MARK:
+							img.set_pixel(x, y, HIDE)
+							break
 	_mask.set_image(img)
 	_mask_image = img
 	# and a fat pixel round them, where the water's smoothed edge reaches (the frames,

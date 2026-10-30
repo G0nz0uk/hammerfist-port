@@ -452,6 +452,8 @@ var _despotted := SubViewport.new()
 var _filling := false
 var _finest := {}           # screen -> boxes smoothed at the window's pixels
 var _soften := {}           # screen -> boxes whose colour bands are blended (rounded metal)
+var _wall := Color.TRANSPARENT   # screens.json plain_walls: the wall's colour and its marks
+var _marks := []
 
 
 func setup(level: LevelData) -> void:
@@ -465,6 +467,30 @@ func setup(level: LevelData) -> void:
 	var sf: Dictionary = settings.get("soften", {})
 	for k in sf:
 		_soften[int(k)] = sf[k]
+	var pw: Dictionary = settings.get("plain_walls", {})
+	_wall = Color.html(pw.wall) if pw else Color.TRANSPARENT
+	_marks = pw.get("marks", []).map(func(h): return Color.html(h))
+
+
+## screens.json "plain_walls": every character cell (8x8) of the tiles that is only the
+## wall's colour (most of it) and its marks (level 2's dashes) becomes plain wall, so
+## it is shaded and textured like level 1's plain metal walls.
+func _plain_walls(img: Image) -> void:
+	if _wall.a == 0.0:
+		return
+	for by in range(0, img.get_height(), 8):
+		for bx in range(0, img.get_width(), 8):
+			var wall := 0
+			var other := false
+			for y in 8:
+				for x in 8:
+					var c := img.get_pixel(bx + x, by + y)
+					if c.is_equal_approx(_wall):
+						wall += 1
+					elif not _marks.any(func(m): return c.is_equal_approx(m)):
+						other = true
+			if not other and wall >= 40 and wall < 64:
+				img.fill_rect(Rect2i(bx, by, 8, 8), _wall)
 
 
 ## Does this screen's spotty walls get made plain (screens.json plain_patterns)? Then
@@ -506,6 +532,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		_atlas_of = map.tile_set
 		_atlas = (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
 		_atlas.convert(Image.FORMAT_RGBA8)
+		_plain_walls(_atlas)
 	for y in CELLS.y:
 		for x in CELLS.x:
 			var i := 1 + y * CELLS.x + x

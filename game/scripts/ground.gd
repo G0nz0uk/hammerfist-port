@@ -17,6 +17,7 @@ const ROCK := [8, 9]            # and rock
 
 var _boxes := {}                # screen -> [Rect2i, ...]
 var _metal := {}                # screen -> [Rect2i, ...]: boxes of machinery (ground.json "metal")
+var _caves := []                # screens whose black is a cave going on back (screens.json)
 const METAL := [1, 3, 5, 8, 11, 12, 13, 15]   # the colours shaded as metal in those
 var _mask := ImageTexture.new()
 var _here := []
@@ -62,7 +63,9 @@ bool earth(vec4 c) { return code(c) == 2 || code(c) == 3; }
 bool rock(vec4 c) { return code(c) == 4 || code(c) == 5; }
 bool metal(vec4 c) { return code(c) == 6 || code(c) == 7; }
 bool brick(vec4 c) { return code(c) == 8 || code(c) == 9; }
-bool front(vec4 c) { return code(c) % 2 == 1; }
+bool front(vec4 c) { return code(c) % 2 == 1 && code(c) != 1; }
+// 1: a cave's black (screens.json "caves")
+bool cave(vec4 c) { return code(c) == 1; }
 
 vec3 greens(float v) {
 	vec3 k[6] = vec3[](vec3(0.07, 0.14, 0.07), vec3(0.15, 0.27, 0.13), vec3(0.25, 0.43, 0.2),
@@ -169,6 +172,23 @@ void fragment() {
 		v = floor(v * 7.0 + bayer(p)) / 7.0;
 		col = browns(v);
 		a = front(e) == (part == 1) ? 1.0 : 0.0;
+	} else if (cave(e)) {
+		// the dark beyond the rocks: a cave going on back, the faintest rock in it, a
+		// little light near the walls round it, none deep inside
+		float near = 14.0;
+		for (int k = 1; k <= 14; k++) {
+			if (near > 13.5 && (!cave(at(TEXTURE, p + vec2(float(k), 0.0))) || !cave(at(TEXTURE, p - vec2(float(k), 0.0)))
+					|| !cave(at(TEXTURE, p + vec2(0.0, float(k)))) || !cave(at(TEXTURE, p - vec2(0.0, float(k))))))
+				near = float(k);
+		}
+		float v = 0.55 * (1.0 - near / 14.0);
+		v += (fbm(p * vec2(0.045, 0.07)) - 0.45) * 0.7;        // far walls, ledges
+		v += (fbm(p * vec2(0.2, 0.3)) - 0.5) * 0.25;           // grain
+		float crack = 1.0 - abs(noise(p * vec2(0.05, 0.11) + vec2(11.0, 3.0)) * 2.0 - 1.0);
+		if (crack > 0.95) v -= 0.3;
+		v = clamp(floor(v * 5.0 + bayer(p)) / 5.0, 0.0, 1.0);
+		col = vec3(0.13, 0.085, 0.05) * v;
+		a = part == 0 && v > 0.0 ? 1.0 : 0.0;
 	} else if (earth(e)) {
 		// the two greys' dither smoothed: how much of the lighter one round about
 		float light = 0.0;
@@ -215,6 +235,7 @@ void fragment() {
 
 func setup(level: LevelData) -> void:
 	_level = level
+	_caves = (JSON.parse_string(FileAccess.get_file_as_string("res://v2/screens.json")) 		.get(level.name, {}) as Dictionary).get("caves", []).map(func(v): return int(v))
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	var mine: Dictionary = all.get(level.name, {})
 	for k in mine:
@@ -232,6 +253,16 @@ func setup(level: LevelData) -> void:
 	gm.set_shader_parameter("part", 1)
 	grass.material = gm
 	grass.draw.connect(func(): grass.draw_texture(_mask, Vector2.ZERO))
+
+
+## Is `p` (screen pixels) outdoors: in one of this screen's ground boxes, not machinery?
+func outdoors(p: Vector2) -> bool:
+	if not visible:
+		return false
+	var q := Vector2i((p - position).floor())
+	var metal: Array = _metal.get(_screen, [])
+	return _here.any(func(b: Rect2i): return b.has_point(q)) \
+		and not metal.any(func(m: Array): return (m[0] as Rect2i).has_point(q))
 
 
 func tick(map: TileMapLayer, screen: int) -> void:
@@ -296,7 +327,8 @@ func _build_cell(cell: Vector2i, at: Vector2i, covered: bool) -> void:
 ## once per tile and screen colours.
 func _classified(at: Vector2i, kind := "") -> Image:
 	var colours: Array = _level.data.screens[_screen].colours
-	var key := [_tiles_of, at, colours, kind]
+	var cave := kind == "" and _screen in _caves
+	var key := [_tiles_of, at, colours, kind, cave]
 	if _tile_cache.has(key):
 		return _tile_cache[key]
 	var pal := C64Sprites.PALETTE
@@ -311,6 +343,9 @@ func _classified(at: Vector2i, kind := "") -> Image:
 		for x in TILE:
 			var c := _atlas.get_pixelv(at * TILE + Vector2i(x, y))
 			if c.a < 0.5:
+				continue
+			if cave and c.get_luminance() < 0.02:
+				img.set_pixel(x, y, Color(c, 1 / 16.0))
 				continue
 			var fg := 0 if back.any(func(g): return c.is_equal_approx(g)) else 1
 			if kind == "city" and green.any(func(g): return c.is_equal_approx(g)):

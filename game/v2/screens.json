@@ -35,6 +35,10 @@
 		}
 	},
 	"level2": {
+		"plain_walls": {
+			"wall": "6c6c6c",
+			"marks": ["444444", "588d43", "70a4b2"]
+		},
 		"water": 6,
 		"hires_tween": "full",
 		"hires": [
@@ -52,6 +56,7 @@
 		]
 	},
 	"level3": {
+		"caves": [0, 1, 2, 3, 4],
 		"hires": [
 			3
 		],

@@ -109,6 +109,8 @@ func _ready() -> void:
 	# glass: the computer screens, and the windows on the ocean
 	debris.glass = func(p: Vector2) -> bool: return displays.is_glass(p) or water.is_window(p)
 	debris.map = map
+	debris.open_sea = func(p: Vector2) -> bool: return ground.outdoors(p) and water.is_window(p)
+	debris.outdoors = ground.outdoors
 	debris.electric = func(p: Vector2) -> bool:
 		return displays.is_glass(p) or lights.near_lamp(p, 6) or arcs.near_equipment(p, 10)
 	debris.sparks_only = func(p: Vector2) -> bool:
