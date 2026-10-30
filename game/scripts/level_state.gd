@@ -1051,6 +1051,19 @@ func _doors_redraw() -> void:
 		refresh_walls()
 
 
+## v2: the characters drawn over the map tile `tile` (doors, level 2's tank in its colour
+## RAM colours; not the lifts, which v2 draws anew), as [cell, char, colour]: Ground
+## leaves them out, so its grass doesn't cover the tank's blue.
+func recoloured(tile: Vector2i) -> Array:
+	var out := []
+	for r in 4:
+		for c in 4:
+			var cell := (tile.y * 4 + r + 5) * 40 + tile.x * 4 + c
+			if _chars.has(cell) and not v2_lift_cells.has(cell):
+				out.append([cell, _chars[cell][0], _chars[cell][1]])
+	return out
+
+
 ## The character at a screen cell: a door's, or the map's.
 func _char_at(cell: int) -> Array:
 	if _chars.has(cell):

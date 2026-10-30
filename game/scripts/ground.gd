@@ -32,6 +32,9 @@ var _tile_cache := {}
 var _grass := GRASS             # this level's grass colours (ground.json "grass")
 ## Whether Hires redraws a cell (screen, cell) -> bool: the monster's; Ground leaves those.
 var covers := func(_s: int, _c: Vector2i) -> bool: return false
+## The characters LevelState draws over a map cell in their own colours (level 2's tank):
+## [[screen cell, char, colour], ...]. Ground leaves them out.
+var recoloured := func(_c: Vector2i) -> Array: return []
 ## The grass, drawn apart from the ground: the C64 draws its greens in front of the
 ## sprites (LevelState's foreground), so Game puts this over that.
 var grass := Node2D.new()
@@ -285,11 +288,13 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	for y in CELLS.y:
 		for x in CELLS.x:
 			var cell := Vector2i(x, y)
-			var now := [map.get_cell_atlas_coords(cell), covers.call(screen, cell)]
+			var now := [map.get_cell_atlas_coords(cell), covers.call(screen, cell), recoloured.call(cell)]
 			if _cells.get(cell, []) == now:
 				continue
 			_cells[cell] = now
 			_build_cell(cell, now[0], now[1])
+			for ch in now[2]:                        # (the C64's own colours show there)
+				_img.fill_rect(Rect2i((ch[0] % 40) * 8, (ch[0] / 40 - 5) * 8, 8, 8), Color.TRANSPARENT)
 			changed = true
 	if changed:
 		_mask.set_image(_img)
