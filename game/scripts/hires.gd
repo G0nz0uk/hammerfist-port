@@ -280,12 +280,14 @@ func setup(level: LevelData) -> void:
 				_only[int(a.screen)][cell] = true
 
 
-## Do these in-betweens lose a good part of what both tiles have (level 2 screen 8's
+## Do these in-betweens lose a good part of what the tiles have (level 2 screen 8's
 ## claw: moving across cells, an in-between had only a piece of it, a gap)? Then none.
 func _gappy(tweens: Array, from: Vector2i, to: Vector2i) -> bool:
-	var least := mini(_cover(_atlas, from * TILE), _cover(_atlas, to * TILE))
+	# (against the fuller of the two: a part coming into an empty cell, or leaving it,
+	# fading in there while the cell beside has it whole, was cut in two)
+	var most := maxi(_cover(_atlas, from * TILE), _cover(_atlas, to * TILE))
 	for i in tweens:
-		if _cover(_tweens, Vector2i(int(i) % 16, int(i) / 16) * TILE) < least * 0.85:
+		if _cover(_tweens, Vector2i(int(i) % 16, int(i) / 16) * TILE) < most * 0.85:
 			return true
 	return false
 
