@@ -19,7 +19,6 @@ var _boxes := {}                # screen -> [Rect2i, ...]
 var _metal := {}                # screen -> [Rect2i, ...]: boxes of machinery (ground.json "metal")
 var _caves := []                # screens whose black is a cave going on back (screens.json)
 var _sea_blue := []             # screens whose plant monster's light blue is shaded (Hires')
-var _walls := []                # screens.json plain_walls (Shade.plained)
 const METAL := [1, 3, 5, 8, 11, 12, 13, 15]   # the colours shaded as metal in those
 var _mask := ImageTexture.new()
 var _here := []
@@ -276,7 +275,6 @@ func setup(level: LevelData) -> void:
 	var settings: Dictionary = JSON.parse_string(
 		FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	_caves = settings.get("caves", []).map(func(v): return int(v))
-	_walls = Shade.walls_of(settings)
 	if "green" in settings.get("hires_shade", []):
 		_sea_blue = settings.get("hires", []).map(func(v): return int(v))
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
@@ -321,7 +319,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	if screen != _screen or map.tile_set != _tiles_of:
 		_screen = screen
 		_tiles_of = map.tile_set
-		_atlas = Shade.plained(map.tile_set, _walls)     # (level 2's wall dashes made plain)
+		_atlas = (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
 		_cells.clear()
 	# only the cells that changed (the C64's tile animations) are worked out again
 	var changed := false

@@ -75,8 +75,6 @@ func _ready() -> void:
 	ground.recoloured = state.recoloured
 	state.v2_hires = hires.covers
 	state.v2_plain = shade.fills
-	state.v2_plained = shade.plained_at
-	foreground.atlas = shade.plained_texture
 	add_child(ground.grass)
 	add_child(lifts)
 	move_child(lifts, ground.get_index() + 1)

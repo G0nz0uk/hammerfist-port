@@ -333,13 +333,10 @@ back to this v2 list.
   idle, 239 fire, 231 fire + right).
 
 ### Owner's fixes, 2026-10-30, second batch (owner to check)
-- Level 2 walls: screens.json plain_walls is a list of {wall, marks, blocks}. Whole 8x8
-  blocks go plain as before, then any dash left (a run of marks <= 6 px, one high, wall
-  above or below and at an end) too. The dark wall (444444 with black dashes) is dashes
-  only ("blocks": false), so its panel lines stay and no grid of bars. Shade.plained(ts)
-  is the cleaned atlas, shared by Shade, Ground (its grass put the green dashes back),
-  Foreground (pillars), LevelState's foreground (Shade.plained_at) and the map itself
-  (a shader on it while Shade shows: Shade leaves gaps by detail, the map showed through).
+- Level 2 grey walls: a second try (dashes beside the pillars, the dark wall's dashes;
+  the map, Ground, Foreground and LevelState drawn from a cleaned atlas) was REVERTED:
+  the owner said it ruined the grey. Back to the first batch's 8x8 blocks. Don't redo
+  it without asking; the leftover dashes and the dark wall's bars are the owner's call.
 - Dents, cracks, stains and soot only on what is there now: Debris._mark_px leaves out
   the backdrop (sea, black) per pixel at draw time, so a boulder/rock broken after it
   was marked leaves no marks floating on the sea or the wreck; stains and soot masked
