@@ -38,6 +38,7 @@ var _only := {}             # screen -> {cell: true}: only these are redrawn (hi
 const SHADER := """
 shader_type canvas_item;
 uniform vec4 water;
+uniform bool cave = false;  // a cave screen (screens.json caves): its black clear, Ground's cave behind
 // v2/screens.json "hires_shade": the monster's colours shaded in more of them
 uniform bool shade_green = false;
 uniform bool shade_rock = false;
@@ -93,13 +94,14 @@ bool same(vec4 a, vec4 b) { return distance(a, b) < 0.01; }
 bool is_green(vec4 c) { return same(c, green_a) || same(c, green_b); }
 bool is_rock(vec4 c) { return same(c, rock_a) || same(c, rock_b); }
 
-// how far (fat pixels, up to 4) up and down `p` stays green (kind 0) or rock (1)
+// how far (fat pixels, up to 4) up and down `p` stays green (kind 0), rock (1) or the
+// light blue (2)
 vec2 reach(sampler2D t, ivec2 p, int kind) {
 	vec2 r = vec2(4.0);
 	for (int d = 1; d <= 3; d++) {
 		vec4 u = px(t, p - ivec2(0, d)), w = px(t, p + ivec2(0, d));
-		bool iu = kind == 0 ? is_green(u) : is_rock(u);
-		bool iw = kind == 0 ? is_green(w) : is_rock(w);
+		bool iu = kind == 0 ? is_green(u) : kind == 1 ? is_rock(u) : same(u, blue);
+		bool iw = kind == 0 ? is_green(w) : kind == 1 ? is_rock(w) : same(w, blue);
 		if (r.x > 3.0 && !iu) r.x = float(d);
 		if (r.y > 3.0 && !iw) r.y = float(d);
 	}
@@ -113,21 +115,29 @@ vec4 shade(sampler2D t, ivec2 p, vec2 q, vec4 c) {
 	vec4 o = c;
 	if (shade_green && (is_green(c) || same(c, blue))) {
 		// (round about over 4 fat pixels, nearer ones counting more: a wide, soft blend)
-		float g = 0.0, b = 0.0;
+		float g = 0.0, b = 0.0, all = 0.0;
 		for (int dy = -3; dy <= 3; dy++)
 			for (int dx = -4; dx <= 4; dx++) {
 				vec4 n = px(t, p + ivec2(dx, dy));
 				float w = 1.0 / (1.0 + float(abs(dx)) + float(abs(dy)));
+				all += w;
 				g += is_green(n) ? w : 0.0;
 				b += same(n, blue) ? w : 0.0;
 			}
-		vec2 r = reach(t, p, 0);
+		// (lit along the tops of its own colour: the blue's patches away from the
+		// green are rounded too, not flat)
+		vec2 r = reach(t, p, is_green(c) ? 0 : 2);
 		float v = 0.42 + 0.3 * (1.0 - min(r.x - 1.0, 3.0) / 3.0) - 0.22 * (1.0 - min(r.y - 1.0, 2.0) / 2.0);
 		v += (fbm(q * vec2(0.25, 0.5)) - 0.5) * 0.35;
 		v += r.x < 2.0 ? 0.08 * sin(q.x * 0.3 - time * 1.6) : 0.0;
+		// the blue's own patches away from the green: darker towards their edges, rounded
+		if (!is_green(c)) {
+			v += 0.2 * (1.0 - min(r.x - 1.0, 3.0) / 3.0) - 0.2 * (1.0 - min(r.y - 1.0, 2.0) / 2.0);
+			v -= 0.7 * (1.0 - (b + g) / all) - 0.15;
+		}
 		v = floor(v * 7.0 + bayer(q)) / 7.0;
 		vec3 leaf = greens(v);
-		vec3 sea = mix(blue.rgb * 0.75, min(blue.rgb * 1.2, vec3(1.0)), clamp(v + 0.1, 0.0, 1.0));
+		vec3 sea = mix(blue.rgb * 0.4, min(blue.rgb * 1.3, vec3(1.0)), clamp(v + 0.1, 0.0, 1.0));
 		// the share of the other colour round about, in eighths, dithered; half way it
 		// passes through a sea green, not grey
 		float k = (is_green(c) ? b : g) / max(0.001, g + b);
@@ -217,7 +227,7 @@ void fragment() {
 			}
 		}
 	}
-	if (water.a > 0.0 && same(c, water))
+	if ((water.a > 0.0 && same(c, water)) || (cave && dot(c.rgb, vec3(1.0)) < 0.03))
 		c.a = 0.0;
 	else
 		c = shade(TEXTURE, p, floor(UV * vec2(320.0, 160.0)), c);
@@ -226,11 +236,15 @@ void fragment() {
 """
 
 
+var _caves := []            # screens.json caves: black left clear
+
+
 func setup(level: LevelData) -> void:
 	_level = level
 	var settings: Dictionary = JSON.parse_string(
 		FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	_screens = settings.get("hires", []).map(func(v): return int(v))
+	_caves = settings.get("caves", []).map(func(v): return int(v))
 	if settings.has("water"):
 		_water = C64Sprites.PALETTE[int(settings.water)]
 	var m := ShaderMaterial.new()
@@ -274,6 +288,7 @@ func covers(screen: int, cell: Vector2i) -> bool:
 func tick(map: TileMapLayer, screen: int) -> void:
 	_clock += 1
 	(material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)
+	(material as ShaderMaterial).set_shader_parameter("cave", screen in _caves)
 	visible = Smooth.enabled and screen in _screens and map.tile_set != null
 	if not visible:
 		_key = []

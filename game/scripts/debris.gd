@@ -217,15 +217,15 @@ func _draw_dents() -> void:
 				var c := DENT if q.length() < r - 0.5 else Color(0.12, 0.1, 0.1, 0.7)
 				if x + y < -r + 1 and q.length() >= r - 0.5:
 					c = DENT_EDGE                            # its lit upper-left lip
-				_art.draw_rect(Rect2(at + q, Vector2.ONE), c)
+				_mark_px(at + q, c)
 		for c in rng.randi_range(1, 2) + hits:
 			var dir := Vector2.RIGHT.rotated(rng.randf() * TAU)
 			var p := at + dir * r
 			for step in rng.randi_range(1, 3) + hits * rng.randi_range(1, 3):
 				dir = dir.rotated(rng.randf_range(-0.6, 0.6))
 				p += dir
-				_art.draw_rect(Rect2(p.floor(), Vector2.ONE), DENT)
-				_art.draw_rect(Rect2(p.floor() + Vector2(0, 1), Vector2.ONE), DENT_EDGE)
+				_mark_px(p.floor(), DENT)
+				_mark_px(p.floor() + Vector2(0, 1), DENT_EDGE)
 
 
 ## Cracks in the wall behind, from headbutts, per screen: [position, seed, hits, glass].
@@ -329,7 +329,7 @@ func _draw_cracks() -> void:
 						c = GLASS_GLINT
 					_crack_px(at + q, c)
 		if on_glass:                                     # a glint where it was struck
-			_art.draw_rect(Rect2(at + Vector2(-1, -1), Vector2.ONE), GLASS_GLINT)
+			_mark_px(at + Vector2(-1, -1), GLASS_GLINT)
 	_glass_only = false
 
 
@@ -342,6 +342,14 @@ func _crack_px(p: Vector2, c: Color) -> void:
 	if under.a > 0.5 and under.g > under.r and under.g > under.b:
 		return
 	if _glass_only and not glass.call(p):
+		return
+	_mark_px(p, c)
+
+
+## One pixel of a dent or crack, left out where the wall it was made in has gone (a
+## boulder broken in front of the sea or a wreck): marks stay only on what is there now.
+func _mark_px(p: Vector2, c: Color) -> void:
+	if _backdrop(p):
 		return
 	_art.draw_rect(Rect2(p, Vector2.ONE), c)
 
@@ -657,7 +665,7 @@ func stain(at: Vector2, size: float) -> void:
 	for y in img.get_height():
 		for x in img.get_width():
 			var c := _scenery_at(corner + Vector2(x, y))
-			if c.a < 0.5 or c.v < 0.08 or (c.g > c.r and c.g > c.b):
+			if c.a < 0.5 or c.v < 0.08 or (c.g > c.r and c.g > c.b) 					or _backdrop(corner + Vector2(x, y)):       # (nor on the sea)
 				img.set_pixel(x, y, Color(0, 0, 0, 0))
 	_stains[screen].append([corner, ImageTexture.create_from_image(img), 0])
 
@@ -954,6 +962,11 @@ func _soot_texture(s: Array) -> Texture2D:
 					a = 0.0                                  # (ragged towards the top)
 			if a > 0.0:
 				img.set_pixel(dx + w, dy + top, Color(0.05, 0.035, 0.03, floorf(a * 4.0) / 4.0))
+	var corner: Vector2 = s[0] - Vector2(w, top)       # soot on walls only, not the sea
+	for y in img.get_height():
+		for x in img.get_width():
+			if img.get_pixel(x, y).a > 0.0 and _backdrop(corner + Vector2(x, y)):
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
 	return ImageTexture.create_from_image(img)
 
 

@@ -64,6 +64,9 @@ uniform vec4 hide;          // a pool's spray in the mask: drawn black
 uniform sampler2D base : filter_nearest;
 uniform sampler2D full : filter_nearest;   // the box's pixels, the water's marked
 uniform int part = 0;       // 0: the water; 1: the frames and edges in it (Water.frame)
+uniform bool rocky = false; // Ground textures this screen's rock: the frames leave its browns
+uniform vec4 rock0;
+uniform vec4 rock1;
 uniform vec3 c0 : source_color;
 uniform vec3 c1 : source_color;
 uniform vec3 c2 : source_color;
@@ -124,7 +127,8 @@ void fragment() {
 		for (int dy = -2; dy <= 2; dy++)
 			for (int dx = -2; dx <= 2; dx++)
 				near = near || same(fat(full, p + ivec2(dx, dy)), water);
-		COLOR = wet || here.a < 0.5 || !near || same(here, hide) || same(here, water) ? vec4(0.0) : here;
+		COLOR = wet || here.a < 0.5 || !near || same(here, hide) || same(here, water)
+			|| (rocky && (same(here, rock0) || same(here, rock1))) ? vec4(0.0) : here;
 	} else {
 	float a = wet ? 1.0 : 0.0;
 	vec2 p = floor(UV * vec2(320.0, 160.0));
@@ -205,11 +209,21 @@ void fragment() {
 """
 
 
+var _rocky := []            # screens whose rock Ground textures
+
+
 func setup(level: LevelData) -> void:
 	var settings: Dictionary = JSON.parse_string(
 		FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	if settings.has("water"):
 		_colour = C64Sprites.PALETTE[int(settings.water)]
+	# screens Ground draws rock on (a box of ground.json with no kind): its edges by
+	# the water are Ground's, textured, not the C64's flat brown
+	var ground: Dictionary = JSON.parse_string(
+		FileAccess.get_file_as_string("res://v2/ground.json")).get(level.name, {})
+	for k in ground:
+		if k.is_valid_int() and ground[k].any(func(b): return b.size() < 5):
+			_rocky.append(int(k))
 	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	var mine: Dictionary = all.get(level.name, {})
 	for k in mine:
@@ -238,6 +252,8 @@ func setup(level: LevelData) -> void:
 	fm.set_shader_parameter("water", MARK)
 	fm.set_shader_parameter("hide", HIDE)
 	fm.set_shader_parameter("part", 1)
+	fm.set_shader_parameter("rock0", C64Sprites.PALETTE[8])
+	fm.set_shader_parameter("rock1", C64Sprites.PALETTE[9])
 	fm.set_shader_parameter("full", _mask)
 	frame.material = fm
 	frame.draw.connect(func(): frame.draw_texture(_mask, Vector2.ZERO))
@@ -255,6 +271,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		return
 	position = map.position
 	frame.position = map.position
+	(frame.material as ShaderMaterial).set_shader_parameter("rocky", screen in _rocky)
 	# Rebuilt (24 ms) at once for a new screen; when tiles in the water's boxes change on
 	# the same screen, only once they have stayed put for SETTLE frames (an animation in
 	# level 1 screen 2's window ran for 20 frames on coming in: a rebuild every 2 frames,

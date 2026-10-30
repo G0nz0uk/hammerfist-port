@@ -332,6 +332,28 @@ back to this v2 list.
   through the title the options are ignored. Joystick in --input is active low (255
   idle, 239 fire, 231 fire + right).
 
+### Owner's fixes, 2026-10-30, second batch (owner to check)
+- Level 2 walls: screens.json plain_walls is a list of {wall, marks, blocks}. Whole 8x8
+  blocks go plain as before, then any dash left (a run of marks <= 6 px, one high, wall
+  above or below and at an end) too. The dark wall (444444 with black dashes) is dashes
+  only ("blocks": false), so its panel lines stay and no grid of bars. Shade.plained(ts)
+  is the cleaned atlas, shared by Shade, Ground (its grass put the green dashes back),
+  Foreground (pillars), LevelState's foreground (Shade.plained_at) and the map itself
+  (a shader on it while Shade shows: Shade leaves gaps by detail, the map showed through).
+- Dents, cracks, stains and soot only on what is there now: Debris._mark_px leaves out
+  the backdrop (sea, black) per pixel at draw time, so a boulder/rock broken after it
+  was marked leaves no marks floating on the sea or the wreck; stains and soot masked
+  off the sea when made.
+- Water.frame leaves rock browns (8, 9) on screens Ground draws rock on (ground.json box
+  with no kind): those edges were flat C64 brown over Ground's texture (level 2 screen
+  7's rock tops).
+- Level 2 screen 8 monster: its light blue lit along its own tops and darker towards
+  its edges (Hires); in still cells Ground shades it (codes 10/11, hires screens with
+  hires_shade green).
+- Caves (level 3): big black caverns, faint layered far rock lit along its ledges, light
+  near the walls. Hires's black is clear on cave screens and Ground draws the cave under
+  its cells (were flat black rectangles).
+
 ### v2 state, 2026-10-28 (end of day)
 - Owner's template: level 1 screen 3 (index 2) is "perfect" (water, walls). Loves the
   cracks and dents of the wall texture (Shade wall_texture, same as the rocks').
