@@ -96,7 +96,36 @@ void fragment() {
 	vec4 e = at(TEXTURE, p);
 	vec3 col = vec3(0.0);
 	float a = 0.0;
-	if (grass(e)) {
+	// a cave's rock thinning into the dark (the C64 fades it out in sparse dashes, rows
+	// of single pixels): a soft fade, the rock's grain dimming as the dashes thin out
+	bool thinning = false;
+	if ((rock(e) || cave(e)) && part == 0) {
+		float r = 0.0, c = 0.0, lone = 0.0;
+		for (int dy = -4; dy <= 4; dy++)
+			for (int dx = -6; dx <= 6; dx++) {
+				vec2 q = p + vec2(float(dx), float(dy));
+				vec4 n = at(TEXTURE, q);
+				if (rock(n)) {
+					r += 1.0;
+					if (!rock(at(TEXTURE, q - vec2(0.0, 1.0))) && !rock(at(TEXTURE, q + vec2(0.0, 1.0))))
+						lone += 1.0;
+				} else if (cave(n))
+					c += 1.0;
+			}
+		if (r > 2.0 && c > 0.3 * (r + c) && lone > 0.5 * r) {
+			thinning = true;
+			float t = smoothstep(0.0, 0.5, r / (r + c));
+			float v = 0.28 + (fbm(p * vec2(0.14, 0.2)) - 0.5) * 0.4 + 0.12 * t;
+			float crack = 1.0 - abs(noise(p * vec2(0.07, 0.16) + vec2(5.0, 1.0)) * 2.0 - 1.0);
+			if (crack > 0.94) v -= 0.15;
+			v = floor(v * 7.0 + bayer(p)) / 7.0;
+			t = floor(t * 6.0 + bayer(p + 1.0)) / 6.0;
+			col = browns(v) * t;
+			a = 1.0;
+		}
+	}
+	if (thinning) {
+	} else if (grass(e)) {
 		// how far below the grass's top edge, and above its bottom
 		float down = 6.0, up = 6.0;
 		for (int d = 1; d <= 5; d++) {
