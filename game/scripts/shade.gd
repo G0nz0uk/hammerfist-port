@@ -36,6 +36,7 @@ shader_type canvas_item;
 uniform float steps = 4.0;
 // steps of shadow where walls meet deep black (0: none, straight from colour to black)
 uniform int ramp = 0;
+uniform vec4 dark_wall;     // level 2's dark wall (plain_walls dark): its pillars' shadows soft
 uniform bool blend = true;  // false: patterns are kept (screens.json "keep_patterns")
 uniform bool fine = true;   // the scenery split into the game's own pixels (Smooth.fine)
 // up to 4 boxes (x, y, w, h, map pixels) smoothed finer still, at the window's own pixels
@@ -100,6 +101,13 @@ float wall_texture(vec2 q) {
 	else if (crack > 0.92) v += 0.05;
 	if (hash(q) > 0.95) v += 0.06;
 	return floor(v * 8.0 + bayer(q)) / 8.0;
+}
+
+// a line of a striped shadow: black, with the dark wall just above and below
+bool stripe(sampler2D t, ivec2 p) {
+	vec4 e = at(t, p);
+	return e.a > 0.5 && dot(e.rgb, vec3(1.0)) < 0.05
+		&& same(at(t, p - ivec2(0, 1)), dark_wall) && same(at(t, p + ivec2(0, 1)), dark_wall);
 }
 
 // a plain wall: the same colour (not black) all round, two fat pixels across, one up
@@ -216,6 +224,25 @@ void fragment() {
 	// patterns only across (posts of a railing, ribs) are detail, not shading: kept
 	// plain walls get the rocks' texture in their own colour
 	// (and so do the blended patterns: shading, then the same texture over it)
+	// a shadow the C64 draws in stripes on the dark wall (a black line every other row,
+	// beside the pillars): soft, darkest where the stripes are thickest, fading at its
+	// edges, not a hard dark block
+	if (dark_wall.a > 0.0 && (same(e, dark_wall) || stripe(TEXTURE, p))) {
+		float s = 0.0, n = 0.0;
+		for (int dy = -5; dy <= 5; dy++)
+			for (int dx = -10; dx <= 10; dx += 2) {
+				ivec2 q = p + ivec2(dx, dy);
+				vec4 o = at(TEXTURE, q);
+				if (same(o, dark_wall)) n += 1.0;
+				else if (stripe(TEXTURE, q)) { s += 1.0; n += 1.0; }
+			}
+		if (n > 0.0) {
+			float k = smoothstep(0.0, 0.45, s / n);
+			k = floor(k * 8.0 + bayer(vec2(p))) / 8.0;
+			c = vec4(dark_wall.rgb * (1.0 - 0.55 * k), 1.0);
+			a = 1.0;
+		}
+	}
 	if (a > 0.0 || plain(TEXTURE, p, e)) {
 		vec2 q = vec2(p);
 		float v = wall_texture(q);
@@ -504,6 +531,22 @@ func _plain_walls(img: Image) -> void:
 	_take_dots(img, _wall, _dots, _marks)
 	if _dark.a > 0.0:
 		_take_dots(img, _dark, _dark_dots, [])
+		_take_lines(img, _dark, _dark_dots)
+
+
+## The dark wall's panel lines: a line of `dots` one pixel high, any length, with the
+## wall two rows above and below it, becomes wall. (Not the stripes of a pillar's
+## shadow, a line every other row.)
+func _take_lines(img: Image, wall: Color, dots: Array) -> void:
+	var is_dot := func(x: int, y: int) -> bool:
+		var c := img.get_pixel(x, y)
+		return dots.any(func(d): return c.is_equal_approx(d))
+	for y in img.get_height():
+		if y % TILE < 2 or y % TILE > TILE - 3:
+			continue
+		for x in img.get_width():
+			if is_dot.call(x, y) and img.get_pixel(x, y - 1).is_equal_approx(wall) 					and img.get_pixel(x, y + 1).is_equal_approx(wall) 					and img.get_pixel(x, y - 2).is_equal_approx(wall) 					and img.get_pixel(x, y + 2).is_equal_approx(wall):
+				img.set_pixel(x, y, wall)
 
 
 ## A dot: one pixel high, at most 4 across, `wall` (or `marks`) above or below it, in
@@ -599,6 +642,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		return
 	position = map.position
 	(material as ShaderMaterial).set_shader_parameter("blend", screen not in _keep)
+	(material as ShaderMaterial).set_shader_parameter("dark_wall", _dark)
 	(material as ShaderMaterial).set_shader_parameter("fine", true)
 	var boxes: Array = _finest.get(screen, [])
 	var packed := []
