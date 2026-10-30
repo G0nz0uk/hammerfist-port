@@ -112,12 +112,14 @@ vec2 reach(sampler2D t, ivec2 p, int kind) {
 vec4 shade(sampler2D t, ivec2 p, vec2 q, vec4 c) {
 	vec4 o = c;
 	if (shade_green && (is_green(c) || same(c, blue))) {
+		// (round about over 4 fat pixels, nearer ones counting more: a wide, soft blend)
 		float g = 0.0, b = 0.0;
-		for (int dy = -1; dy <= 1; dy++)
-			for (int dx = -2; dx <= 2; dx++) {
+		for (int dy = -3; dy <= 3; dy++)
+			for (int dx = -4; dx <= 4; dx++) {
 				vec4 n = px(t, p + ivec2(dx, dy));
-				g += is_green(n) ? 1.0 : 0.0;
-				b += same(n, blue) ? 1.0 : 0.0;
+				float w = 1.0 / (1.0 + float(abs(dx)) + float(abs(dy)));
+				g += is_green(n) ? w : 0.0;
+				b += same(n, blue) ? w : 0.0;
 			}
 		vec2 r = reach(t, p, 0);
 		float v = 0.42 + 0.3 * (1.0 - min(r.x - 1.0, 3.0) / 3.0) - 0.22 * (1.0 - min(r.y - 1.0, 2.0) / 2.0);
@@ -126,10 +128,13 @@ vec4 shade(sampler2D t, ivec2 p, vec2 q, vec4 c) {
 		v = floor(v * 7.0 + bayer(q)) / 7.0;
 		vec3 leaf = greens(v);
 		vec3 sea = mix(blue.rgb * 0.75, min(blue.rgb * 1.2, vec3(1.0)), clamp(v + 0.1, 0.0, 1.0));
-		// the share of the other colour round about, in quarters, dithered
-		float k = (is_green(c) ? b : g) / max(1.0, g + b) * 0.9;
-		k = floor(k * 4.0 + bayer(q + 2.0)) / 4.0;
-		o = vec4(is_green(c) ? mix(leaf, sea, k) : mix(sea, leaf, k), c.a);
+		// the share of the other colour round about, in eighths, dithered; half way it
+		// passes through a sea green, not grey
+		float k = (is_green(c) ? b : g) / max(0.001, g + b);
+		k = floor(k * 8.0 + bayer(q + 2.0)) / 8.0;
+		vec3 mixed = is_green(c) ? mix(leaf, sea, k) : mix(sea, leaf, k);
+		mixed += vec3(-0.02, 0.05, 0.03) * sin(k * 3.14159);
+		o = vec4(clamp(mixed, 0.0, 1.0), c.a);
 	} else if (shade_yellow && same(c, yellow)) {
 		// its hide: lit along its tops, darker underneath, mottled and scaled
 		vec2 r = vec2(4.0);

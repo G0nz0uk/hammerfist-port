@@ -124,7 +124,7 @@ void fragment() {
 		for (int dy = -2; dy <= 2; dy++)
 			for (int dx = -2; dx <= 2; dx++)
 				near = near || same(fat(full, p + ivec2(dx, dy)), water);
-		COLOR = wet || here.a < 0.5 || !near || same(here, hide) ? vec4(0.0) : here;
+		COLOR = wet || here.a < 0.5 || !near || same(here, hide) || same(here, water) ? vec4(0.0) : here;
 	} else {
 	float a = wet ? 1.0 : 0.0;
 	vec2 p = floor(UV * vec2(320.0, 160.0));
