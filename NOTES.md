@@ -308,6 +308,30 @@ back to this v2 list.
   flash and gone with it (see the pods item above). Shade them with a few steps up
   from black instead of flat black, so they read as shadow, not holes.
 
+### Owner's fixes, 2026-10-30 (all owner to check)
+- Wires: only 45% of breaks leave any, 1-2, each 15-60% of the hole's depth (2-7 px).
+- Level 2's grey walls like level 1 screen 2 (screens.json plain_walls: 8x8 cells of only
+  the wall grey 6c6c6c and its dashes 444444 / 588d43 / 70a4b2 become plain grey).
+- Level 2 screen 4's door/tank: Ground leaves out characters LevelState recolours
+  (LevelState.recoloured), so its grass no longer paints the tank's blue rows green.
+- Water rebuilds per cell once that cell is settled (a tile animating every 2 frames on
+  level 2 screens 6 and 7 held back broken rocks' holes, left flat C64 blue); keeps
+  one-pixel lines (screen 5's wire to the charging point).
+- No dents or cracks on open sea outdoors or on black (screen 5's wreck behind the
+  boulder); nothing broken outdoors leaves wires or fires (level 3's rocks).
+- Level 2 screen 5's pillar: the C64 leaves black where it was (tile 0), which reads as
+  the wreck behind it. The owner asked for ocean there: not done, to ask.
+- Level 2 screen 8's monster: green into light blue over 4 fat pixels, in eighths,
+  through a sea green.
+- Level 3: screens.json "caves" (0-4): their black is a faint cave going back (Ground
+  code 1); water.json "pool" (screen 3): gentle white ripples on top, spray gone.
+- Shots can set crates alight (screens.json "flammable", level 2 screen 3 only so
+  far: crates and drums, 20% per box a shot crosses; Player.shot_at). More screens:
+  owner to name them.
+- Test runs: start `res://game.tscn` directly (`--path . res://game.tscn -- --level=..`);
+  through the title the options are ignored. Joystick in --input is active low (255
+  idle, 239 fire, 231 fire + right).
+
 ### v2 state, 2026-10-28 (end of day)
 - Owner's template: level 1 screen 3 (index 2) is "perfect" (water, walls). Loves the
   cracks and dents of the wall texture (Shade wall_texture, same as the rocks').

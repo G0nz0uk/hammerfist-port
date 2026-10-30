@@ -104,6 +104,32 @@ const SPREAD_EVERY := 20
 const SPREAD_LOOKS := 12
 const MAX_FIRES := 30
 
+## Crates and drums a shot can set alight (screens.json "flammable": screen -> map pixel
+## boxes [x, y, w, h]); each shot gets one chance per box it crosses.
+var flammable := {}
+const CATCH := 0.2
+var _shot_tried := {}       # boxes this shot has had its chance at
+var _shot_last := -100      # the frame the shot was last seen (a gap: a new shot)
+
+
+## v2: a shot (game coordinates) flying through: a crate in its way may catch fire.
+func shot_at(box: Rect2i) -> void:
+	if not Smooth.enabled or map == null:
+		return
+	var now := Engine.get_physics_frames()
+	if now - _shot_last > 2:
+		_shot_tried.clear()
+	_shot_last = now
+	var hit := Rect2(Vector2(box.position) - Vector2(280, 51) + Vector2(map.position.x, 0), box.size)
+	for b in flammable.get(screen, []):
+		var r := Rect2(b[0], b[1], b[2], b[3])
+		r.position += map.position
+		if _shot_tried.has(r) or not r.intersects(hit):
+			continue
+		_shot_tried[r] = true
+		if randf() < CATCH:
+			smoulder(hit.intersection(r).get_center(), "fire")
+
 
 ## A few random spots of what just broke start to smoulder.
 func _smoulder_some(blocks: Array) -> void:

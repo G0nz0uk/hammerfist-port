@@ -11,6 +11,8 @@ signal out_of_energy
 ## v2: an attack or a shot reached this box (game coordinates), whatever it hit. Only
 ## the v2 scenery listens (things the C64 can't break, like level 1's engine).
 signal struck(box: Rect2i)
+## v2: where a shot is as it flies (game coordinates): crates it passes may catch fire.
+signal shot_at(box: Rect2i)
 ## v2: the game line of solid scenery's underside over a shot's box rising to it, or -1
 ## (level 1's engine hangs below the C64's ceiling line; set by game.gd).
 var underside := Callable()
@@ -795,6 +797,7 @@ func _shot_update() -> void:
 	if hit.is_empty() and nx != shot_x:
 		hit = _shot_wall(nx, ny)
 	struck.emit(_shot_box(nx, ny))
+	shot_at.emit(_shot_box(nx, ny))
 	if not hit.is_empty():
 		if state and state.hit_entry(hit[4], 0x84):
 			return                               # $8047 took it: the sparkle follows

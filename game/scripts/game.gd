@@ -123,6 +123,10 @@ func _ready() -> void:
 	for k in grime:                            # behind the monster: map cells
 		var b: Array = grime[k]
 		debris.monster[int(k)] = Rect2(b[0] * 32, b[1] * 32, (b[2] - b[0]) * 32, (b[3] - b[1]) * 32)
+	var burns: Dictionary = v2_screens.get("flammable", {})
+	for k in burns:
+		debris.flammable[int(k)] = burns[k]
+	player.shot_at.connect(debris.shot_at)
 	arcs.debris = debris
 	arcs.map = map
 	player.struck.connect(arcs.struck)
