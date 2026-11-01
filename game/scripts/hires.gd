@@ -245,6 +245,8 @@ func setup(level: LevelData) -> void:
 		FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	_screens = settings.get("hires", []).map(func(v): return int(v))
 	_caves = settings.get("caves", []).map(func(v): return int(v))
+	# (and the lair's, where Lair draws a hall behind the monster)
+	_caves.append_array(settings.get("lair", {}).keys().map(func(v): return int(v)))
 	if settings.has("water"):
 		_water = C64Sprites.PALETTE[int(settings.water)]
 	var m := ShaderMaterial.new()

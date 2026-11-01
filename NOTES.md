@@ -308,6 +308,23 @@ back to this v2 list.
   flash and gone with it (see the pods item above). Shade them with a few steps up
   from black instead of flat black, so they read as shadow, not holes.
 
+### Owner's fixes, 2026-11-01 (owner to check)
+- Owner's screen numbers here are 1-based: "level 4 screen 6" = index 5 (white machines),
+  "screen 7" = the boss (index 7, the dome; asked, 2026-11-01).
+- Level 4 screen index 5's machines take damage although the C64 breaks nothing there
+  (screens.json "machinery": boxes; Debris.machine_struck / _damage): every blow, and
+  half the shots through one, throws a shower of sparks (Debris.sparks, drawn adding
+  light) and dents it; from the 2nd hit on the same machine it crackles, from the 3rd
+  pieces fly out and fires start, from the 5th every other hit sets a blaze (and wires).
+- Boss screen (index 7, Lair, screens.json "lair"): the big black areas are a dark hall
+  going back (panels, girders, braces, pipes lit from the dome, far lights blinking),
+  only where black is 2+ px from anything else so outlines stay; Hires leaves black
+  clear there. Green glowing eyes with slit pupils that follow the player, while the
+  eye cells show 329/330 or the first two damage stages (361/362, 365/366), flaring on
+  the C64's flashing frames (299-302); gone once the face is smashed (369/370). The
+  dome has glass: tinted more towards its edges, a rim lit from the upper left,
+  highlight streaks and a glint sliding down now and then.
+
 ### Owner's fixes, 2026-10-30 (all owner to check)
 - Wires: only 45% of breaks leave any, 1-2, each 15-60% of the hole's depth (2-7 px).
 - Level 2's grey walls like level 1 screen 2 (screens.json plain_walls: 8x8 cells of only

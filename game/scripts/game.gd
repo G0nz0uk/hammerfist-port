@@ -38,6 +38,7 @@ var shade := Shade.new()               # v2: the scenery's shading patterns blen
 var ground := Ground.new()             # v2: grass and bare ground outdoors
 var lifts := Lifts.new()               # v2: the lifts drawn anew, sliding smoothly
 var hires := Hires.new()               # v2: finer, smoother scenery (the plant monster)
+var lair := Lair.new()                 # v2: the boss's hall, eyes and glass dome
 var arcs := Arcs.new()                 # v2: electric arcs
 var lights := Lights.new()             # v2: shadows under the sprites, glows over them
 
@@ -89,6 +90,12 @@ func _ready() -> void:
 	add_child(hires)
 	move_child(hires, sky.get_index() + 1)
 	hires.setup(level)
+	add_child(lair)
+	move_child(lair, ground.get_index() + 1)
+	add_child(lair.front)
+	move_child(lair.front, hires.get_index() + 1)
+	lair.setup(level)
+	lair.player = player
 	add_child(water)
 	move_child(water, hires.get_index() + 1)
 	add_child(water.frame)
@@ -131,6 +138,10 @@ func _ready() -> void:
 	var burns: Dictionary = v2_screens.get("flammable", {})
 	for k in burns:
 		debris.flammable[int(k)] = burns[k]
+	var machines: Dictionary = v2_screens.get("machinery", {})
+	for k in machines:
+		debris.machinery[int(k)] = machines[k]
+	player.struck.connect(debris.machine_struck)
 	player.shot_at.connect(debris.shot_at)
 	arcs.debris = debris
 	arcs.map = map
@@ -319,6 +330,7 @@ func _physics_process(_delta: float) -> void:
 	water.tick(map, screen)
 	displays.floors = debris.floors
 	displays.tick(map)
+	lair.tick(map, screen)
 	arcs.tick(map, screen)
 	lights.floors = debris.floors
 	lights.tick(map, screen)

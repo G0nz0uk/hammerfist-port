@@ -129,6 +129,101 @@ func shot_at(box: Rect2i) -> void:
 		_shot_tried[r] = true
 		if randf() < CATCH:
 			smoulder(hit.intersection(r).get_center(), "fire")
+	for r in _machines():
+		if _shot_tried.has(r) or not r.intersects(hit):
+			continue
+		_shot_tried[r] = true
+		if randf() < SHOT_DAMAGE:
+			_damage(r, hit.intersection(r).get_center())
+
+
+## Machines that take damage although the C64 has nothing to break there (screens.json
+## "machinery": screen -> map pixel boxes [x, y, w, h]). Every blow on one, and now and
+## then a shot through one, throws a shower of sparks; the damage builds with each hit
+## on the same machine: dents and crackling, then fires and pieces knocked out, then big
+## fires and loose wires.
+var machinery := {}
+var _machine_hits := {}     # screen -> {box: hits}
+const SHOT_DAMAGE := 0.5    # a shot's chance to hurt each machine it crosses
+var _sparks := []           # [position, velocity, age, life, colour]
+const SPARK_COLOURS := [Color(1, 0.95, 0.7), Color(1, 0.8, 0.3), Color(1, 0.55, 0.15),
+	Color(0.8, 0.9, 1.0)]
+
+
+## v2: a blow (game coordinates) landing: a machine in it takes the hit.
+func machine_struck(box: Rect2i) -> void:
+	if not Smooth.enabled or map == null or not machinery.has(screen):
+		return
+	var hit := Rect2(Vector2(box.position) - Vector2(280, 51) + Vector2(map.position.x, 0), box.size)
+	for r in _machines():
+		if r.intersects(hit):
+			_damage(r, hit.intersection(r).get_center())
+			return
+
+
+func _machines() -> Array:
+	return machinery.get(screen, []).map(func(b):
+		return Rect2(b[0] + map.position.x, b[1] + map.position.y, b[2], b[3]))
+
+
+func _damage(r: Rect2, at: Vector2) -> void:
+	if not _machine_hits.has(screen):
+		_machine_hits[screen] = {}
+	var hits: int = _machine_hits[screen].get(r, 0) + 1
+	_machine_hits[screen][r] = hits
+	at = at.round()
+	Sound.effect(Sound.HURT)
+	sparks(at, 14 + 6 * mini(hits, 6))
+	dent(at)
+	if hits >= 2:
+		smoulder(at + Vector2(randi_range(-4, 4), randi_range(-4, 4)), "sparks")
+	if hits >= 3:
+		var size := 10 + 3 * mini(hits, 8)
+		burst_area(map, Rect2(at - map.position - Vector2(size, size) / 2, Vector2(size, size)), 0.6)
+		for k in randi_range(1, 2):
+			var spot := at + Vector2(randi_range(-size, size), randi_range(-size, size) / 2)
+			spot = spot.clamp(r.position, r.end)
+			if randf() < 0.65:
+				_add_spot_sized(spot, "fire", randf_range(0.8, 2.0) + 0.3 * mini(hits, 8))
+			else:
+				smoulder(spot, "sparks")
+	if hits >= 5 and hits % 2 == 1:                    # it goes up: a blaze
+		_add_spot_sized(Vector2(at.x, minf(at.y + 6, r.end.y - 2)), "fire",
+			randf_range(3.0, HUGE))
+		if randf() < 0.6:
+			_add_wire(at + Vector2(randi_range(-6, 6), -4), randf_range(WIRE_SHORTEST, WIRE_LONGEST))
+
+
+func _add_spot_sized(at: Vector2, kind: String, size: float) -> void:
+	if not _spots.has(screen):
+		_spots[screen] = []
+	_add_spot(at.clamp(field.grow(-8).position, field.grow(-8).end), kind, size)
+
+
+## A shower of sparks at `at` (screen pixels): hot points that fly out, fall and die.
+func sparks(at: Vector2, count: int) -> void:
+	for k in mini(count, 300 - _sparks.size()):
+		var a := randf_range(-PI, 0.15)                # mostly up and out
+		var v := Vector2(cos(a), sin(a)) * randf_range(0.6, 3.2)
+		_sparks.append([at, v, 0, randi_range(10, 34), SPARK_COLOURS.pick_random()])
+
+
+func _tick_sparks() -> void:
+	var keep := []
+	for p in _sparks:
+		p[2] += 1
+		if p[2] >= p[3]:
+			continue
+		p[1].y += GRAVITY * 0.8
+		p[1] *= 0.97
+		var before: Vector2 = p[0]
+		p[0] += p[1]
+		var land := _floor_between(before, p[0])
+		if land >= 0:                                  # skitter along the floor
+			p[0].y = land - 1
+			p[1] = Vector2(p[1].x * 0.6, -absf(p[1].y) * 0.35)
+		keep.append(p)
+	_sparks = keep
 
 
 ## A few random spots of what just broke start to smoulder.
@@ -523,6 +618,7 @@ func tick() -> void:
 	_tick_chunks()
 	_tick_spots()
 	_tick_wires()
+	_tick_sparks()
 	_glow.queue_redraw()
 	if _shards.is_empty():
 		return
@@ -553,6 +649,7 @@ func tick() -> void:
 
 func clear() -> void:
 	_shards.clear()
+	_sparks.clear()
 	for b in _bodies:
 		b[0].queue_free()
 	for c in _chunks:
@@ -973,6 +1070,13 @@ func _soot_texture(s: Array) -> Texture2D:
 func _draw_glow() -> void:
 	if not Smooth.enabled:
 		return
+	for p in _sparks:
+		var c: Color = p[4]
+		c.a = 1.0 - float(p[2]) / p[3]
+		var at: Vector2 = (p[0] as Vector2).floor()
+		_glow.draw_rect(Rect2(at, Vector2.ONE), c)
+		_glow.draw_rect(Rect2((p[0] - p[1] * 0.6).floor(), Vector2.ONE), c * Color(1, 1, 1, 0.5))
+		_glow.draw_rect(Rect2(at - Vector2(1, 1), Vector2(3, 3)), Color(c.r, c.g * 0.7, 0.2, c.a * 0.15))
 	for s in _spots.get(screen, []):
 		var life := _fire_life(s)
 		if s[1] == "fire" and s[2] < life + EMBERS:
