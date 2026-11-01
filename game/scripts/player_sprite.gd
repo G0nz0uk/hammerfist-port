@@ -31,6 +31,12 @@ var flash_fill := false:
 		flash_fill = v
 		_update()
 
+## Dying ($8167): the figure's rows from this one down are wiped (0-20 top, 21-41 legs).
+var cut := 2 * FRAME_H:
+	set(v):
+		cut = v
+		_update()
+
 var _parts: Array[Sprite2D] = []   # effect, top fill, top outline, legs fill, legs outline
 
 
@@ -49,13 +55,19 @@ func _update() -> void:
 	var dir := -1 if facing_left else 1
 	var origin := Vector2(dir * int(p.dx), int(p.dy))
 	var effect = p.effect
-	if effect == null:
+	if effect == null or cut < 2 * FRAME_H:
 		_place(_parts[0], null, Vector2.ZERO)
 	else:
 		var at := origin + Vector2(dir * int(effect.dx), int(effect.dy))
 		_place(_parts[0], sprites.texture("b", int(effect.frame), int(effect.colour)), at)
 	_set_pair(1, p.top, 7 if flash_fill else int(p.top_colour), origin)
 	_set_pair(3, p.legs, 7 if flash_fill else int(p.legs_colour), origin + Vector2(0, FRAME_H))
+	for i in range(1, 5):
+		var rows := clampi(cut - (FRAME_H if i >= 3 else 0), 0, FRAME_H)
+		var s := _parts[i]
+		s.region_enabled = rows < FRAME_H and s.texture != null
+		if s.region_enabled:
+			s.region_rect = Rect2(0, 0, s.texture.get_width(), rows)
 
 
 func _set_pair(i: int, frames, colour: int, at: Vector2) -> void:

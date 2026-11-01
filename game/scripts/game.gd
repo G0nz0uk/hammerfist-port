@@ -111,6 +111,8 @@ func _parse_test_args() -> void:
 			"open-door":
 				state.open_door(int(kv[1]))
 				state.door_timer(int(kv[1]))
+			"energy":
+				player.energy = Array(kv[1].split(",")).map(func(s): return int(s))
 			"kill-at":
 				_kill_at = int(kv[1])
 			"poke":
@@ -144,6 +146,14 @@ func _physics_process(_delta: float) -> void:
 		_end_tick(j)
 		status.tick()
 		if _shots and _frame % 10 == 0:
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
+		_frame += 1
+		return
+	if _dying != -1:
+		_death_tick()
+		status.tick()
+		if _shots and _frame % 4 == 0:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
 		_frame += 1
@@ -316,8 +326,9 @@ func _parting_tick(fire: bool) -> void:
 
 
 ## The closing lines in the level's code: after JSR $1FDC (sprites off, screen cleared),
-## LDA #colour / JSR $1CF0 / screen offset / text / 0, as many as there are.
-func _closing_lines() -> Array:
+## LDA #colour / JSR $1CF0 / screen offset / text / 0, as many as there are. GAME OVER
+## ($A06F) is the block followed by LDX #$64.
+func _closing_lines(game_over := false) -> Array:
 	var b: PackedByteArray = actors.mem.bytes
 	var i := 0x3400
 	while true:
@@ -336,7 +347,7 @@ func _closing_lines() -> Array:
 				e += 1
 			out.append([b[a + 1], b[a + 5] | b[a + 6] << 8, codes])
 			a = e + 1
-		if not out.is_empty():
+		if not out.is_empty() and game_over == (b[a] == 0xA2 and b[a + 1] == 0x64):
 			return out
 	return []
 
@@ -368,7 +379,11 @@ func _end_tick(joy: int) -> void:
 		status.shown_score = player.score      # $1731 in a tight loop: it catches up at once
 		_end.hold = 0
 	_end.hold += 1
-	if _end.hold >= END_HOLD:
+	if _end.has("game_over"):
+		if _end.hold >= GAME_OVER_HOLD:
+			start_level = 0                    # high scores ($8204) to do
+			get_tree().change_scene_to_file.call_deferred(TITLE_SCENE)
+	elif _end.hold >= END_HOLD:
 		_next_level()
 
 
@@ -408,10 +423,42 @@ func _on_exit(entrance: int) -> void:
 	player.step = keep_step
 
 
-## Both characters are spent: start the level again (game over comes with the status bar).
+## $8167: both characters are spent. Play stops; the player sinks a line a frame while
+## the figure is wiped from the feet up (row $33, 42 down to 0), the outline flashing
+## ($8356) and effect $0E sounding each line. Once the score has caught up, GAME OVER
+## ($A06F) is typed and held 100 frames, then the title (high scores, $8204, to do).
+const DEATH_FLASH := [0, 0, 0x0B, 0x0C, 0x0F, 0x0C, 0x0B, 0]
+const GAME_OVER_HOLD := 100             # $A083: LDX #$64
+var _dying := -1                        # $33
+
+
 func _on_out_of_energy() -> void:
-	start_screen = -1
-	get_tree().reload_current_scene.call_deferred()
+	if _dying < 0 and _end.is_empty():
+		_dying = 2 * PlayerSprite.FRAME_H + 1   # (the rest of this frame's update still runs)
+
+
+func _death_tick() -> void:
+	if _dying > 2 * PlayerSprite.FRAME_H:
+		_dying -= 1
+		player.stand_to_die()
+	if _dying >= 0:
+		Sound.effect(Sound.SIREN)
+		player.view.cut = _dying
+		player.y += 1                      # INC $0315 / $0316
+		player.position.y += 1
+		player.view.outline_colour = DEATH_FLASH[_dying & 7]
+		_dying -= 1
+		if _dying < 0:
+			_dying = -2                        # wiped: wait for the score
+	elif status.shown_score == player.score:   # $81E4: the score counter catches up
+		_end ={"chars": [], "typed": 0, "clock": 0, "hold": -1, "game_over": true}
+		for line in _closing_lines(true):
+			var cell: int = line[1]
+			for code in line[2]:
+				_end.chars.append([cell, code, line[0]])
+				cell += 1
+			_end.chars.append([-1, 0, 0])
+		_clear_play_area()
 
 
 ## Collision lines in screen pixels: walls red/orange, floors green, ceilings blue, exits yellow.

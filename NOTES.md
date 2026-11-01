@@ -176,21 +176,27 @@ Godot actor and level code reads tables from by address).
   game's last screen tune 2), score +1000, the level's closing lines typed a character
   every 2 frames (read from the code after JSR $1FDC: LDA #colour / JSR $1CF0 /
   offset / text / 0, title charset $2000), then 250 frames, then the next level.
-  The same code holds GAME OVER (100 frames, then on); not used yet: running out of
-  energy still restarts the level.
+  The same code holds GAME OVER (100 frames, then on; the block followed by LDX #$64).
+- Death ($8167, game.gd `_on_out_of_energy` / `_death_tick`, 2026-11-01): play stops,
+  the player stands ($8A57) and sinks a line a frame while row $33 (42 down to 0) of
+  the figure is wiped ($835E, the feet up), the outline flashing ($8356: 0 0 B C F C B
+  0) and effect $0E each line; then, once the score has caught up, GAME OVER ($A06F)
+  and the title. Same in all four levels. Test: `--energy=0,0 --entrance=0`.
 
 ## To do next (owner, 2026-10-27)
 1. The handspring from level 4 screen 5's ledge onto the box and up to the roof works
-   (hand landing, $9BDC) but looks rough: smooth its animation.
+   (hand landing, $9BDC) but looks rough: smooth its animation. Owner: works (2026-11-01).
 2. Done 2026-10-29: the game's end (Hammerfist and Metalisis part, $A0DD, then the
-   closing text). Item 1 too: the drop now falls 12 lines every 2 frames (owner to judge).
+   closing text); owner: works (2026-11-01). Item 1 too: the drop now falls 12 lines
+   every 2 frames.
 3. Level 4's laser gun (2026-10-30: it is on screen 4, the overlay's screen 5, on the
    roof): breakables 52-68 are a chain, each needing the switch the one before sets
    ($B1C2 "needs"; until then a hit only sparks). First the base right of the barrels
    (52, map 148,57, 8 hp), then 56 (100,24), 60 (122,34), 64 (134,42), 68 (182,49)
    (16-24 hp each; switches 6-10). The port already does this; owner to try in that
    order.
-4. Parked: death sequence + GAME OVER ($8167, $A06F), high scores and name entry
+4. Death sequence + GAME OVER done 2026-11-01. Owner: v1 is done (2026-11-01).
+   Parked: high scores and name entry
    ($8204, table code at $3203). VICE can play level 4 with work: a stash holds
    vice_run.py --level=4 (boots the disk, loads level 4 through level 1's end; the
    live level 4 code sits at other addresses than memory.bin, e.g. a joystick read
