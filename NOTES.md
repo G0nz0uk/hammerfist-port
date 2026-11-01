@@ -559,6 +559,31 @@ Godot actor and level code reads tables from by address).
   The same code holds GAME OVER (100 frames, then on); not used yet: running out of
   energy still restarts the level.
 
+## Open issues (owner, 2026-11-01; pick up 2026-11-02)
+Screen numbers are the overlay's (1-based).
+1. CRASH: level 4 screens 2, 3 and 4 "keep crashing" in the owner's play. Not
+   reproduced yet: started directly on each screen (actors on) there is no error; not
+   yet tried walking from one screen into the next. Ask the owner for the editor's
+   Debugger tab error, or run the walk test: --level=4 --screen=1
+   --start=520,199,0,0,0 with right held (~600 frames). Suspects, all new 2026-11-01:
+   Debris weathered grime (screen 2), Debris._panel_texture (screens 3, 4), the
+   textures being made in _draw_spots on the screen change. (An earlier "crash" was a
+   parse error in debris.gd, `var e := p - lo`, fixed in e906b42.)
+2. SLOW: screen 3 takes ~3 s to load (Debris._panel_texture: flood fills with a
+   callable and _scenery_at per pixel). Make it fast (read the atlas once into an
+   Image / per-tile cache, plain loops), or precompute per tile set.
+3. Brown walls of level 4 screens 3 and 4: the owner wants them REDESIGNED FROM
+   SCRATCH as good pixel art; the crisp redraw of the C64 panels (screens.json panels)
+   is not it. Grime there was disliked too (removed).
+4. Level 4 screen 1: the water in both areas should twinkle with the night sky
+   (reflected stars glinting).
+5. Owner to check: level 1 screen 5's green rivet dots are gone (their screenshot was
+   probably from a game started before the change); level 4 screen 7's floor deck;
+   level 4 screen 8 eyes (they drew red dots for where the eyes go, but the image did
+   not come through: ask again if the eyes are still not right) and wire pulses;
+   level 4 screen 6's calmer machine damage; level 4 screen 2's weathered buildings.
+6. Never change level 1 screen 1 in bulk changes (owner).
+
 ## To do next (owner, 2026-10-27)
 1. The handspring from level 4 screen 5's ledge onto the box and up to the roof works
    (hand landing, $9BDC) but looks rough: smooth its animation.
