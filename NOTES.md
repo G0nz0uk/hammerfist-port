@@ -575,6 +575,8 @@ Screen numbers are the overlay's (1-based).
 3. Brown walls of level 4 screens 3 and 4: the owner wants them REDESIGNED FROM
    SCRATCH as good pixel art; the crisp redraw of the C64 panels (screens.json panels)
    is not it. Grime there was disliked too (removed).
+   Owner (later): make the brown wall textures MORE DETAILED (applies to the brown
+   walls generally: level 1 screens 4, 5 and level 4 screens 3, 4, 7).
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting).
 5. Owner to check: level 1 screen 5's green rivet dots are gone (their screenshot was
