@@ -5,10 +5,16 @@ extends Node2D
 ##   faint lights blinking far off), lit a little by the dome; black only a few pixels
 ##   across (outlines) stays black, and the hall fades into the black at its edges.
 ## - "eyes": [[x, y, cell, [tiles], [flaring tiles]], ...] (map pixels; cell = column * 5 +
-##   row): green glowing eyes while that cell shows one of the tiles, the slit pupils
-##   following the player; brighter on the C64's flashing frames.
+##   row): green glowing eyes while that cell shows one of the tiles: a small iris in
+##   the middle of the dark socket, as on the status bar's face, its slit pupil following
+##   the player; brighter on the C64's flashing frames. They open, close, brighten and
+##   look round smoothly (eased each frame), not in the C64's jumps.
 ## - "dome": [x, y, w, h, corner]: glass over it, tinted more towards its edges, a rim
 ##   lit from the upper left, highlight streaks and a glint now and then.
+## - "wires": [[cell, [plain tile, pulse tiles...]], ...]: the C64 sends a blip of energy
+##   along a wire by swapping in tiles with the blip further on each time. v2 rubs those
+##   out and runs its own pulse smoothly along the wire, glowing as it goes (the path is
+##   where the C64's blips are, in the order they come), crackling where it arrives.
 ## Layered over Ground (under Hires, whose black is left clear here) for the hall, and
 ## a second node over Hires for the eyes and the glass.
 
@@ -28,6 +34,14 @@ var _shown := []                # what the hall was made from
 var _hall: ImageTexture
 var _lights := []               # [position, colour, period, phase]
 var _eyes := []                 # per eye: 0 shut, 1 open, 2 flaring
+var _lit := []                  # per eye, eased towards that: 0 shut .. 1 open .. FLARE
+var _gaze := 0.0                # where the pupils look, eased
+const FLARE := 1.5
+var _wires := []                # per wire: [cell origin, rub per pulse tile, path, started, was]
+var _wires_of: TileSet
+const RUN := 22                 # frames a pulse takes along its wire
+const TAIL := 0.22              # how much of the wire it lights at once
+const EASE := 0.12
 var _clock := 0
 var _level: LevelData
 
@@ -56,6 +70,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	front.position = map.position
 	if screen != _screen:
 		_screen = screen
+		_wires_of = null
 		_here = _settings.get(str(screen), {})
 		_shown = []
 		_animated = []
@@ -80,6 +95,13 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		var at := map.get_cell_atlas_coords(Vector2i(int(e[2]) / 5, int(e[2]) % 5))
 		var id := float(at.y * _columns + at.x)       # (JSON numbers are floats)
 		_eyes.append(2 if id in e[4] else (1 if id in e[3] else 0))
+	_lit.resize(_eyes.size())
+	for i in _eyes.size():
+		var want := [0.0, 1.0, FLARE][_eyes[i]] as float
+		var was: float = _lit[i] if _lit[i] != null else want
+		_lit[i] = was + (want - was) * EASE * (2.0 if want < was else 1.0)
+	_gaze += (_look() - _gaze) * 0.06
+	_tick_wires(map)
 	queue_redraw()
 	front.queue_redraw()
 	_glow.queue_redraw()
@@ -182,39 +204,153 @@ func _draw() -> void:
 			draw_rect(Rect2(l[0], Vector2.ONE), c if on else c * Color(0.3, 0.3, 0.3))
 
 
+# --- wires ---
+
+func _tick_wires(map: TileMapLayer) -> void:
+	if _wires_of != map.tile_set:
+		_wires_of = map.tile_set
+		_wires = []
+		var atlas := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+		atlas.convert(Image.FORMAT_RGBA8)
+		for w in _here.get("wires", []):
+			_wires.append(_make_wire(atlas, int(w[0]), w[1].map(func(v): return int(v))))
+	for w in _wires:
+		var cell: Vector2i = w[0] / 32
+		var at := map.get_cell_atlas_coords(cell)
+		var id := at.y * _columns + at.x
+		var pulsing: bool = w[1].has(id)
+		if pulsing and not w[4] and _clock - int(w[3]) > RUN * (1.0 + TAIL):
+			w[3] = _clock                               # a blip set off: run one (once the last is through)
+		w[4] = pulsing
+		w[5] = id
+
+
+## A wire's path from its tiles: [origin, {pulse tile: [[pixel, plain colour]]}, path
+## [[pixel, t 0..1, wire colour]], started, was pulsing, tile shown].
+func _make_wire(atlas: Image, cell: int, tiles: Array) -> Array:
+	var px := func(id: int, x: int, y: int) -> Color:
+		return atlas.get_pixel((id % _columns) * 32 + x, (id / _columns) * 32 + y)
+	var plain: int = tiles[0]
+	var rub := {}
+	var centres := []
+	var on := {}
+	for id in tiles.slice(1):
+		var list := []
+		var sum := Vector2.ZERO
+		for y in 32:
+			for x in 32:
+				var c: Color = px.call(id, x, y)
+				var p: Color = px.call(plain, x, y)
+				if c != p:
+					list.append([Vector2(x, y), p])
+					sum += Vector2(x, y)
+					on[Vector2(x, y)] = p
+		rub[id] = list
+		centres.append(sum / maxf(list.size(), 1.0))
+	var dir: Vector2 = (centres[-1] - centres[0]).normalized() if centres.size() > 1 else Vector2.RIGHT
+	var lo := INF
+	var hi := -INF
+	for q in on:
+		lo = minf(lo, q.dot(dir))
+		hi = maxf(hi, q.dot(dir))
+	var path := []
+	for q in on:
+		var c: Color = on[q]
+		if c.v < 0.05:
+			c = Color(0.35, 0.2, 0.12)                  # (blip over black: a dark wire)
+		path.append([q, (q.dot(dir) - lo) / maxf(hi - lo, 1.0), c])
+	return [Vector2i(cell / 5, cell % 5) * 32, rub, path, -999, false, -1]
+
+
+func _draw_wires() -> void:
+	for w in _wires:
+		var o := Vector2(w[0])
+		for r in w[1].get(w[5], []):                    # the C64's blip rubbed out
+			front.draw_rect(Rect2(o + r[0], Vector2.ONE), r[1])
+		var t := float(_clock - int(w[3])) / RUN
+		if t > 1.0 + TAIL:
+			continue
+		for p in w[2]:
+			var k := _blip(t, p[1])
+			if k > 0.02:
+				var hot := Color(0.55, 0.9, 1.0).lerp(Color(1, 1, 1), clampf(k * 1.4 - 0.4, 0.0, 1.0))
+				front.draw_rect(Rect2(o + p[0], Vector2.ONE), (p[2] as Color).lerp(hot, k))
+
+
+## How lit a point `along` the wire is, the pulse `t` of the way there (a soft head,
+## a fading tail behind it).
+func _blip(t: float, along: float) -> float:
+	var d := t - along
+	if d < -0.06 or d > TAIL:
+		return 0.0
+	return 1.0 - d / TAIL if d >= 0.0 else 1.0 + d / 0.06
+
+
+func _draw_wire_glow() -> void:
+	for w in _wires:
+		var o := Vector2(w[0])
+		var t := float(_clock - int(w[3])) / RUN
+		if t > 1.0 + TAIL:
+			continue
+		var n := 0
+		for p in w[2]:
+			var k := _blip(t, p[1])
+			n += 1
+			if k > 0.3 and n % 2 == 0:
+				_glow.draw_rect(Rect2(o + p[0] - Vector2(2, 2), Vector2(5, 5)), Color(0.3, 0.7, 1.0, 0.1 * k))
+		if t > 0.85 and t < 1.0 + TAIL:                  # it arrives: a crackle at the end
+			var end := Vector2.ZERO
+			var best := -1.0
+			for p in w[2]:
+				if p[1] > best:
+					best = p[1]
+					end = p[0]
+			var a := 0.5 * (1.0 - absf(t - 1.0) / TAIL)
+			_glow.draw_rect(Rect2(o + end - Vector2(4, 4), Vector2(9, 9)), Color(0.4, 0.8, 1.0, a * 0.3))
+			var q := o + end
+			for i in 3:
+				var nxt := q + Vector2(randf_range(-3, 3), randf_range(-3, 3))
+				_glow.draw_line(q, nxt, Color(0.8, 0.95, 1.0, a), 1.0)
+				q = nxt
+
+
 # --- eyes and glass ---
 
 func _draw_front() -> void:
 	var dome: Array = _here.get("dome", [])
 	if not dome.is_empty():
 		_draw_dome(Rect2(dome[0], dome[1], dome[2], dome[3]), float(dome[4]))
+	_draw_wires()
 	var list: Array = _here.get("eyes", [])
 	for i in mini(list.size(), _eyes.size()):
-		if _eyes[i]:
-			_draw_eye(Vector2(list[i][0], list[i][1]), _eyes[i] == 2)
+		if _lit[i] > 0.05:
+			_draw_eye(Vector2(list[i][0], list[i][1]), _lit[i])
 
 
 func _look() -> float:
 	if player == null:
 		return 0.0
-	return clampf((player.position.x - position.x - 160.0) / 50.0, -2.0, 2.0)
+	return clampf((player.position.x - position.x - 160.0) / 60.0, -1.4, 1.4)
 
 
-func _draw_eye(c: Vector2, flare: bool) -> void:
-	var look := roundf(_look())
-	for dy in range(-2, 3):
-		for dx in range(-8, 9):
-			var r := absf(dx) / 8.5 + pow(dy / 2.6, 2.0)
+func _draw_eye(c: Vector2, lit: float) -> void:
+	var open := minf(lit, 1.0)                      # the lids: the iris's height
+	var bright := clampf(lit - 1.0, 0.0, 1.0) / (FLARE - 1.0)
+	var look := roundf(_gaze)
+	var ry := 2.3 * open
+	for dy in range(-3, 4):
+		for dx in range(-5, 6):
+			var r := pow(absf(dx) / 4.6, 2.0) + pow(dy / maxf(ry, 0.01), 2.0)
 			if r > 1.0:
 				continue
-			var k := 1.0 - r
-			var col := Color(0.08, 0.38, 0.1).lerp(Color(0.45, 1.0, 0.35), k)
-			if flare:
-				col = col.lightened(0.25)
-			if absf(dx - look) < 1.0 and absf(dy) < 3:          # the slit
-				col = Color(0.02, 0.07, 0.02)
-			front.draw_rect(Rect2(c + Vector2(dx, dy), Vector2.ONE), col)
-	front.draw_rect(Rect2(c + Vector2(look - 2, -1), Vector2.ONE), Color(0.9, 1, 0.85))
+			var k := (1.0 - r) * 0.7 + (0.3 if dy < 0 else 0.0)  # lit from above
+			var col := Color(0.1, 0.42, 0.12).lerp(Color(0.5, 1.0, 0.4), k)
+			col = col.lerp(Color(0.85, 1.0, 0.75), bright * k * 0.6)
+			if absf(dx - look) < 0.5 and open > 0.5:         # the slit
+				col = Color(0.03, 0.1, 0.03)
+			front.draw_rect(Rect2(c + Vector2(dx, dy), Vector2.ONE), Color(col, minf(open * 1.5, 1.0)))
+	if open > 0.6:
+		front.draw_rect(Rect2(c + Vector2(look - 2, -1), Vector2.ONE), Color(0.92, 1, 0.88, open))
 
 
 func _draw_dome(r: Rect2, corner: float) -> void:
@@ -258,14 +394,15 @@ func _draw_dome(r: Rect2, corner: float) -> void:
 
 
 func _draw_glow() -> void:
+	_draw_wire_glow()
 	var list: Array = _here.get("eyes", [])
 	var pulse := 0.8 + 0.2 * sin(_clock * 0.08)
 	for i in mini(list.size(), _eyes.size()):
-		if not _eyes[i]:
+		if _lit[i] <= 0.05:
 			continue
 		var c := Vector2(list[i][0], list[i][1])
-		var k := pulse * (1.6 if _eyes[i] == 2 else 1.0)
-		for g in [[14, 6, 0.05], [10, 4, 0.07], [6, 3, 0.1]]:
+		var k: float = pulse * _lit[i] * _lit[i]
+		for g in [[9, 4, 0.025], [6, 3, 0.04], [3, 2, 0.07]]:
 			_glow.draw_rect(Rect2(c - Vector2(g[0], g[1]), Vector2(g[0] * 2 + 1, g[1] * 2 + 1)),
 				Color(0.2, 1.0, 0.3, g[2] * k))
 	for l in _lights:
