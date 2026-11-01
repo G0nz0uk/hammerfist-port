@@ -181,7 +181,20 @@ Godot actor and level code reads tables from by address).
   the player stands ($8A57) and sinks a line a frame while row $33 (42 down to 0) of
   the figure is wiped ($835E, the feet up), the outline flashing ($8356: 0 0 B C F C B
   0) and effect $0E each line; then, once the score has caught up, GAME OVER ($A06F)
-  and the title. Same in all four levels. Test: `--energy=0,0 --entrance=0`.
+  and the high scores.
+- High scores (2026-11-01, high_scores.gd, game.gd `_high_scores`): after GAME OVER
+  or the game's end ($8204; level 1 $81FE). The table lives at $3203 (5 entries,
+  31 bytes each, each a little routine: LDA #colour offset / JSR $32B7 / JSR $1CF4 /
+  offset / " 1ST...035000...JAT " / 0), in memory only (JAT 35000, NEJ 15000, MAX
+  10000, AKH 5000, JAS 2000). A score must beat an entry. Name entry ($8280-$8353):
+  "O.K." / "MAKE YOUR MARK..." / "HIGHEST SCORES" typed, then a step every 2 frames:
+  up/left letter before, down/right after (A-Z and "[" = dot), fire next letter;
+  no press sets $4B |= 3 so held up/down repeat. The named line uses colour offset
+  8 ($32CA: 6 6 6 6 2 2 2 2, blue/red); the others cycle 1 7 3 5 4 5 3 7. Then 32
+  steps of the table (fire cuts short) and the title. The name YCY pokes BNE into
+  the F3 key handler ($98C1): F3 also jumps to the next entrance. The title's score
+  page ($A354) types the heading and shows the table 192 steps. Test:
+  `--energy=0,0 --entrance=0 --score=50000`. Same in all four levels. Test: `--energy=0,0 --entrance=0`.
 
 ## To do next (owner, 2026-10-27)
 1. The handspring from level 4 screen 5's ledge onto the box and up to the roof works
@@ -195,8 +208,7 @@ Godot actor and level code reads tables from by address).
    (52, map 148,57, 8 hp), then 56 (100,24), 60 (122,34), 64 (134,42), 68 (182,49)
    (16-24 hp each; switches 6-10). The port already does this; owner: works (2026-11-01).
 4. Death sequence + GAME OVER done 2026-11-01. Owner: v1 is done (2026-11-01).
-   Parked: high scores and name entry
-   ($8204, table code at $3203). VICE can play level 4 with work: a stash holds
+   High scores and name entry done 2026-11-01 ($8204, table code at $3203). VICE can play level 4 with work: a stash holds
    vice_run.py --level=4 (boots the disk, loads level 4 through level 1's end; the
    live level 4 code sits at other addresses than memory.bin, e.g. a joystick read
    at $690E). Only come back to it if a question can't be settled otherwise.
