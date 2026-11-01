@@ -827,6 +827,9 @@ var _grime := {}
 var monster: Dictionary = {}   # screen -> Rect2 (map pixels) behind the monster (screens.json grime)
 const GRIME_REACH := 20.0      # px past it the grime fades out over
 const GRIME := Color(0.09, 0.06, 0.03)
+var brown_only := []           # screens (screens.json brown_grime) grimed all over, brown walls only
+var weathered := []            # screens (screens.json weathered) whose grey and white walls are stained
+const WEATHER := Color(0.16, 0.15, 0.14)
 
 
 func _wall_colour(c: Color) -> bool:
@@ -866,7 +869,11 @@ func _grime_texture() -> Texture2D:
 			if near <= 0.0:
 				continue
 			var c := _scenery_at(map.position + Vector2(x, y))
-			if not _wall_colour(c):
+			var grey := screen in weathered
+			if grey:
+				if c.a < 0.5 or c.s > 0.12 or c.v < 0.2:
+					continue
+			elif not _wall_colour(c) or (screen in brown_only and c.r < c.b + 0.06):
 				continue
 			var g := noise.get_noise_2d(x, y * 1.3) * 1.1 + 0.5         # blotches
 			var f := fine.get_noise_2d(x, y)
@@ -879,7 +886,7 @@ func _grime_texture() -> Texture2D:
 			if a <= 0.0:
 				continue
 			for dx in 2:
-				img.set_pixel(x + dx, y, Color(GRIME, a))
+				img.set_pixel(x + dx, y, Color(WEATHER, a * 0.55) if grey else Color(GRIME, a))
 	return ImageTexture.create_from_image(img)
 
 

@@ -318,6 +318,15 @@ back to this v2 list.
   pieces fly out and a small fire may start, from the 6th every third hit a bigger
   fire (and wires). Owner: too wild at first, so on a machinery screen only fires stay
   small, spread a third as often, at most TAME_FIRES (6) burn, smoke is half as thick.
+- Boss eyes: a small iris centred in each dark socket, as on the status bar's face (the
+  owner: the boss and the face are the same monster); lids, brightness and gaze eased
+  each frame (Lair._lit, _gaze). Wires (screens.json lair "wires"): the C64's blips
+  along the top zigzags and the dome's coils are rubbed out and v2 runs its own pulse
+  along each wire (path = where the C64's blips are, in their order), crackling at the end.
+- Brown walls grimed all over like level 1 screen 3 (screens.json brown_grime): level 1
+  screens 4, 5, level 4 screens 3, 4, 7 (1-based). Never level 1 screen 1 (owner).
+  Level 4 screen 2's grey and white buildings weathered the same way in grey
+  (screens.json weathered).
 - Boss screen (index 7, Lair, screens.json "lair"): the big black areas are a dark hall
   going back (panels, girders, braces, pipes lit from the dome, far lights blinking),
   only where black is 2+ px from anything else so outlines stay; Hires leaves black
