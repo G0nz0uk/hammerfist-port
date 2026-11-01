@@ -193,8 +193,7 @@ Godot actor and level code reads tables from by address).
    roof): breakables 52-68 are a chain, each needing the switch the one before sets
    ($B1C2 "needs"; until then a hit only sparks). First the base right of the barrels
    (52, map 148,57, 8 hp), then 56 (100,24), 60 (122,34), 64 (134,42), 68 (182,49)
-   (16-24 hp each; switches 6-10). The port already does this; owner to try in that
-   order.
+   (16-24 hp each; switches 6-10). The port already does this; owner: works (2026-11-01).
 4. Death sequence + GAME OVER done 2026-11-01. Owner: v1 is done (2026-11-01).
    Parked: high scores and name entry
    ($8204, table code at $3203). VICE can play level 4 with work: a stash holds
