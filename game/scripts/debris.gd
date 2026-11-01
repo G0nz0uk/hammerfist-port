@@ -830,6 +830,11 @@ const GRIME := Color(0.09, 0.06, 0.03)
 var brown_only := []           # screens (screens.json brown_grime) grimed all over, brown walls only
 var weathered := []            # screens (screens.json weathered) whose grey and white walls are stained
 const WEATHER := Color(0.16, 0.15, 0.14)
+## Floors told apart from the wall behind them (screens.json floors: screen -> map pixel
+## boxes [x0, y0, x1, y1]): the wall's colour there becomes a deck, lighter towards the
+## front, with seams, a shadow where the wall meets it and a lit front edge; no grime.
+var decks := {}
+const DECK := Color(0.55, 0.47, 0.24)
 
 
 func _wall_colour(c: Color) -> bool:
@@ -875,6 +880,19 @@ func _grime_texture() -> Texture2D:
 					continue
 			elif not _wall_colour(c) or (screen in brown_only and c.r < c.b + 0.06):
 				continue
+			var deck := _floor_box(Vector2(x, y))
+			if deck.size.y > 0.0:
+				var v := (y - deck.position.y) / maxf(deck.size.y - 1.0, 1.0)   # 0 back .. 1 front
+				var col := Color(DECK, 0.18 + 0.3 * v + 0.05 * fine.get_noise_2d(x, y))
+				if y - int(deck.position.y) < 2:
+					col = Color(0, 0, 0, 0.45)                      # the wall's foot, in shadow
+				elif (y - int(deck.position.y)) % 5 == 4:
+					col = Color(0.1, 0.08, 0.02, 0.5)               # a seam between plates
+				elif y == int(deck.end.y) - 1:
+					col = Color(0.85, 0.75, 0.45, 0.7)              # the front edge, catching light
+				for dx in 2:
+					img.set_pixel(x + dx, y, col)
+				continue
 			var g := noise.get_noise_2d(x, y * 1.3) * 1.1 + 0.5         # blotches
 			var f := fine.get_noise_2d(x, y)
 			g += f * 0.35
@@ -890,6 +908,110 @@ func _grime_texture() -> Texture2D:
 	if screen in brown_only:
 		_rivets_out(img)
 	return ImageTexture.create_from_image(img)
+
+
+## Walls of small panels (screens.json panels; level 4's brown lattice), redrawn crisp
+## for a pixel game (owner: the grime looked smeared): each panel the C64 draws as a flat
+## block gets a lit top and right edge (its lit side, as the C64 has it), a shaded
+## bottom and left, its slot sunk in with a lit lip below, and a slight difference of
+## shade from panel to panel. Made once per screen from its tiles.
+var panels := []
+var _panel_art := {}
+const PANEL_RAMPS := {           # C64 colour -> [deep, shade, base, light, glint]
+	"433900": [Color8(28, 22, 4), Color8(50, 42, 8), Color8(72, 61, 12), Color8(104, 88, 30), Color8(140, 120, 52)],
+	"6f4f25": [Color8(58, 38, 18), Color8(88, 62, 30), Color8(116, 84, 42), Color8(150, 112, 62), Color8(186, 146, 92)],
+}
+
+
+func _panel_texture() -> Texture2D:
+	var w := int(field.size.x)
+	var h := int(field.size.y)
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	var colour := func(p: Vector2i) -> String:
+		return _scenery_at(map.position + Vector2(p)).to_html(false)
+	var seen := {}
+	for y in h:
+		for x in w:
+			var seed := Vector2i(x, y)
+			if seen.has(seed) or not PANEL_RAMPS.has(colour.call(seed)):
+				continue
+			# the block: its panel colours joined up, bounded by black (the upper walls); if
+			# that runs on, only its own colour (the lower walls, panels bounded by olive)
+			var cells := _panel_fill(seed, w, h, func(q): return PANEL_RAMPS.has(colour.call(q)))
+			if cells.is_empty():
+				var mine: String = colour.call(seed)
+				cells = _panel_fill(seed, w, h, func(q): return colour.call(q) == mine)
+			if cells.is_empty():
+				continue                                     # not a panel: left as it is
+			var on := {}
+			var lo := seed
+			var hi := seed
+			for p in cells:
+				on[p] = true
+				seen[p] = true
+				lo = lo.min(p)
+				hi = hi.max(p)
+			var size := hi - lo + Vector2i.ONE
+			# its main colour: the one most of it is (the C64's lit edge is the other)
+			var count := {}
+			for p in cells:
+				var k: String = colour.call(p)
+				count[k] = count.get(k, 0) + 1
+			var main: String = count.keys().reduce(func(a, b): return a if count[a] >= count[b] else b)
+			var ramp: Array = PANEL_RAMPS[main]
+			var tint := 0.06 * _hash(lo.x / 8, lo.y / 8, 7)  # panels differ a little
+			for p in cells:
+				var e: Vector2i = p - lo
+				var c: Color = ramp[2]
+				if e.y == 0 or e.x == size.x - 1:
+					c = ramp[3]                              # lit edges
+				if e.y == 0 and e.x == size.x - 1:
+					c = ramp[4]                              # the corner glints
+				if e.y == size.y - 1 or e.x == 0:
+					c = ramp[1]                              # shaded edges
+				if e.y == size.y - 1 and e.x == 0:
+					c = ramp[0]
+				if e.y > 1 and not on.has(p + Vector2i.UP):
+					c = ramp[3]                              # the lip under the slot, lit
+				img.set_pixelv(p, c.lightened(tint) if tint > 0.0 else c.darkened(-tint))
+			for y2 in range(lo.y + 1, hi.y):                 # the slot: sunk in, deep
+				for x2 in range(lo.x + 1, hi.x):
+					if not on.has(Vector2i(x2, y2)):
+						img.set_pixel(x2, y2, ramp[0].darkened(0.5))
+	return ImageTexture.create_from_image(img)
+
+
+## The pixels joined to `seed` that `ok` takes, if they make one panel (4 to 12 across
+## and down); none otherwise.
+func _panel_fill(seed: Vector2i, w: int, h: int, ok: Callable) -> Array:
+	var todo := [seed]
+	var cells := []
+	var got := {seed: true}
+	var lo := seed
+	var hi := seed
+	while not todo.is_empty():
+		var p: Vector2i = todo.pop_back()
+		cells.append(p)
+		lo = lo.min(p)
+		hi = hi.max(p)
+		if hi.x - lo.x > 11 or hi.y - lo.y > 11:
+			return []
+		for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var q: Vector2i = p + d
+			if q.x >= 0 and q.y >= 0 and q.x < w and q.y < h and not got.has(q) and ok.call(q):
+				got[q] = true
+				todo.append(q)
+	if hi.x - lo.x < 3 or hi.y - lo.y < 3:
+		return []
+	return cells
+
+
+func _floor_box(p: Vector2) -> Rect2:
+	for b in decks.get(screen, []):
+		var r := Rect2(b[0], b[1], b[2] - b[0], b[3] - b[1])
+		if r.has_point(p):
+			return r
+	return Rect2()
 
 
 ## The little green dots (rivets) on brown walls painted out (owner): a run of green at
@@ -937,6 +1059,10 @@ func _monster_near(p: Vector2) -> float:
 
 
 func _draw_spots() -> void:
+	if screen in panels and Smooth.enabled and map != null:
+		if not _panel_art.has(screen):
+			_panel_art[screen] = _panel_texture()
+		_art.draw_texture(_panel_art[screen], map.position)
 	if monster.has(screen) and Smooth.enabled and map != null:
 		if not _grime.has(screen):
 			_grime[screen] = _grime_texture()

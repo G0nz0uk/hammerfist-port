@@ -329,6 +329,14 @@ back to this v2 list.
   (screens.json weathered).
   On the brown_grime screens the little green rivet dots are painted out with the wall
   under the grime (Debris._rivets_out), and the grime is a little darker (owner).
+- Level 4 screens 3 and 4 (1-based): the owner disliked the grime there, so no grime;
+  their walls of small panels are redrawn crisp instead (screens.json panels,
+  Debris._panel_texture): lit top and right edges, shaded bottom and left, slots sunk
+  in with a lit lip, a slight shade difference per panel. Upper walls: olive panels on
+  black; lower: brown panels bounded by olive (filled one colour at a time).
+- Level 4 screen 7: the floor was the wall's colour; drawn as a deck now (screens.json
+  floors, Debris.decks): lighter towards the front, seams, shadow at the wall's foot,
+  a lit front edge, no grime.
 - Boss screen (index 7, Lair, screens.json "lair"): the big black areas are a dark hall
   going back (panels, girders, braces, pipes lit from the dome, far lights blinking),
   only where black is 2+ px from anything else so outlines stay; Hires leaves black

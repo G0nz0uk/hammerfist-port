@@ -138,6 +138,10 @@ func _ready() -> void:
 	for k in v2_screens.get("brown_grime", []):  # the whole screen's brown walls (owner)
 		debris.monster[int(k)] = Rect2(0, 0, 320, 160)
 		debris.brown_only.append(int(k))
+	debris.panels = v2_screens.get("panels", []).map(func(v): return int(v))
+	var decks: Dictionary = v2_screens.get("floors", {})
+	for k in decks:
+		debris.decks[int(k)] = decks[k]
 	for k in v2_screens.get("weathered", []):    # concrete stained by the weather (owner)
 		debris.monster[int(k)] = Rect2(0, 0, 320, 160)
 		debris.weathered.append(int(k))
