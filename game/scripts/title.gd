@@ -3,7 +3,8 @@ extends Node2D
 ## big logo stays, and each page's text is typed in, one character every 2 frames ($1CF0
 ## with Y = 2). After the credits the two characters' energies trade places every 64
 ## frames, four times ($1F34), so the meters slide and the low one's portrait flashes;
-## then the high scores are typed in and the loop starts again. The title tune plays.
+## then "HIGHEST SCORES" is typed and the table ($A354, HighScores) shown 192 steps of
+## 2 frames, its lines cycling colours, and the loop starts again. The title tune plays.
 ## Any key, click or joypad button starts the game; V opens the level viewer;
 ## F1 changes the sound (music / effects / off).
 
@@ -14,7 +15,8 @@ const FIRST_TEXT_ROW := 13        # rows above this (the HAMMERFIST logo) are no
 const TYPE_FRAMES := 2
 const SWAP_FRAMES := 64
 const SWAPS := 4
-const SCORES_HOLD := 5 * 50
+const SCORES_HOLD := 0xC0 * 2           # $A354: LDA #$C0, $1E40 with A = 2
+const TABLE_ROW := 15                    # scores.png rows from here are the table
 
 var page := 0
 var _pages: Array[Texture2D] = []
@@ -25,6 +27,7 @@ var _phase := "type"
 var _phase_start := 0
 var _stand_in: Player
 var _status: StatusBar
+var _mem: Memory
 
 
 func _ready() -> void:
@@ -35,6 +38,7 @@ func _ready() -> void:
 		var tex: Texture2D = load(path)
 		_pages.append(tex)
 		_rows.append(_text_rows(tex.get_image()))
+	_rows[1] = _rows[1].filter(func(r): return r[0] < TABLE_ROW)   # the table is live
 	# the status bar runs on a stand-in player with the start values
 	_stand_in = Player.new()
 	_stand_in.visible = false
@@ -44,7 +48,8 @@ func _ready() -> void:
 	_stand_in.power = 0
 	_status = StatusBar.new()
 	add_child(_status)
-	_status.setup(Memory.load_level("level1"), _stand_in)
+	_mem = Memory.load_level("level1")
+	_status.setup(_mem, _stand_in)
 	_start_page(0)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
@@ -104,6 +109,8 @@ func _physics_process(_delta: float) -> void:
 		"hold":
 			if _clock - _phase_start >= SCORES_HOLD:
 				_start_page(0)
+			elif (_clock - _phase_start) % 2 == 0:
+				queue_redraw()
 
 
 func _total_chars() -> int:
@@ -128,6 +135,8 @@ func _draw() -> void:
 		left -= width
 		if left <= 0:
 			break
+	if page == 1 and _phase == "hold":
+		HighScores.draw_table(self, _mem, (_clock - _phase_start) / 2)
 
 
 ## Test: `-- --screenshot=<dir>` saves frames through the first loop and quits.

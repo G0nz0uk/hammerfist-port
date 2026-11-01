@@ -1016,6 +1016,17 @@ func _check_energy() -> void:
 	hold = true
 
 
+## $8A57: both spent: the player stands still in the first walk pose to die.
+func stand_to_die() -> void:
+	action = Act.NONE
+	morph = 0
+	phase = 0
+	standing = true
+	falling = false
+	shot_view.visible = false
+	_show(WALK_POSES[character << 3], 0)
+
+
 ## $945F: stagger back (or forwards) a couple of steps with the hit poses.
 func _knocked_back() -> void:
 	_probe = 0

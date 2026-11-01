@@ -13,6 +13,9 @@ const STICK_DEAD_ZONE := 0.5
 ## Where the level viewer asked to start (Enter on a screen there).
 static var start_level := 0
 static var start_screen := -1
+## The name YCY in the high scores pokes BNE into $98C1: F3 then also goes on to the
+## next entrance (the game's own skip key). Kept until the game is closed.
+static var cheat_f3 := false
 
 var level: LevelData
 var screen := 0
@@ -238,6 +241,11 @@ func _parse_test_args() -> void:
 			"open-door":
 				state.open_door(int(kv[1]))
 				state.door_timer(int(kv[1]))
+			"energy":
+				player.energy = Array(kv[1].split(",")).map(func(s): return int(s))
+			"score":
+				player.score = int(kv[1])
+				status.shown_score = player.score
 			"kill-at":
 				_kill_at = int(kv[1])
 			"poke":
@@ -267,11 +275,27 @@ func _physics_process(_delta: float) -> void:
 				FileAccess.open(_trace_path, FileAccess.WRITE).store_string(JSON.stringify(_trace))
 			get_tree().quit()
 			return
+	if not _hs.is_empty():
+		_high_scores_tick(j)
+		status.tick()
+		if _shots and _frame % 10 == 0:
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
+		_frame += 1
+		return
 	if not _end.is_empty():
 		_end_tick(j)
 		status.tick()
 		if _shots and _frame % _shot_every == 0:
 			# no waiting for the draw: a hidden window never draws, which would stall the replay
+			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
+		_frame += 1
+		return
+	if _dying != -1:
+		_death_tick()
+		status.tick()
+		if _shots and _frame % 4 == 0:
+			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
 		_frame += 1
 		return
@@ -436,6 +460,7 @@ func _clear_play_area() -> void:
 	back.color = C64Sprites.PALETTE[0]
 	back.position = Vector2(0, 40)
 	back.size = Vector2(320, 160)
+	back.z_index = 2                        # v2: over the foreground, debris and lights
 	add_child(back)
 	_end.node = back
 
@@ -467,8 +492,9 @@ func _parting_tick(fire: bool) -> void:
 
 
 ## The closing lines in the level's code: after JSR $1FDC (sprites off, screen cleared),
-## LDA #colour / JSR $1CF0 / screen offset / text / 0, as many as there are.
-func _closing_lines() -> Array:
+## LDA #colour / JSR $1CF0 / screen offset / text / 0, as many as there are. GAME OVER
+## ($A06F) is the block followed by LDX #$64.
+func _closing_lines(game_over := false) -> Array:
 	var b: PackedByteArray = actors.mem.bytes
 	var i := 0x3400
 	while true:
@@ -483,20 +509,13 @@ func _closing_lines() -> Array:
 			var codes := []
 			var e := a + 7
 			while b[e] != 0:
-				codes.append(_screen_code(b[e]))
+				codes.append(HighScores.screen_code(b[e]))
 				e += 1
 			out.append([b[a + 1], b[a + 5] | b[a + 6] << 8, codes])
 			a = e + 1
-		if not out.is_empty():
+		if not out.is_empty() and game_over == (b[a] == 0xA2 and b[a + 1] == 0x64):
 			return out
 	return []
-
-
-## $1D26: text bytes to the title character set's codes.
-func _screen_code(c: int) -> int:
-	if c == 0x20:
-		return 0
-	return (c + (0xCA if c >= 0x40 else 0xD1)) & 0xFF
 
 
 func _end_tick(joy: int) -> void:
@@ -512,27 +531,18 @@ func _end_tick(joy: int) -> void:
 				var sp := Sprite2D.new()
 				sp.centered = false
 				sp.position = Vector2((c[0] % 40) * 8, (c[0] / 40) * 8)
-				sp.texture = _title_char(c[1], c[2])
+				sp.texture = HighScores.char_texture(actors.mem, c[1], c[2])
 				_end.node.add_child(sp)
 		return
 	if _end.hold < 0:
 		status.shown_score = player.score      # $1731 in a tight loop: it catches up at once
 		_end.hold = 0
 	_end.hold += 1
-	if _end.hold >= END_HOLD:
+	if _end.has("game_over"):
+		if _end.hold >= GAME_OVER_HOLD:
+			_high_scores()
+	elif _end.hold >= END_HOLD:
 		_next_level()
-
-
-## A character of the title / status bar set ($2000), hires in `colour` on black.
-func _title_char(code: int, colour: int) -> Texture2D:
-	var img := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
-	var b: PackedByteArray = actors.mem.bytes
-	for y in 8:
-		var bits := b[0x2000 + code * 8 + y]
-		for x in 8:
-			if (bits >> (7 - x)) & 1:
-				img.set_pixel(x, y, C64Sprites.PALETTE[colour & 15])
-	return ImageTexture.create_from_image(img)
 
 
 ## On to the next file, as "NOW LOADING" does.
@@ -542,8 +552,114 @@ func _next_level() -> void:
 		start_screen = -1
 		get_tree().reload_current_scene.call_deferred()
 	else:
-		start_level = 0                        # the game is won (high scores, $8204, to do)
+		_high_scores()                         # the game is won (level 4: JMP $8204)
+
+
+## $8204 (level 1 $81FE): after GAME OVER or the game's end. A score that beats an entry
+## of the table goes in ($8206) and is named: "O.K." and "MAKE YOUR MARK..." typed,
+## the table under "HIGHEST SCORES" ($A358), then three letters, each starting where
+## the last one was left: up / left the letter before, down / right the one after
+## (A-Z and the dot, round), fire the next letter ($82CE, a step every 2 frames; up
+## and down repeat while held, $82E3). The table then shows 32 steps (fire cuts it
+## short) and the title comes back ($651B). The name YCY wakes up F3's skip ($8337).
+const HS_TEXTS := [[0x151, "O[K[", 1], [0x19C, "MAKE YOUR MARK[[[", 1], HighScores.HEADING]
+const HS_SHOW := 32                     # $8348: LDA #$20
+var _hs := {}
+var _hs_view: Node2D
+
+
+func _high_scores() -> void:
+	start_level = 0
+	var row := HighScores.insert(player.score)
+	if row < 0:
 		get_tree().change_scene_to_file.call_deferred(TITLE_SCENE)
+		return
+	Sound.forced_music = true               # $13B3 | 1
+	for c in _end.node.get_children():      # $17FB: everything under the status bar
+		c.queue_free()
+	_hs = {"row": row, "typed": 0, "clock": 0, "wait": 0, "n": -1, "pos": 0,
+		"letter": 0x41, "edges": 0, "last": 0xFF, "show": -1}
+	_hs_view = Node2D.new()
+	_hs_view.z_index = 2
+	add_child(_hs_view)
+	_hs_view.draw.connect(_draw_high_scores)
+
+
+func _high_scores_tick(joy: int) -> void:
+	_hs.clock += 1
+	_hs.edges |= ~joy & (joy ^ _hs.last) & 0x1F   # $676C: presses
+	_hs.last = joy
+	var chars := 0
+	for t in HS_TEXTS:
+		chars += t[1].length() + 1             # $1CF0 waits on the end byte too
+	if _hs.typed < chars:
+		if _hs.clock % TYPE_FRAMES == 0:
+			_hs.typed += 1
+			_hs_view.queue_redraw()
+		return
+	_hs.wait -= 1
+	if _hs.wait > 0:
+		return
+	_hs.wait = 2                            # $1E40 with A = 2
+	var e: int = _hs.edges
+	_hs.edges = 0
+	if _hs.show >= 0:
+		_hs.show -= 1
+		if _hs.show == 0 or e & Player.FIRE:
+			get_tree().change_scene_to_file.call_deferred(TITLE_SCENE)
+			return
+	elif _hs.n >= 0:
+		if e == 0:
+			_hs.last |= Player.UP | Player.DOWN    # $82E3: held up / down count again
+		if e & (Player.UP | Player.JLEFT):
+			_hs.letter -= 1
+			if _hs.letter < 0x41:
+				_hs.letter += 0x1B
+		if e & (Player.DOWN | Player.JRIGHT):
+			_hs.letter += 1
+			if _hs.letter >= 0x5C:
+				_hs.letter -= 0x1B
+		if e & Player.FIRE:
+			_hs.pos += 1
+		if _hs.pos == 3:
+			if HighScores.table[_hs.row][1] == "YCY":
+				cheat_f3 = true
+			_hs.row = -1                       # $3201,X = 0: the line stops flashing
+			_hs.show = HS_SHOW
+			_hs.n = -1                         # $A379: $33 = 0
+	if _hs.show < 0 and _hs.n >= 0:
+		var entry: Array = HighScores.table[_hs.row]
+		var name: String = entry[1]
+		entry[1] = name.substr(0, _hs.pos) + char(_hs.letter) + name.substr(_hs.pos + 1)
+	_hs.n += 1
+	_hs_view.queue_redraw()
+
+
+func _draw_high_scores() -> void:
+	var left: int = _hs.typed
+	for t in HS_TEXTS:
+		HighScores.draw_text(_hs_view, actors.mem, t[0], t[1], t[2], left)
+		left -= t[1].length() + 1
+	if _hs.n >= 0:
+		HighScores.draw_table(_hs_view, actors.mem, _hs.n, _hs.row)
+
+
+## $98C3 (with the YCY poke): on to the next entrance, round to 0 before the level's
+## last exit (the CMP # there), then F3's fists as always.
+func _cheat_skip() -> void:
+	var b := actors.mem.bytes
+	var pat := PackedByteArray([0xA9, 0x43, 0xDD, 0x1B, 0x32, 0xD0, 0x05, 0xA9, 0xD0, 0x8D])
+	var i := b.find(pat[0])
+	while i >= 0 and b.slice(i, i + pat.size()) != pat:
+		i = b.find(pat[0], i + 1)
+	if i < 0:
+		return
+	var n := state.entrance + 1
+	if n >= b[(b[i + 10] | b[i + 11] << 8) + 8]:
+		n = 0
+	player.action = Player.Act.NONE
+	player.riding = false
+	_go_to_entrance(n)
 
 
 ## v2's colour looks, the O key: [ocean colours, shading colours, note]. The second (a
@@ -574,10 +690,42 @@ func _on_exit(entrance: int) -> void:
 	player.step = keep_step
 
 
-## Both characters are spent: start the level again (game over comes with the status bar).
+## $8167: both characters are spent. Play stops; the player sinks a line a frame while
+## the figure is wiped from the feet up (row $33, 42 down to 0), the outline flashing
+## ($8356) and effect $0E sounding each line. Once the score has caught up, GAME OVER
+## ($A06F) is typed and held 100 frames, then the high scores.
+const DEATH_FLASH := [0, 0, 0x0B, 0x0C, 0x0F, 0x0C, 0x0B, 0]
+const GAME_OVER_HOLD := 100             # $A083: LDX #$64
+var _dying := -1                        # $33
+
+
 func _on_out_of_energy() -> void:
-	start_screen = -1
-	get_tree().reload_current_scene.call_deferred()
+	if _dying < 0 and _end.is_empty():
+		_dying = 2 * PlayerSprite.FRAME_H + 1   # (the rest of this frame's update still runs)
+
+
+func _death_tick() -> void:
+	if _dying > 2 * PlayerSprite.FRAME_H:
+		_dying -= 1
+		player.stand_to_die()
+	if _dying >= 0:
+		Sound.effect(Sound.SIREN)
+		player.view.cut = _dying
+		player.y += 1                      # INC $0315 / $0316
+		player.position.y += 1
+		player.view.outline_colour = DEATH_FLASH[_dying & 7]
+		_dying -= 1
+		if _dying < 0:
+			_dying = -2                        # wiped: wait for the score
+	elif status.shown_score == player.score:   # $81E4: the score counter catches up
+		_end = {"chars": [], "typed": 0, "clock": 0, "hold": -1, "game_over": true}
+		for line in _closing_lines(true):
+			var cell: int = line[1]
+			for code in line[2]:
+				_end.chars.append([cell, code, line[0]])
+				cell += 1
+			_end.chars.append([-1, 0, 0])
+		_clear_play_area()
 
 
 ## Collision lines in screen pixels: walls red/orange, floors green, ceilings blue, exits yellow.
@@ -629,6 +777,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		# the C64 keys ($98A6): F3 fists, F7 gun, F5 power punch
 		match event.keycode:
 			KEY_F3:
+				if cheat_f3:
+					_cheat_skip()
 				player.weapon = 0
 			KEY_F7:
 				player.weapon = 1
