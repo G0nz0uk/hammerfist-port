@@ -327,6 +327,8 @@ back to this v2 list.
   screens 4, 5, level 4 screens 3, 4, 7 (1-based). Never level 1 screen 1 (owner).
   Level 4 screen 2's grey and white buildings weathered the same way in grey
   (screens.json weathered).
+  On the brown_grime screens the little green rivet dots are painted out with the wall
+  under the grime (Debris._rivets_out), and the grime is a little darker (owner).
 - Boss screen (index 7, Lair, screens.json "lair"): the big black areas are a dark hall
   going back (panels, girders, braces, pipes lit from the dome, far lights blinking),
   only where black is 2+ px from anything else so outlines stay; Hires leaves black

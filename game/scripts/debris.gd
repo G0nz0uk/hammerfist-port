@@ -881,13 +881,49 @@ func _grime_texture() -> Texture2D:
 			g += 0.5 * (float(y) / h) * (float(y) / h)                  # muck builds up low down
 			if streak > 0.4 and y > start:                               # runs, fading as they go
 				g += 0.45 * (1.0 - minf((y - start) / 60.0, 1.0))
-			var a := clampf(g, 0.0, 1.0) * 0.6 * near
+			var a := clampf(g, 0.0, 1.0) * (0.72 if screen in brown_only else 0.6) * near
 			a = floorf(a * 6.0) / 6.0
 			if a <= 0.0:
 				continue
 			for dx in 2:
 				img.set_pixel(x + dx, y, Color(WEATHER, a * 0.55) if grey else Color(GRIME, a))
+	if screen in brown_only:
+		_rivets_out(img)
 	return ImageTexture.create_from_image(img)
+
+
+## The little green dots (rivets) on brown walls painted out (owner): a run of green at
+## most 4 fat pixels long and 2 high with brown wall above or below becomes that wall,
+## under the grime round it.
+func _rivets_out(img: Image) -> void:
+	var green := Color8(0x58, 0x8d, 0x43)
+	var brown := func(c: Color) -> bool:
+		return _wall_colour(c) and c.r >= c.b + 0.06
+	var is_green := func(x: int, y: int) -> bool:
+		return _scenery_at(map.position + Vector2(x, y)).is_equal_approx(green)
+	var w := int(field.size.x)
+	var h := int(field.size.y)
+	for y in range(1, h - 1):
+		var x := 0
+		while x < w:
+			if not is_green.call(x, y):
+				x += 2
+				continue
+			var end := x
+			while end < w and is_green.call(end, y):
+				end += 2
+			if end - x <= 8 and not (is_green.call(x, y - 1) and is_green.call(x, y - 2)) 					and not (is_green.call(x, y + 1) and is_green.call(x, y + 2)):
+				var wall := Color.TRANSPARENT
+				for dy in [-1, 1, -2, 2]:
+					var c := _scenery_at(map.position + Vector2(x, y + dy))
+					if brown.call(c):
+						wall = c
+						break
+				if wall.a > 0.0:
+					var dirt := img.get_pixel(x, y - 1 if img.get_pixel(x, y - 1).a > 0.0 else y + 1)
+					for i in range(x, end):
+						img.set_pixel(i, y, wall.lerp(GRIME, dirt.a))
+			x = end
 
 
 ## 1 behind the monster, falling to 0 at GRIME_REACH px from there (map pixels).
