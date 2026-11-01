@@ -145,6 +145,10 @@ func shot_at(box: Rect2i) -> void:
 var machinery := {}
 var _machine_hits := {}     # screen -> {box: hits}
 const SHOT_DAMAGE := 0.5    # a shot's chance to hurt each machine it crosses
+## On a machinery screen everything round is kit that can catch, so it is kept in hand
+## (the owner: too wild): fewer fires, slower to spread, lighter smoke.
+const TAME_FIRES := 6
+const TAME_SMOKE := 0.5
 var _sparks := []           # [position, velocity, age, life, colour]
 const SPARK_COLOURS := [Color(1, 0.95, 0.7), Color(1, 0.8, 0.3), Color(1, 0.55, 0.15),
 	Color(0.8, 0.9, 1.0)]
@@ -178,18 +182,17 @@ func _damage(r: Rect2, at: Vector2) -> void:
 	if hits >= 2:
 		smoulder(at + Vector2(randi_range(-4, 4), randi_range(-4, 4)), "sparks")
 	if hits >= 3:
-		var size := 10 + 3 * mini(hits, 8)
-		burst_area(map, Rect2(at - map.position - Vector2(size, size) / 2, Vector2(size, size)), 0.6)
-		for k in randi_range(1, 2):
-			var spot := at + Vector2(randi_range(-size, size), randi_range(-size, size) / 2)
-			spot = spot.clamp(r.position, r.end)
-			if randf() < 0.65:
-				_add_spot_sized(spot, "fire", randf_range(0.8, 2.0) + 0.3 * mini(hits, 8))
-			else:
-				smoulder(spot, "sparks")
-	if hits >= 5 and hits % 2 == 1:                    # it goes up: a blaze
+		var size := 8 + 2 * mini(hits, 6)
+		burst_area(map, Rect2(at - map.position - Vector2(size, size) / 2, Vector2(size, size)), 0.35)
+		var spot := at + Vector2(randi_range(-size, size), randi_range(-size, size) / 2)
+		spot = spot.clamp(r.position, r.end)
+		if randf() < 0.4:
+			_add_spot_sized(spot, "fire", randf_range(0.6, 1.2) + 0.15 * mini(hits, 6))
+		else:
+			smoulder(spot, "sparks")
+	if hits >= 6 and hits % 3 == 0:                    # it goes up: a bigger fire
 		_add_spot_sized(Vector2(at.x, minf(at.y + 6, r.end.y - 2)), "fire",
-			randf_range(3.0, HUGE))
+			randf_range(1.8, 3.0))
 		if randf() < 0.6:
 			_add_wire(at + Vector2(randi_range(-6, 6), -4), randf_range(WIRE_SHORTEST, WIRE_LONGEST))
 
@@ -724,10 +727,11 @@ func _tick_spots() -> void:
 	var spots: Array = _spots.get(screen, [])
 	var burning := spots.filter(func(s): return s[1] == "fire" and s[2] < _fire_life(s)).size()
 	_burning = burning
+	var most := TAME_FIRES if machinery.has(screen) else MAX_FIRES
 	for s in spots.duplicate():
 		s[2] += 1
 		if s[1] == "fire" and s[2] < _fire_life(s) and s[2] >= SPREAD_AGE \
-				and (s[2] + s[3]) % SPREAD_EVERY == 0 and burning < MAX_FIRES and Smooth.enabled:
+				and (s[2] + s[3]) % SPREAD_EVERY == 0 and burning < most and Smooth.enabled:
 			if _spread(s):
 				burning += 1
 		if s[1] == "blood" and (s[2] + s[3]) % 37 == 0 and Smooth.enabled:
@@ -950,13 +954,16 @@ func _draw_spots() -> void:
 		# fire is out, until it stops
 		var fire_size: float = s[4] if s.size() > 4 else 1.0
 		var crowd := 1.0 + clampf((_burning - 2) / 4.0, 0.0, 2.0)     # lots alight: more
+		var tame := machinery.has(screen)
+		if tame:
+			crowd = 1.0
 		if burning and fire_size < SMOKY and _burning < 4:
 			continue
 		if s[1] == "fire" and s[2] >= life + EMBERS + WISPS:
 			continue
 		# (bigger blazes: more smoke, wider, rising higher)
 		var heavy := maxf(1.0, fire_size / 2.0) * crowd if burning else 1.0
-		var puffs := int((5 if burning or s[1] == "sparks" else 3) * heavy)
+		var puffs := int((5 if burning or s[1] == "sparks" else 3) * heavy * (TAME_SMOKE if tame else 1.0))
 		# (lots alight: the smoke climbs further, billows wider and hangs thicker)
 		var rise := 45.0 if not burning else 45.0 + 35.0 * (crowd - 1.0)
 		for k in puffs:
@@ -966,14 +973,14 @@ func _draw_spots() -> void:
 			var size := 1.0 + floorf(phase / 15.0 * heavy)
 			# (a blaze's smoke is darker and thicker than a wisp off a burnt-out spot)
 			var grey := 0.45 if heavy <= 1.0 else (0.28 if crowd <= 1.0 else 0.2)
-			var thick := minf(0.3 * heavy, 0.55 + 0.1 * (crowd - 1.0))
+			var thick := minf(0.3 * heavy, 0.55 + 0.1 * (crowd - 1.0)) * (0.6 if tame else 1.0)
 			_art.draw_rect(Rect2(p.round(), Vector2(size, size)), Color(grey, grey, grey + 0.03, thick * (1.0 - phase / rise)))
 
 
 ## Try to set equipment near the fire `s` alight; true if it caught.
 func _spread(s: Array) -> bool:
 	var size: float = s[4]
-	if randf() > 0.12 + 0.06 * size:
+	if randf() > (0.12 + 0.06 * size) * (0.3 if machinery.has(screen) else 1.0):
 		return false
 	var reach := 8.0 + size * 6.0
 	# (a few random spots in reach: the first that is equipment and not alight yet)
@@ -985,7 +992,8 @@ func _spread(s: Array) -> bool:
 			continue                                     # burning (or burnt) there already
 		# lamps only spark; the rest burns, a size or so either way of what spread to it
 		var kind := "sparks" if sparks_only.call(at) else "fire"
-		_add_spot(at, kind, clampf(size * randf_range(0.5, 1.1), 0.5, HUGE))
+		var top := 2.0 if machinery.has(screen) else HUGE
+		_add_spot(at, kind, clampf(size * randf_range(0.5, 0.9 if top < HUGE else 1.1), 0.5, top))
 		return true
 	return false
 

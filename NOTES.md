@@ -315,7 +315,9 @@ back to this v2 list.
   (screens.json "machinery": boxes; Debris.machine_struck / _damage): every blow, and
   half the shots through one, throws a shower of sparks (Debris.sparks, drawn adding
   light) and dents it; from the 2nd hit on the same machine it crackles, from the 3rd
-  pieces fly out and fires start, from the 5th every other hit sets a blaze (and wires).
+  pieces fly out and a small fire may start, from the 6th every third hit a bigger
+  fire (and wires). Owner: too wild at first, so on a machinery screen only fires stay
+  small, spread a third as often, at most TAME_FIRES (6) burn, smoke is half as thick.
 - Boss screen (index 7, Lair, screens.json "lair"): the big black areas are a dark hall
   going back (panels, girders, braces, pipes lit from the dome, far lights blinking),
   only where black is 2+ px from anything else so outlines stay; Hires leaves black
