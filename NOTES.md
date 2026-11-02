@@ -619,6 +619,10 @@ Screen numbers are the overlay's (1-based).
    stripes, the olive blocks stacked beside and on them (small square-slotted pieces),
    in front of the purple shutter. Redraw them properly: shaded crates with lit tops
    and edges, plank or panel lines, a little wear; the olive blocks as solid metal.
+   (d) The cog / wheel in the dark room of level 4 screen 3 (olive, half a wheel with
+   spokes above a slotted block, map about x 160-185, y 105-145): make it spin (owner).
+   Draw it in v2 as a whole wheel turning slowly (spokes, rim, hub), the C64's static
+   pixels rubbed out; keep the block below it.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection
