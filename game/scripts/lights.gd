@@ -19,6 +19,32 @@ var floors: Array = []
 
 var shadows := Node2D.new()     # put under the sprites by Game
 var _glow := Node2D.new()       # added on top
+## v2: gloom, multiplying the scenery darker (under the sprites; put there by Game):
+## a night screen's tint (screens.json "night": screen -> [r, g, b], not over its open
+## sky), and darkness round a lamp or computer screen that has gone out for good.
+var gloom := Node2D.new()
+var night := {}                 # screen -> Color
+var sky_mask := func() -> Texture2D: return null
+var broken_screens := func() -> Array: return []
+var _screen := -1
+var _origin := Vector2.ZERO
+const POOL_DARK := 0.42         # how dark it gets round a light that is out
+const GLOOM := """
+shader_type canvas_item;
+render_mode blend_mul;
+uniform sampler2D sky : filter_nearest;
+uniform bool has_sky = false;
+uniform vec2 origin;
+varying vec2 local;
+void vertex() { local = VERTEX; }
+void fragment() {
+	vec2 p = floor(local - origin);
+	float open = 0.0;
+	if (has_sky && p.x >= 0.0 && p.y >= 0.0 && p.x < 320.0 && p.y < 160.0)
+		open = texelFetch(sky, ivec2(p), 0).a;
+	COLOR = open > 0.5 ? vec4(1.0) : vec4(COLOR.rgb, 1.0);
+}
+"""
 var _columns := 16
 var _lamps := []                # [middle, radius, colour, glow reach, strength, kind] on the screen now
 var _shown := []
@@ -54,6 +80,11 @@ func setup(the_level: LevelData, the_player: Player, the_actors: Actors) -> void
 	_glow.material = add
 	_glow.draw.connect(_draw_glow)
 	add_child(_glow)
+	var gm := ShaderMaterial.new()
+	gm.shader = Shader.new()
+	gm.shader.code = GLOOM
+	gloom.material = gm
+	gloom.draw.connect(_draw_gloom)
 
 
 func tick(map: TileMapLayer, screen: int) -> void:
@@ -69,6 +100,16 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		_find_lamps(map, screen)
 	shadows.queue_redraw()
 	_glow.queue_redraw()
+	_screen = screen
+	_origin = map.position
+	gloom.visible = Smooth.enabled
+	var m := gloom.material as ShaderMaterial
+	var sky: Texture2D = sky_mask.call()
+	m.set_shader_parameter("has_sky", sky != null)
+	if sky != null:
+		m.set_shader_parameter("sky", sky)
+	m.set_shader_parameter("origin", _origin)
+	gloom.queue_redraw()
 
 
 # --- shadows ---
@@ -200,6 +241,10 @@ func _find_lamps(map: TileMapLayer, screen: int) -> void:
 			for x in range(box.position.x, box.end.x):
 				top = maxf(top, _map_pixel(map, img, Vector2i(x, y)).get_luminance())
 		if top <= 0.35:
+			if not _fade.has(Vector2i(box.position)):    # out before we came: dark already
+				var n := maxi(4, box.size.x * box.size.y / 4)
+				_add_lamp(map.position + Vector2(box.get_center()), n, Color.WHITE, e[1])
+				_fade[Vector2i(box.position)] = [_lamps.pop_back(), false, 0.0, 1, false]
 			_seen(Vector2i(box.position), null)
 			continue
 		var sum := Vector2.ZERO
@@ -226,6 +271,28 @@ func _find_lamps(map: TileMapLayer, screen: int) -> void:
 		if not f[1] and f[4]:
 			f[3] += 1
 		f[4] = f[1]
+
+
+## Gloom: the night's tint, then darkness round each light gone out for good (a lamp
+## the C64 flashes on and off is not out), deepening as its glow fades; in bands.
+func _draw_gloom() -> void:
+	if night.has(_screen):
+		gloom.draw_rect(Rect2(_origin, Vector2(320, 160)), night[_screen])
+	for f in _fade.values():
+		var lit: float = 0.0 if dark.call(f[0][0]) else f[2]   # (wrecked machinery: out)
+		if lit >= 1.0 or f[3] >= 2:
+			continue
+		_dark_pool(f[0][0], f[0][3] * 1.7, (1.0 - lit) * POOL_DARK)
+	for r in broken_screens.call():
+		_dark_pool((r as Rect2).get_center(), clampf(maxf(r.size.x, r.size.y) * 1.4, 18.0, 44.0), POOL_DARK * 0.8)
+
+
+func _dark_pool(mid: Vector2, reach: float, depth: float) -> void:
+	const BANDS := 4
+	for i in BANDS:                       # each band darkens what is inside it a bit more
+		var r := reach * (1.0 - float(i) / BANDS)
+		var k := 1.0 - depth / BANDS
+		gloom.draw_circle(mid, r, Color(k, k, k * 1.02))
 
 
 ## Lamp `lamp` (null: out) at `key`, for its fade.

@@ -598,6 +598,18 @@ Screen numbers are the overlay's (1-based).
    not come through: ask again if the eyes are still not right) and wire pulses;
    level 4 screen 6's calmer machine damage; level 4 screen 2's weathered buildings.
 6. Never change level 1 screen 1 in bulk changes (owner).
+7. Done 2026-11-02 (owner to judge): Lights.gloom, a multiply layer over the scenery
+   (z 0: under the sprites; not over a night sky's open sky, NightSky.mask):
+   - screens.json "night": screen -> [r, g, b]; level 4 screen 2 (index 1) is
+     [0.52, 0.58, 0.78] (owner: too bright for night). Tune there.
+   - a light gone out for good gets dark round it, deepening as its glow fades (banded,
+     POOL_DARK 0.42, reach 1.7x its glow); lamps the C64 flashes (2+ on/off) do not;
+     listed lamps already out on entering a screen are dark from the start; machinery
+     wrecked (Arcs dark) counts as out; smashed computer screens (Displays.broken())
+     too. Checked by forcing every lamp out (level 1 screens 1, 3); not yet seen with a
+     lamp really broken in play.
+8. Queued (owner, 2026-11-02): level 4 screen 8 (the last boss): the pillars should
+   look like chrome; the boss's green eyes should match the eyes in the status bar.
 
 ## To do next (owner, 2026-10-27)
 1. The handspring from level 4 screen 5's ledge onto the box and up to the roof works

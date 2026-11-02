@@ -119,6 +119,9 @@ func _ready() -> void:
 	for n in [foreground, debris, lights]:
 		n.z_index = 1
 	lights.setup(level, player, actors)
+	add_child(lights.gloom)
+	lights.sky_mask = func() -> Texture2D: return sky.mask
+	lights.broken_screens = displays.broken
 	# glass: the computer screens, and the windows on the ocean
 	debris.glass = func(p: Vector2) -> bool: return displays.is_glass(p) or water.is_window(p)
 	debris.map = map
@@ -144,6 +147,10 @@ func _ready() -> void:
 			FileAccess.get_file_as_string("res://v2/rust/rust.json")).get(level.name, {})
 		for k in made:
 			debris.rust[int(k)] = [load("res://v2/rust/%s_%s.png" % [level.name, k]), made[k]]
+	var nights: Dictionary = v2_screens.get("night", {})
+	for k in nights:                           # night screens: the scenery tinted darker
+		var c: Array = nights[k]
+		lights.night[int(k)] = Color(c[0], c[1], c[2])
 	var decks: Dictionary = v2_screens.get("floors", {})
 	for k in decks:
 		debris.decks[int(k)] = decks[k]
@@ -197,7 +204,7 @@ func _ready() -> void:
 	# picture (the tape reels on level 1 screen 1); sprites in front stay above (z 1)
 	(func():
 		# (and the wall's cracks, stains and soot over the windows and screens: glass cracks)
-		for n in [sky, ground.grass, water, water.frame, displays, arcs, debris.back]:
+		for n in [sky, ground.grass, water, water.frame, displays, arcs, debris.back, lights.gloom]:
 			n.get_parent().move_child(n, -1)
 		# and the collision lines (F2) and the labels over all of it
 		for n in [lines, $DevLabel, $Label]:

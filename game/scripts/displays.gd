@@ -244,6 +244,16 @@ func _spark_now(seed: int) -> bool:
 	return (_clock + seed * 13) % 70 < 5 and randf() < 0.8
 
 
+## The smashed screens on this screen, as rectangles in screen pixels (Lights darkens
+## round them: their light is gone).
+func broken() -> Array:
+	var out := []
+	for s in _screens:
+		if s[1] == "broken":
+			out.append(Rect2((s[0] as Rect2).position + position, (s[0] as Rect2).size))
+	return out
+
+
 ## Is screen point `p` (in the parent's coordinates) on the glass of one of the screens?
 func is_glass(p: Vector2) -> bool:
 	for s in _screens:

@@ -12,6 +12,8 @@ const SIZE := Vector2i(320, 160)
 
 var _boxes := {}            # screen -> [[Rect2i, sky colour], ...]
 var _mask := ImageTexture.new()
+var mask: Texture2D:            # the open sky's pixels on this screen (Lights' gloom leaves them)
+	get: return _mask if visible else null
 var _shown := []
 var _here := []
 var _clock := 0
