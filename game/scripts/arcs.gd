@@ -38,6 +38,18 @@ var debris: Debris
 var _strike_screens := []
 var _strike := []           # [main path, [branch paths]], made afresh now and then
 var _strike_age := 0
+## A missile the C64 flies up the sky in tiles and bursts (arcs.json "sky_bursts"): v2
+## covers its tiles with the sky and draws a missile with a trail, then a burst.
+var _sky_bursts := {}       # screen -> {tiles, burst, path, plain}
+var _fx_plain := {}         # tile id (gfx set 0) -> the plain tile (the sky shows there)
+var _missile := -1.0        # how far along its path (0..1), -1 none
+var _missile_step := -1
+var _missile_since := 0
+var _trail := []            # the missile's last positions
+var _burst := []            # bursts going off: [centre, age, seed]
+var _embers := []           # [position, velocity, age, life]
+var _smoke := []            # [position, velocity, age, life, size]
+var _was_burst := false
 var map: TileMapLayer
 ## While a bolt crackles, the shadows (the dark parts of the scenery) flicker lighter, all
 ## over the playfield; what is lit stays as it is. No glare round the bolt (owner).
@@ -74,6 +86,13 @@ func setup(level: LevelData) -> void:
 	for k in engines:
 		_engines[int(k)] = engines[k]
 	_strike_screens = all.get("strikes", {}).get(level.name, []).map(func(v): return int(v))
+	var bursts: Dictionary = all.get("sky_bursts", {}).get(level.name, {})
+	for k in bursts:
+		var b: Dictionary = bursts[k]
+		b.tiles = b.tiles.map(func(v): return int(v))
+		_sky_bursts[int(k)] = b
+		for id in b.tiles:
+			_fx_plain[id] = int(b.plain)
 	var tiles: Dictionary = all.get("pulse_tiles", {}).get(level.name, {})
 	for k in tiles:
 		_pulse_plain[LevelData.parse_tile_key(k)] = int(tiles[k])
@@ -113,6 +132,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		_shown = now
 		_build(map)
 	_rub_pulses(map, pulses)
+	_tick_burst(map)
 	if _clock % RESHAPE == 0 or _shapes.size() != _bolts.size():
 		_shapes = _bolts.map(func(b): return _shape(b[0]))
 	if _striking():
@@ -403,6 +423,7 @@ func _pulse_at(pipe: Array, k: int) -> float:
 func _draw() -> void:
 	for r in _rub:
 		draw_rect(Rect2(r[0], Vector2.ONE), r[1])
+	_draw_burst()
 	_draw_wreck()
 	if _pipes.has(_screen):
 		for k in _pipes[_screen].size():
@@ -445,6 +466,7 @@ func _draw() -> void:
 
 
 func _draw_glow() -> void:
+	_draw_burst_glow()
 	if _pipes.has(_screen):
 		for k in _pipes[_screen].size():
 			var pipe: Array = _pipes[_screen][k]
@@ -480,11 +502,15 @@ func _draw_glow() -> void:
 
 ## The tile the C64 draws its arc frame `at` (of tile set `ts`) on; `at` if not one.
 func plain_of(ts: TileSet, at: Vector2i) -> Vector2i:
-	var k = LevelData.tile_key(at.y * _columns + at.x, _level.gfx_set_of(ts))
+	var id := at.y * _columns + at.x
+	if _sky_bursts.has(_screen) and _level.gfx_set_of(ts) == 0 and _fx_plain.has(id):
+		var p: int = _fx_plain[id]
+		return Vector2i(p % _columns, p / _columns)
+	var k = LevelData.tile_key(id, _level.gfx_set_of(ts))
 	if not _plain.has(k):
 		return at
-	var id: int = _plain[k]
-	return Vector2i(id % _columns, id / _columns)
+	var plain: int = _plain[k]
+	return Vector2i(plain % _columns, plain / _columns)
 
 
 ## Is tile `at` of tile set `ts` one of the C64's arc frames?
@@ -578,3 +604,163 @@ func _draw_wreck() -> void:
 func _polyline(pts: Array, off: Vector2, c: Color, on: CanvasItem = self) -> void:
 	for i in range(1, pts.size()):
 		on.draw_line(pts[i - 1] + off, pts[i] + off, c, 1.0)
+
+
+## The sky burst followed from the C64's tiles: a missile tile on screen says how far
+## along it is (eased between its steps); the burst tile appearing starts a burst.
+func _tick_burst(map: TileMapLayer) -> void:
+	var cfg: Dictionary = _sky_bursts.get(_screen, {})
+	var bursting := false
+	if not cfg.is_empty() and map.tile_set != null and _level.gfx_set_of(map.tile_set) == 0:
+		var tiles: Array = cfg.tiles
+		var first_burst := tiles.find(int(cfg.burst))
+		var step := -1
+		for cell in map.get_used_cells():
+			var at := map.get_cell_atlas_coords(cell)
+			var i := tiles.find(at.y * _columns + at.x)
+			if i < 0:
+				continue
+			if i < first_burst:
+				step = maxi(step, i)
+			elif i == first_burst:
+				bursting = true
+		if step >= 0:
+			if step != _missile_step:
+				_missile_step = step
+				_missile_since = _clock
+			var along := (step + minf((_clock - _missile_since) / 3.0, 1.0)) / float(first_burst)
+			_missile = clampf(along, 0.0, 1.0)
+			var path: Array = cfg.path
+			_trail.push_front(Vector2(path[0], path[1]).lerp(Vector2(path[2], path[3]), _missile))
+		else:
+			_missile_step = -1
+			_missile = -1.0
+		if bursting and not _was_burst:
+			_start_burst(Vector2(cfg.path[2], cfg.path[3]))
+	_was_burst = bursting
+	if _missile < 0.0 and not _trail.is_empty():
+		_trail.pop_back()                                # the trail thins out behind it
+	while _trail.size() > 14:
+		_trail.pop_back()
+	for b in _burst:
+		b[1] += 1
+	_burst = _burst.filter(func(b): return b[1] < 40)
+	for e in _embers:
+		e[2] += 1
+		e[1] *= 0.97
+		e[1].y += 0.025
+		e[0] += e[1]
+	_embers = _embers.filter(func(e): return e[2] < e[3])
+	for s in _smoke:
+		s[2] += 1
+		if s[2] > 0:
+			s[0] += s[1]
+			s[1] *= 0.985
+	_smoke = _smoke.filter(func(s): return s[2] < s[3])
+
+
+func _start_burst(at: Vector2) -> void:
+	_burst.append([at, 0, randi() % 1000])
+	for k in 36:
+		var v := Vector2.from_angle(randf() * TAU) * randf_range(0.4, 2.2)
+		_embers.append([at, v, 0, randi_range(30, 75)])
+	for k in 9:
+		var off := Vector2(randf_range(-5, 5), randf_range(-4, 4))
+		_smoke.append([at + off, Vector2(randf_range(0.02, 0.12), randf_range(-0.08, 0.0)),
+			-randi_range(4, 16), randi_range(90, 150), randf_range(2.5, 4.5)])
+
+
+func _bayer4(x: int, y: int) -> float:
+	const M := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+	return (M[(y & 3) * 4 + (x & 3)] + 0.5) / 16.0
+
+
+func _hash_noise(x: int, y: int) -> float:
+	var n := (x * 374761393 + y * 668265263) & 0x7fffffff
+	n = ((n ^ (n >> 13)) * 1274126177) & 0x7fffffff
+	return float(n % 1000) / 1000.0
+
+
+func _draw_burst() -> void:
+	# the missile: a smoke trail, fire close behind, a white-hot head
+	for i in range(_trail.size() - 1, -1, -1):
+		var q: Vector2 = _trail[i]
+		var f := float(i) / 14.0
+		var c := Color(1, 0.95, 0.7)
+		if i >= 4:
+			c = Color(0.45, 0.43, 0.42, 0.55 * (1.0 - f))
+		elif i > 0:
+			c = Color(1, 0.55, 0.15, 1.0 - f)
+		draw_rect(Rect2(q.floor(), Vector2.ONE), c)
+	# smoke left by bursts: soft grey puffs, dithered, drifting, fading
+	for s in _smoke:
+		if s[2] < 0:
+			continue
+		var life: float = float(s[2]) / s[3]
+		var r: float = s[4] + life * 4.0
+		var fade: float = (1.0 - life) * minf(1.0, s[2] / 8.0) * 0.55
+		var p: Vector2 = s[0]
+		for y in range(int(-r), int(r) + 1):
+			for x in range(int(-r), int(r) + 1):
+				var d := Vector2(x, y).length() / r
+				if d > 1.0:
+					continue
+				var px := int(p.x) + x
+				var py := int(p.y) + y
+				if (1.0 - d) * fade * 1.6 < _bayer4(px, py):
+					continue
+				var g := 0.3 + 0.12 * (1.0 - d) - 0.08 * float(y) / r
+				draw_rect(Rect2(px, py, 1, 1), Color(g, g * 0.97, g * 0.95, 0.7))
+	# the fireball: ragged, white to yellow to orange to red as it swells and dies
+	for b in _burst:
+		var t: int = b[1]
+		var at: Vector2 = b[0]
+		var r := 2.0 + 9.0 * (1.0 - exp(-t / 5.0))
+		var heat := clampf(1.0 - t / 32.0, 0.0, 1.0)
+		for y in range(int(-r) - 1, int(r) + 2):
+			for x in range(int(-r) - 1, int(r) + 2):
+				var n := _hash_noise(x + b[2], y + (t >> 2))
+				var d := Vector2(x, y).length() / (r * (0.75 + 0.4 * n))
+				if d > 1.0:
+					continue
+				var px := int(at.x) + x
+				var py := int(at.y) + y
+				var hot := heat * (1.0 - d * 0.7) + 0.15 * n
+				if hot < 0.12 + _bayer4(px, py) * 0.25:
+					continue                                # it breaks up into holes as it dies
+				var c := Color(0.35, 0.12, 0.06)
+				if hot > 0.8:
+					c = Color(1, 1, 0.85)
+				elif hot > 0.6:
+					c = Color(1, 0.88, 0.35)
+				elif hot > 0.42:
+					c = Color(1, 0.55, 0.12)
+				elif hot > 0.28:
+					c = Color(0.8, 0.22, 0.06)
+				draw_rect(Rect2(px, py, 1, 1), c)
+	# embers falling away, flickering out
+	for e in _embers:
+		var life: float = float(e[2]) / e[3]
+		if randf() < life * 0.5:
+			continue
+		var c := Color(0.75, 0.25, 0.08)
+		if life < 0.3:
+			c = Color(1, 0.9, 0.5)
+		elif life < 0.7:
+			c = Color(1, 0.55, 0.15)
+		draw_rect(Rect2((e[0] as Vector2).floor(), Vector2.ONE), c)
+
+
+func _draw_burst_glow() -> void:
+	if not _trail.is_empty() and _missile >= 0.0:
+		var h: Vector2 = _trail[0]
+		for g in [4.0, 2.5]:
+			_glow.draw_circle(h + Vector2(0.5, 0.5), g, Color(1, 0.6, 0.2, 0.12))
+	for b in _burst:
+		var t: int = b[1]
+		var at: Vector2 = b[0]
+		var k := exp(-t / 8.0)
+		for g in [26.0, 20.0, 15.0, 10.0, 6.0]:            # soft and round
+			_glow.draw_circle(at, g, Color(1, 0.6, 0.25, 0.05 * k))
+		if t < 3:                                        # the flash lights the whole sky
+			_glow.draw_rect(Rect2(0, 0, 320, 160), Color(1, 0.75, 0.5, 0.12))

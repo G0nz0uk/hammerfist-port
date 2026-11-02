@@ -612,7 +612,9 @@ Screen numbers are the overlay's (1-based).
    green_floors; Debris._draw_tread, at the window's pixels): runs of the floor green
    (588d43), or the grey it is dithered with, 24+ map px long and no deeper than 12 (a
    green monitor is not a floor); lit front lip, shaded underside, diamond tread, plate
-   seams every 40 px with rivets, paint worn to metal, grit. Made again when tiles change.
+   seams every 40 px with rivets, paint worn to metal, grit. Made once per screen (was
+   rebuilt on every tile change: 8-47 ms, many times a second on level 4 - the owner saw
+   the slow-down); a changed cell whose floor pixels differ shows its own.
 6c. Done 2026-11-02 (owner to judge): the tank (level 4 screen 1) has a little texture
    (Actors._armoured): each patch of colour lit along its top, shaded along its bottom,
    mottled, scuffs and pits, dirtier towards the tracks.
@@ -621,8 +623,12 @@ Screen numbers are the overlay's (1-based).
    faint stars). Screen 1's sky "laser" (the C64's arc tiles 169-173) is now one strike
    (arcs.json strikes): a jagged bolt from the top of the sky to where the C64's lands,
    blue-white with a glow, branches, sparks where it lands, the sky flashing; the C64
-   zigzag rubbed out (NightSky draws the sky under arc tiles: Arcs.plain_of). Still to
-   do: "make the explosion better" - which one is not known yet (ask the owner).
+   zigzag rubbed out (NightSky draws the sky under arc tiles: Arcs.plain_of). The
+   explosion (owner's picture): screen 1's missile, C64 tiles 176-180 flying up from the
+   right edge, bursting in 181-185 at the top right (arcs.json sky_bursts). v2 covers
+   those tiles with the sky (plain_of) and draws a missile with a fire and smoke trail,
+   then a flash lighting the sky, a ragged fireball white -> yellow -> orange -> red
+   breaking up as it dies, embers falling away and smoke drifting off.
 7. Done 2026-11-02 (owner to judge): Lights.gloom, a multiply layer over the scenery
    (z 0: under the sprites; not over a night sky's open sky, NightSky.mask):
    - screens.json "night": screen -> [r, g, b]; level 4 screen 2 (index 1) is

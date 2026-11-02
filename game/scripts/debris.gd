@@ -1176,10 +1176,13 @@ func _rust_cell(tex: Texture2D, cell: Vector2i, now: Vector2i, was: int) -> Vari
 
 ## v2: the C64's flat green floors as worn tread plate (owner): screens.json
 ## green_floors. Any run of the floor green at least TREAD_RUN map pixels long is a
-## floor; it is drawn at the window's pixels (3 to a map pixel), made again whenever the
-## screen's tiles change (a door, something broken).
+## floor; it is drawn at the window's pixels (3 to a map pixel), made from the
+## screen's tiles as first seen. Made once per screen: where a cell's tile changes later
+## (an animation, a door, something broken) and its floor pixels with it, that cell
+## shows its own pixels instead (worked out once per cell and tile).
 var green_floors := []
-var _tread := {}               # screen -> [tile signature, Texture2D or null]
+var _tread := {}               # screen -> [first tiles, Texture2D or null, floor mask, {[cell, tile]: keep}]
+var _tread_floor := PackedByteArray()   # the floor mask _tread_texture found (map pixels)
 const TREAD_RUN := 24
 const TREAD_SUB := 3
 const TREAD_TALLEST := 12      # map pixels: green any deeper is something else
@@ -1187,15 +1190,49 @@ const SEAM_EVERY := 40         # map pixels between plates
 
 
 func _draw_tread() -> void:
-	var sig := PackedInt32Array()
+	var now := PackedInt32Array()
 	for cy in 5:
 		for cx in 10:
 			var at := map.get_cell_atlas_coords(Vector2i(cx, cy))
-			sig.append(at.x + at.y * 16)
-	if not _tread.has(screen) or _tread[screen][0] != sig:
-		_tread[screen] = [sig, _tread_texture()]
-	if _tread[screen][1] != null:
-		_art.draw_texture_rect(_tread[screen][1], Rect2(map.position, field.size), false)
+			now.append(at.x + at.y * 16)
+	if not _tread.has(screen):
+		var tex = _tread_texture()
+		_tread[screen] = [now, tex, _tread_floor, {}]
+	var t: Array = _tread[screen]
+	if t[1] == null:
+		return
+	if t[0] == now:
+		_art.draw_texture_rect(t[1], Rect2(map.position, field.size), false)
+		return
+	var s := float(TREAD_SUB)
+	for i in now.size():
+		var cell := Vector2i(i % 10, i / 10)
+		if now[i] != t[0][i]:
+			var key := [cell, now[i]]
+			if not t[3].has(key):
+				t[3][key] = _tread_keeps(cell, t[0][i], now[i], t[2])
+			if not t[3][key]:
+				continue
+		_art.draw_texture_rect_region(t[1], Rect2(map.position + Vector2(cell * 32), Vector2(32, 32)),
+			Rect2(Vector2(cell * 32) * s, Vector2(32, 32) * s))
+
+
+## Does the tread stay on `cell` with tile `now` in place of `was`: are its floor
+## pixels the same in both?
+func _tread_keeps(cell: Vector2i, was: int, now: int, floor: PackedByteArray) -> bool:
+	if now < 0:
+		return false
+	var atlas := _atlas(map.tile_set)
+	var a := Vector2i(was % 16, was / 16) * 32
+	var b := Vector2i(now % 16, now / 16) * 32
+	var w := int(field.size.x)
+	for y in 32:
+		for x in 32:
+			var p := cell * 32 + Vector2i(x, y)
+			if p.y * w + p.x < floor.size() and floor[p.y * w + p.x] == 1 \
+					and atlas.get_pixel(a.x + x, a.y + y) != atlas.get_pixel(b.x + x, b.y + y):
+				return false
+	return true
 
 
 ## 0..1, well scattered (grit and scratches on the tread).
@@ -1258,6 +1295,7 @@ func _tread_texture() -> Variant:
 				for j in range(y, end):
 					floor[j * w + x] = 0
 			y = end
+	_tread_floor = floor
 	if not any:
 		return null
 	var s := TREAD_SUB
