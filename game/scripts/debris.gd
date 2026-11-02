@@ -881,6 +881,8 @@ func _grime_texture() -> Texture2D:
 			elif not _wall_colour(c) or (screen in brown_only and c.r < c.b + 0.06):
 				continue
 			var deck := _floor_box(Vector2(x, y))
+			if deck.size.y <= 0.0 and rust.has(screen):
+				continue                                 # rusted walls: no grime, only the deck
 			if deck.size.y > 0.0:
 				var v := (y - deck.position.y) / maxf(deck.size.y - 1.0, 1.0)   # 0 back .. 1 front
 				var col := Color(DECK, 0.18 + 0.3 * v + 0.05 * fine.get_noise_2d(x, y))
@@ -1113,8 +1115,69 @@ func _monster_near(p: Vector2) -> float:
 	return 1.0 - minf(d, GRIME_REACH) / GRIME_REACH
 
 
+## v2: brown walls as rusted industrial panels (owner), made ahead by
+## tools/v2/rust_walls.py: screen -> [texture, the tiles it was made from (5 rows of 10)].
+## Where a tile has changed since (a lamp broken, an animation), that tile's changed
+## pixels show through: the rust only covers pixels still as they were.
+var rust := {}
+var _rust_cells := {}          # [screen, cell, tile] -> Texture2D of that cell, cut
+
+
+func _draw_rust() -> void:
+	var r: Array = rust[screen]
+	var tex: Texture2D = r[0]
+	var tiles: Array = r[1]
+	var changed := []
+	for cy in 5:
+		for cx in 10:
+			var at := map.get_cell_atlas_coords(Vector2i(cx, cy))
+			var was := int(tiles[cy][cx])
+			if at != Vector2i(was % 16, was / 16):
+				changed.append([cx, cy, at, was])
+	if changed.is_empty():
+		_art.draw_texture(tex, map.position)
+		return
+	var skip := {}
+	for c in changed:
+		skip[Vector2i(c[0], c[1])] = c
+	for cy in 5:
+		for cx in 10:
+			var cell := Vector2i(cx, cy)
+			var at := Rect2(cell * 32, Vector2(32, 32))
+			if not skip.has(cell):
+				_art.draw_texture_rect_region(tex, Rect2(map.position + at.position, at.size), at)
+				continue
+			var c: Array = skip[cell]
+			var key := [screen, cell, c[2]]
+			if not _rust_cells.has(key):
+				_rust_cells[key] = _rust_cell(tex, cell, c[2], c[3])
+			if _rust_cells[key] != null:
+				_art.draw_texture(_rust_cells[key], map.position + at.position)
+
+
+## The rust of one cell, clear where its tile's pixels differ from the tile it was made
+## from (none if the cell is empty now).
+func _rust_cell(tex: Texture2D, cell: Vector2i, now: Vector2i, was: int) -> Variant:
+	if now.x < 0:
+		return null
+	var atlas := _atlas(map.tile_set)
+	var img := tex.get_image().get_region(Rect2i(cell * 32, Vector2i(32, 32)))
+	img.convert(Image.FORMAT_RGBA8)
+	var old := Vector2i(was % 16, was / 16) * 32
+	var wall := [Color8(0x43, 0x39, 0x00), Color8(0x6f, 0x4f, 0x25), Color8(0x58, 0x8d, 0x43), Color.BLACK]
+	for y in 32:
+		for x in 32:
+			var c := atlas.get_pixel(now.x * 32 + x, now.y * 32 + y)
+			# still wall (its browns, black, the green dots): the rust stays; else it shows
+			if c != atlas.get_pixel(old.x + x, old.y + y) and (c.a < 0.5 or not c in wall):
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+	return ImageTexture.create_from_image(img)
+
+
 func _draw_spots() -> void:
-	if screen in panels and Smooth.enabled and map != null:
+	if rust.has(screen) and Smooth.enabled and map != null:
+		_draw_rust()
+	elif screen in panels and Smooth.enabled and map != null:
 		if not _panel_art.has(screen):
 			_panel_art[screen] = _panel_texture()
 		_art.draw_texture(_panel_art[screen], map.position)

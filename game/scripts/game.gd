@@ -139,6 +139,11 @@ func _ready() -> void:
 		debris.monster[int(k)] = Rect2(0, 0, 320, 160)
 		debris.brown_only.append(int(k))
 	debris.panels = v2_screens.get("panels", []).map(func(v): return int(v))
+	if v2_screens.has("rust"):                 # rusted panel walls (tools/v2/rust_walls.py)
+		var made: Dictionary = JSON.parse_string(
+			FileAccess.get_file_as_string("res://v2/rust/rust.json")).get(level.name, {})
+		for k in made:
+			debris.rust[int(k)] = [load("res://v2/rust/%s_%s.png" % [level.name, k]), made[k]]
 	var decks: Dictionary = v2_screens.get("floors", {})
 	for k in decks:
 		debris.decks[int(k)] = decks[k]

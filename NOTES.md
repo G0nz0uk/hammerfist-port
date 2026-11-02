@@ -572,11 +572,20 @@ Screen numbers are the overlay's (1-based).
    fill uses packed arrays, and a fill that finds no panel marks every pixel it
    reached (`dead`) so it is not tried again from each of them. The grime (screen 2's
    weathering, brown walls) takes 60-80 ms: left as it is.
-3. Brown walls of level 4 screens 3 and 4: the owner wants them REDESIGNED FROM
-   SCRATCH as good pixel art; the crisp redraw of the C64 panels (screens.json panels)
-   is not it. Grime there was disliked too (removed).
-   Owner (later): make the brown wall textures MORE DETAILED (applies to the brown
-   walls generally: level 1 screens 4, 5 and level 4 screens 3, 4, 7).
+3. Brown walls, done 2026-11-02 (owner to judge): the owner chose "rusted industrial
+   panels", laid out freely. tools/v2/rust_walls.py (run: python tools/v2/rust_walls.py
+   game, then import in Godot) bakes game/v2/rust/<level>_<screen>.png from the
+   screens' tiles inside screens.json "rust" boxes (map pixels): the browns (433900,
+   6f4f25) with lattice/slat gaps closed (5x5), thin trim left out (opening 9x9),
+   green dots taken in; staggered plates (seam, bevel lit top left, rivet rows), rust
+   (threshold RUST_T, 0.72: about 20-30%) low down and round rivets, flaking edges,
+   streaks, scratches, vents and hatches; a dark rim against what is not wall; darker
+   where the C64 wall was the dark brown. Debris._draw_rust draws it instead of the
+   panels / grime (decks kept, level 4 screen 7); a tile changed since (rust.json has
+   the tiles it was made from) shows its pixels that are no longer wall colour. On:
+   level 1 screens 4, 5 and level 4 screens 3, 4, 7 (1-based). Possible follow-up: on
+   level 4 screen 3 the machine at the right becomes a block of C64 lattice when
+   switched (not wall before, so not rusted).
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection
