@@ -607,6 +607,13 @@ Screen numbers are the overlay's (1-based).
    The dark room behind (screens 3, 4) is Lair's "deep" hall going back. Level 4's
    yellow blobs ($84B3, $86E2) shaded (Actors._shade_frame): the black between their
    stripes inside them is a dark rounded body, lit from above, a rim, a glint.
+   TODO next session (owner, 2026-11-02, "fix tomorrow"): (a) the damp has straight
+   hard lines where it stops: at the foot of the upper wall (map y 63, the rail line)
+   and in the patches between the rails (box [0,56,*,82]: those pixels count as the
+   lower band's, so they are dry under a wet band) - the darker brown should blend
+   downwards, no straight edges; (b) level 4 screens 3 and 4 plain walls a few tones
+   darker again (paint_plain base, now 110, 80, 48). Rebake: python
+   tools/v2/rust_walls.py game, then import.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection
