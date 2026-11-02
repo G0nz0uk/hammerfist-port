@@ -881,8 +881,6 @@ func _grime_texture() -> Texture2D:
 			elif not _wall_colour(c) or (screen in brown_only and c.r < c.b + 0.06):
 				continue
 			var deck := _floor_box(Vector2(x, y))
-			if deck.size.y <= 0.0 and rust.has(screen):
-				continue                                 # rusted walls: no grime, only the deck
 			if deck.size.y > 0.0:
 				var v := (y - deck.position.y) / maxf(deck.size.y - 1.0, 1.0)   # 0 back .. 1 front
 				var col := Color(DECK, 0.18 + 0.3 * v + 0.05 * fine.get_noise_2d(x, y))
@@ -1174,10 +1172,162 @@ func _rust_cell(tex: Texture2D, cell: Vector2i, now: Vector2i, was: int) -> Vari
 	return ImageTexture.create_from_image(img)
 
 
+## v2: the C64's flat green floors as worn tread plate (owner): screens.json
+## green_floors. Any run of the floor green at least TREAD_RUN map pixels long is a
+## floor; it is drawn at the window's pixels (3 to a map pixel), made again whenever the
+## screen's tiles change (a door, something broken).
+var green_floors := []
+var _tread := {}               # screen -> [tile signature, Texture2D or null]
+const TREAD_RUN := 24
+const TREAD_SUB := 3
+const TREAD_TALLEST := 12      # map pixels: green any deeper is something else
+const SEAM_EVERY := 40         # map pixels between plates
+
+
+func _draw_tread() -> void:
+	var sig := PackedInt32Array()
+	for cy in 5:
+		for cx in 10:
+			var at := map.get_cell_atlas_coords(Vector2i(cx, cy))
+			sig.append(at.x + at.y * 16)
+	if not _tread.has(screen) or _tread[screen][0] != sig:
+		_tread[screen] = [sig, _tread_texture()]
+	if _tread[screen][1] != null:
+		_art.draw_texture_rect(_tread[screen][1], Rect2(map.position, field.size), false)
+
+
+## 0..1, well scattered (grit and scratches on the tread).
+func _speck(x: int, y: int) -> float:
+	var n := (x * 374761393 + y * 668265263 + screen * 982451653) & 0x7fffffff
+	n = ((n ^ (n >> 13)) * 1274126177) & 0x7fffffff
+	return float(n % 10000) / 10000.0
+
+
+func _tread_texture() -> Variant:
+	var src := _scene_image()
+	src.convert(Image.FORMAT_RGBA8)
+	var w := src.get_width()
+	var h := src.get_height()
+	var green := Color8(0x58, 0x8d, 0x43)
+	var floor := PackedByteArray()
+	floor.resize(w * h)
+	var any := false
+	# the green, or the grey it is dithered with on the bigger floors
+	var kind := PackedByteArray()                    # 2 green, 1 a grey, 0 neither
+	kind.resize(w * h)
+	for y in h:
+		for x in w:
+			var c := src.get_pixel(x, y)
+			if c.is_equal_approx(green):
+				kind[y * w + x] = 2
+			elif c.a > 0.5 and c.s < 0.15 and c.v > 0.25 and c.v < 0.75:
+				kind[y * w + x] = 1
+	for y in h:
+		var x := 0
+		while x < w:
+			if kind[y * w + x] != 2:
+				x += 1
+				continue
+			var end := x                             # to the last green with no gap of grey
+			var greens := 0                          # longer than a dither's
+			var i := x
+			while i < w and kind[y * w + i] != 0:
+				if kind[y * w + i] == 2:
+					greens += 1
+					end = i + 1
+				elif i - end >= 4:
+					break
+				i += 1
+			if end - x >= TREAD_RUN and greens * 5 >= (end - x) * 2:
+				any = true
+				for j in range(x, end):
+					floor[y * w + j] = 1
+			x = maxi(end, x + 1)
+	for x in w:                                      # taller than a floor: a screen, a panel
+		var y := 0
+		while y < h:
+			if floor[y * w + x] == 0:
+				y += 1
+				continue
+			var end := y
+			while end < h and floor[end * w + x] == 1:
+				end += 1
+			if end - y > TREAD_TALLEST:
+				for j in range(y, end):
+					floor[j * w + x] = 0
+			y = end
+	if not any:
+		return null
+	var s := TREAD_SUB
+	var img := Image.create_empty(w * s, h * s, false, Image.FORMAT_RGBA8)
+	var wear := FastNoiseLite.new()
+	wear.seed = screen * 131 + 7
+	wear.frequency = 0.035
+	wear.fractal_octaves = 3
+	var dark := Color8(34, 60, 28)
+	var low := Color8(62, 102, 48)
+	var lit := Color8(122, 172, 88)
+	var top := Color8(170, 212, 128)
+	var metal := Color8(128, 132, 116)
+	for y in h:
+		for x in w:
+			if floor[y * w + x] == 0:
+				continue
+			var t := 0                                   # rows of floor above this one
+			while y - t - 1 >= 0 and floor[(y - t - 1) * w + x] == 1:
+				t += 1
+			var b := 0                                   # and below it
+			while y + b + 1 < h and floor[(y + b + 1) * w + x] == 1:
+				b += 1
+			var left := x
+			while left > 0 and floor[y * w + left - 1] == 1:
+				left -= 1
+			var along := x - left                        # map pixels from the run's start
+			for sy in s:
+				for sx in s:
+					var px := x * s + sx
+					var py := y * s + sy
+					var c := green
+					if t == 0 and sy == 0:
+						c = top                              # the front lip, catching light
+					elif t == 0:
+						c = lit
+					elif b == 0 and t >= 2:
+						c = dark if sy == s - 1 else low     # its underside, in shadow
+					else:
+						# diamond tread: short raised ridges, / and \ in turn
+						var u := px % 6
+						var v := py % 6
+						var flip := ((px / 6) + (py / 6)) % 2 == 1
+						var ru := (5 - u) if flip else u
+						if u >= 1 and u <= 4 and ru == v:
+							c = lit
+						elif u >= 1 and u <= 4 and ru == v - 1:
+							c = low
+						c = c.darkened(0.12 * float(t) / maxf(t + b, 1.0))   # dirtier at the back
+					var seam := along % SEAM_EVERY
+					if along >= 4 and seam == 0:
+						if sx == 0:
+							c = dark                             # where two plates meet
+						elif sx == 1:
+							c = c.lightened(0.12)
+					elif t > 0 and b > 0 and seam == 2 and sx == 1 and sy == 1:
+						c = top                                  # a rivet beside the seam
+					if t > 0:
+						var n := wear.get_noise_2d(px * 0.5, py)
+						if n > 0.3:                              # the paint worn to bare metal
+							c = c.lerp(metal, clampf((n - 0.3) * 3.0, 0.0, 0.6))
+					var speck := _speck(px, py)
+					if speck > 0.95:
+						c = c.darkened(0.3)                      # grit
+					elif speck < 0.015:
+						c = c.lightened(0.2)                     # a scratch catching the light
+					img.set_pixel(px, py, c)
+	return ImageTexture.create_from_image(img)
+
+
 func _draw_spots() -> void:
-	if rust.has(screen) and Smooth.enabled and map != null:
-		_draw_rust()
-	elif screen in panels and Smooth.enabled and map != null:
+	if screen in panels and Smooth.enabled and map != null:
 		if not _panel_art.has(screen):
 			_panel_art[screen] = _panel_texture()
 		_art.draw_texture(_panel_art[screen], map.position)
@@ -1185,6 +1335,10 @@ func _draw_spots() -> void:
 		if not _grime.has(screen):
 			_grime[screen] = _grime_texture()
 		_art.draw_texture(_grime[screen], map.position)
+	if rust.has(screen) and Smooth.enabled and map != null:
+		_draw_rust()                                     # stains and flaking over the wall
+	if screen in green_floors and Smooth.enabled and map != null:
+		_draw_tread()
 	_draw_stains()
 	_draw_dents()
 	_draw_cracks()

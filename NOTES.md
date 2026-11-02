@@ -586,6 +586,12 @@ Screen numbers are the overlay's (1-based).
    level 1 screens 4, 5 and level 4 screens 3, 4, 7 (1-based). Possible follow-up: on
    level 4 screen 3 the machine at the right becomes a block of C64 lattice when
    switched (not wall before, so not rusted).
+   Redone the same day (owner: "like the grey walls, a subtle texture, in brown", with
+   photos of flaking paint and rusted sheet): rust_walls.py's paint_worn (default;
+   RUST_STYLE=plates for the plates) bakes a see-through layer over the wall's own v2
+   look (level 4's crisp panels, level 1's grime, both back): mottled stains, rust
+   streaks drawn out down the wall, and patches flaked to rust (PEEL_T 0.74) with a lit
+   lip above, shade below and drips. Owner thinking it over.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection
@@ -598,6 +604,18 @@ Screen numbers are the overlay's (1-based).
    not come through: ask again if the eyes are still not right) and wire pulses;
    level 4 screen 6's calmer machine damage; level 4 screen 2's weathered buildings.
 6. Never change level 1 screen 1 in bulk changes (owner).
+6a. Done 2026-11-02 (owner to judge): green floors as worn tread plate (screens.json
+   green_floors; Debris._draw_tread, at the window's pixels): runs of the floor green
+   (588d43), or the grey it is dithered with, 24+ map px long and no deeper than 12 (a
+   green monitor is not a floor); lit front lip, shaded underside, diamond tread, plate
+   seams every 40 px with rivets, paint worn to metal, grit. Made again when tiles change.
+6b. Done 2026-11-02 (owner to judge): level 4 screens 1, 2 city light pollution
+   (screens.json city_glow -> NightSky: a sodium glow low in the sky, uneven, washing out
+   faint stars). Screen 1's sky "laser" (the C64's arc tiles 169-173) is now one strike
+   (arcs.json strikes): a jagged bolt from the top of the sky to where the C64's lands,
+   blue-white with a glow, branches, sparks where it lands, the sky flashing; the C64
+   zigzag rubbed out (NightSky draws the sky under arc tiles: Arcs.plain_of). Still to
+   do: "make the explosion better" - which one is not known yet (ask the owner).
 7. Done 2026-11-02 (owner to judge): Lights.gloom, a multiply layer over the scenery
    (z 0: under the sprites; not over a night sky's open sky, NightSky.mask):
    - screens.json "night": screen -> [r, g, b]; level 4 screen 2 (index 1) is

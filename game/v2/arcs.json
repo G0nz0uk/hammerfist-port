@@ -1,4 +1,6 @@
 {
+	"_strikes": "level -> screens whose arcs are one strike from the sky: drawn as a single bolt, thick and bright, with branches, a flash over the sky and sparks where it lands.",
+	"strikes": {"level4": [0]},
 	"_about": "v2: electric arcs. level -> tile id of a C64 arc frame -> the plain tile it is drawn on. Where the two differ in bright, thin shapes, those are the arcs: v2 rubs them out and draws its own bolts between the same ends.",
 	"level1": {
 		"65": 15, "67": 15, "69": 15,

@@ -147,10 +147,14 @@ func _ready() -> void:
 			FileAccess.get_file_as_string("res://v2/rust/rust.json")).get(level.name, {})
 		for k in made:
 			debris.rust[int(k)] = [load("res://v2/rust/%s_%s.png" % [level.name, k]), made[k]]
+	var glows: Dictionary = v2_screens.get("city_glow", {})
+	for k in glows:                            # light pollution from the city on the sky
+		sky.city_glow[int(k)] = glows[k]
 	var nights: Dictionary = v2_screens.get("night", {})
 	for k in nights:                           # night screens: the scenery tinted darker
 		var c: Array = nights[k]
 		lights.night[int(k)] = Color(c[0], c[1], c[2])
+	debris.green_floors = v2_screens.get("green_floors", []).map(func(v): return int(v))
 	var decks: Dictionary = v2_screens.get("floors", {})
 	for k in decks:
 		debris.decks[int(k)] = decks[k]
@@ -166,6 +170,7 @@ func _ready() -> void:
 	player.struck.connect(debris.machine_struck)
 	player.shot_at.connect(debris.shot_at)
 	arcs.debris = debris
+	sky.plain = arcs.plain_of
 	arcs.map = map
 	player.struck.connect(arcs.struck)
 	lights.dark = arcs.is_dark

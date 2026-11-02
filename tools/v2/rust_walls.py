@@ -11,6 +11,9 @@ else (a door, a window, a lamp) it gets a dark rim. The C64's two browns are kep
 light and shade: the plates are darker where its wall was the dark brown.
 Square pixels, at the map's 320 x 160.
 
+The owner then chose a subtler look (paint_worn, the default): the wall keeps its own
+shapes, with mottling, rust streaks and flaked patches; RUST_STYLE=plates for the plates.
+
 Usage: python tools/v2/rust_walls.py game
 Writes game/v2/rust/<level>_<screen>.png and game/v2/rust/rust.json:
 {"<level>": {"<screen>": [[tile, ...] x 10] x 5}} - the tiles it was made from, so the
@@ -316,6 +319,78 @@ def paint(level, n, img, boxes):
     return out
 
 
+def paint_worn(level, n, img, boxes):
+    """The owner's second look (2026-11-02): the wall keeps its own shapes and v2 look,
+    as the grey walls do, with a subtle see-through texture over them: mottled, faint rust streaks
+    running down (photo: rusted sheet), and here and there a patch where the paint has
+    flaked off to rust, a lit lip above it, shade below, a drip or two running down."""
+    seed = int(level.replace("level", "")) * 100 + n
+    px = img.load()
+    out = Image.new("RGBA", (W, H))
+    o = out.load()
+    inbox = [[0] * W for _ in range(H)]
+    for x0, y0, x1, y1 in boxes:
+        for y in range(max(0, y0), min(H, y1)):
+            for x in range(max(0, x0), min(W, x1)):
+                inbox[y][x] = 1
+    col = [[px[x, y][:3] if px[x, y][3] else BLACK for x in range(W)] for y in range(H)]
+    brown = [[1 if inbox[y][x] and col[y][x] in BROWN else 0 for x in range(W)] for y in range(H)]
+    T = float(os.environ.get("PEEL_T", 0.74))               # flaked off above this
+
+    peel = {}
+
+    def peel_at(x, y):
+        if (x, y) not in peel:
+            r = fbm(x * 0.07, y * 0.085, seed + 7)
+            r += 0.22 * fbm(x * 0.3, y * 0.3, seed + 13, 2)
+            peel[(x, y)] = r / 1.22 + 0.06
+        return peel[(x, y)]
+
+    for y in range(H):
+        for x in range(W):
+            if not brown[y][x]:
+                continue
+            base = col[y][x]
+            b = BAYER[y & 3][x & 3] / 16.0
+            # a see-through layer over the wall's own v2 look (its panels, its grime):
+            # mottled stains, rust streaks running down, flaked patches
+            m = (fbm(x * 0.05, y * 0.05, seed + 3) - 0.5) * 2.0 + (h(seed, 40, x, y) - 0.5) * 0.3
+            streak = fbm(x * 0.45, y * 0.025, seed + 21, 3)
+            s = max(0.0, streak - 0.5) * 2.5
+            c = None
+            r = peel_at(x, y)
+            if r > T:
+                k = (r - T) / 0.16
+                c = RUST[max(0, min(4, int(math.floor(1 + k * 3 + b - 0.5))))] + (255,)
+                if h(seed, 41, x, y) < 0.08:
+                    c = RUST[0] + (255,)                       # pits
+            elif y + 1 < H and brown[y + 1][x] and peel_at(x, y + 1) > T:
+                c = (235, 205, 150, 110)                       # the paint's lip, lit
+            elif y > 0 and brown[y - 1][x] and peel_at(x, y - 1) > T:
+                c = (0, 0, 0, 150)                             # its shadow
+            else:
+                if h(seed, 20, x) < 0.4:                       # drips from a flaked patch
+                    for up in range(2, 16):
+                        yy = y - up
+                        if yy < 0 or not brown[yy][x]:
+                            break
+                        if peel_at(x, yy) > T + 0.04:
+                            if b > up / 16.0:
+                                c = RUST[1] + (200 if up < 7 else 120,)
+                            break
+            if c is None and s > 0.12:
+                a = math.floor(min(1.0, s) * 4 + b) / 4 * 0.42  # a streak of rust colour
+                if a > 0:
+                    c = RUST[2] + (int(a * 255),)
+            if c is None:
+                a = math.floor(abs(m) * 0.5 * 4 + b) / 4 * 0.32
+                if a > 0:
+                    c = ((12, 8, 2) if m < 0 else (200, 170, 120)) + (int(a * 255),)
+            if c is not None:
+                o[x, y] = c
+    return out
+
+
 def main():
     screens = json.load(open(f"{G}/v2/screens.json"))
     os.makedirs(f"{G}/v2/rust", exist_ok=True)
@@ -326,7 +401,7 @@ def main():
         for k, boxes in v["rust"].items():
             n = int(k)
             img, tiles = screen_image(level, n)
-            paint(level, n, img, boxes).save(f"{G}/v2/rust/{level}_{n}.png")
+            (paint if os.environ.get("RUST_STYLE") == "plates" else paint_worn)(level, n, img, boxes).save(f"{G}/v2/rust/{level}_{n}.png")
             made.setdefault(level, {})[k] = tiles
             print(level, n)
     json.dump(made, open(f"{G}/v2/rust/rust.json", "w"))

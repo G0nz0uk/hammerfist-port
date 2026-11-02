@@ -33,6 +33,11 @@ var _sparks := []           # flying sparks: [position, velocity, age]
 var _pops := []             # secondary explosions still to come: [frame, position]
 var _flashes := []          # explosions going off: [position, age]
 var debris: Debris
+## Screens whose arcs are one strike down from the sky (arcs.json "strikes"): one bolt
+## from the top of the sky to where the C64's lands, thick, blue-white, branching.
+var _strike_screens := []
+var _strike := []           # [main path, [branch paths]], made afresh now and then
+var _strike_age := 0
 var map: TileMapLayer
 ## While a bolt crackles, the shadows (the dark parts of the scenery) flicker lighter, all
 ## over the playfield; what is lit stays as it is. No glare round the bolt (owner).
@@ -68,6 +73,7 @@ func setup(level: LevelData) -> void:
 	var engines: Dictionary = all.get("engines", {}).get(level.name, {})
 	for k in engines:
 		_engines[int(k)] = engines[k]
+	_strike_screens = all.get("strikes", {}).get(level.name, []).map(func(v): return int(v))
 	var tiles: Dictionary = all.get("pulse_tiles", {}).get(level.name, {})
 	for k in tiles:
 		_pulse_plain[LevelData.parse_tile_key(k)] = int(tiles[k])
@@ -109,6 +115,17 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	_rub_pulses(map, pulses)
 	if _clock % RESHAPE == 0 or _shapes.size() != _bolts.size():
 		_shapes = _bolts.map(func(b): return _shape(b[0]))
+	if _striking():
+		_strike_age += 1
+		if _strike.is_empty() or _clock % 5 == 0:
+			_strike = _strike_shape()
+		if _strike_age == 1 or randf() < 0.15:          # sparks where it lands
+			var at: Vector2 = _strike[0][-1]
+			for k in 6:
+				_sparks.append([at, Vector2(randf_range(-1.6, 1.6), randf_range(-2.0, -0.3)), 0])
+	else:
+		_strike_age = 0
+		_strike = []
 	queue_redraw()
 	_glow.queue_redraw()
 	_flash.queue_redraw()
@@ -206,6 +223,49 @@ func _walk(pixels: Array[Vector2i], from: Vector2i) -> Array:
 		at = best
 		path.append(Vector2(at) + Vector2(1.0, 0.5))
 	return path
+
+
+func _striking() -> bool:
+	return _screen in _strike_screens and not _bolts.is_empty()
+
+
+## The strike: from the top of the sky over the C64's bolt down to its lowest point, the
+## line between broken up by halving it again and again with a sideways jolt each time;
+## a few branches off it, down and away.
+func _strike_shape() -> Array:
+	var top := Vector2(0, 999)
+	var bottom := Vector2(0, -999)
+	for b in _bolts:
+		for q in b[0]:
+			if q.y < top.y:
+				top = q
+			if q.y > bottom.y:
+				bottom = q
+	top = Vector2(top.x + randf_range(-6, 6), 0)
+	var main := _jag(top, bottom, 22.0, 6)
+	var branches := []
+	for k in randi_range(2, 4):
+		var i := randi_range(2, maxi(2, main.size() * 3 / 4))
+		var from: Vector2 = main[i]
+		var side := -1.0 if randf() < 0.5 else 1.0
+		var to := from + Vector2(side * randf_range(8, 22), randf_range(8, 22))
+		branches.append(_jag(from, to, 7.0, 3))
+	return [main, branches]
+
+
+func _jag(a: Vector2, b: Vector2, jolt: float, depth: int) -> Array:
+	var pts := [a, b]
+	var j := jolt
+	for d in depth:
+		var next := [pts[0]]
+		for i in range(1, pts.size()):
+			var m: Vector2 = (pts[i - 1] + pts[i]) / 2.0
+			var n: Vector2 = (pts[i] - pts[i - 1]).orthogonal().normalized()
+			next.append(m + n * randf_range(-j, j))
+			next.append(pts[i])
+		pts = next
+		j *= 0.5
+	return pts.map(func(q): return q.floor() + Vector2(0.5, 0.5))
 
 
 ## The colours a bolt crackles in, picked afresh with each new shape.
@@ -361,6 +421,17 @@ func _draw() -> void:
 				var a := Vector2(x + 1 + side * 2, roundf(head))
 				var b := a + Vector2(side * randf_range(2, 4), randf_range(-3, 1)).round()
 				draw_line(a + Vector2(0.5, 0.5), b + Vector2(0.5, 0.5), Color(0.85, 0.95, 1.0), 1.0)
+	if _striking():
+		for b in _bolts:
+			for e in b[2]:                                 # rub out the C64 zigzags (the
+				if (e[1] as Color).v > 0.02:                # night sky covers them on black)
+					draw_rect(Rect2(e[0], Vector2.ONE), e[1])
+		var fade := 1.0 if _clock % 5 < 3 else 0.6          # it flickers as it re-forms
+		for br in _strike[1]:
+			_polyline(br, Vector2.ZERO, Color(0.7, 0.8, 1.0, 0.8 * fade))
+		_polyline(_strike[0], Vector2(1, 0), Color(0.75, 0.88, 1.0, fade))
+		_polyline(_strike[0], Vector2.ZERO, Color(1, 1, 1, fade))
+		return
 	for i in _bolts.size():
 		var b: Array = _bolts[i]
 		for e in b[2]:
@@ -382,6 +453,22 @@ func _draw_glow() -> void:
 				for g in [5, 3, 2]:
 					_glow.draw_rect(Rect2(float(pipe[0]) - 1 - g, head - 6 - g, 3 + g * 2, 8 + g * 2),
 						Color(0.6, 0.85, 1.0, 0.06))
+	if _striking():
+		var flick := 0.75 + 0.25 * randf()
+		var blue := Color(0.45, 0.6, 1.0)
+		for r in [3, 2, 1]:                                 # its glow, wider and fainter
+			for o in [Vector2(-r, 0), Vector2(r + 1, 0)]:
+				_polyline(_strike[0], o, Color(blue, 0.09 * flick * (4 - r)), _glow)
+		for br in _strike[1]:
+			_polyline(br, Vector2(1, 0), Color(blue, 0.15 * flick), _glow)
+		var at: Vector2 = _strike[0][-1]                    # the glow where it lands
+		for g in [10, 6, 3]:
+			_glow.draw_rect(Rect2(at - Vector2(g, g * 0.6), Vector2(g * 2, g * 1.2)),
+				Color(0.55, 0.7, 1.0, 0.07 * flick))
+		# the whole sky lights up a moment as it strikes, then less
+		var sky := 0.2 if _strike_age < 4 else 0.05 * flick
+		_glow.draw_rect(Rect2(0, 0, 320, 160), Color(0.35, 0.42, 0.6, sky))
+		return
 	for i in _bolts.size():
 		var b: Array = _bolts[i]
 		var shape: Array = _shapes[i] if i < _shapes.size() else [[], [], b[1]]
@@ -389,6 +476,15 @@ func _draw_glow() -> void:
 		var flick := 0.7 + 0.3 * randf()
 		for o in [Vector2(-1, 0), Vector2(1, 0)]:
 			_polyline(shape[0], o, Color(c, 0.18 * flick), _glow)
+
+
+## The tile the C64 draws its arc frame `at` (of tile set `ts`) on; `at` if not one.
+func plain_of(ts: TileSet, at: Vector2i) -> Vector2i:
+	var k = LevelData.tile_key(at.y * _columns + at.x, _level.gfx_set_of(ts))
+	if not _plain.has(k):
+		return at
+	var id: int = _plain[k]
+	return Vector2i(id % _columns, id / _columns)
 
 
 ## Is tile `at` of tile set `ts` one of the C64's arc frames?
