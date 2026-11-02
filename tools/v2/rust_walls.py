@@ -96,16 +96,23 @@ def erode(m, r):
     return out
 
 
-def screen_image(level, n):
+def screen_image(level, n, switched=False):
+    """The screen from its tiles; `switched`: with its switched tiles in (tile_overrides:
+    a machine turned to wall, a lamp out), the way the plain walls are painted, so the
+    wall is there when they switch; the game shows any tile still different as it is."""
     d = json.load(open(f"{G}/levels/{level}/level.json"))
     s = d["screens"][n]
     atlas = Image.open(f"{G}/levels/{level}/tiles_{s['palette']}.png").convert("RGBA")
     img = Image.new("RGBA", (W, H))
-    for cy, row in enumerate(s["tiles"][:5]):
+    tiles = [list(row[:10]) for row in s["tiles"][:5]]
+    if switched:
+        for o in s.get("tile_overrides", []):
+            tiles[o["row"]][o["col"]] = o["tile"]
+    for cy, row in enumerate(tiles):
         for cx, t in enumerate(row[:10]):
             img.paste(atlas.crop(((t % 16) * 32, (t // 16) * 32, (t % 16) * 32 + 32, (t // 16) * 32 + 32)),
                       (cx * 32, cy * 32))
-    return img, [row[:10] for row in s["tiles"][:5]]
+    return img, tiles
 
 
 def wall_mask(img, boxes):
@@ -403,7 +410,7 @@ def paint_plain(level, n, img, boxes):
     wall, tone, col = wall_mask(img, boxes)
     out = Image.new("RGBA", (W, H))
     o = out.load()
-    base = (124, 90, 54)
+    base = (110, 80, 48)                               # owner: a little darker
     damp_c = (70, 56, 40)
     for y in range(H):
         for x in range(W):
@@ -463,16 +470,20 @@ def main():
     screens = json.load(open(f"{G}/v2/screens.json"))
     os.makedirs(f"{G}/v2/rust", exist_ok=True)
     made = {}
+    strict = {}
     for level, v in screens.items():
         if not isinstance(v, dict) or "rust" not in v:
             continue
         for k, boxes in v["rust"].items():
             n = int(k)
-            img, tiles = screen_image(level, n)
             style = os.environ.get("RUST_STYLE") or v.get("rust_style", {}).get(k, "worn")
+            img, tiles = screen_image(level, n, style == "plain")
+            if style == "plain":
+                strict.setdefault(level, []).append(n)
             {"plates": paint, "plain": paint_plain}.get(style, paint_worn)(level, n, img, boxes).save(f"{G}/v2/rust/{level}_{n}.png")
             made.setdefault(level, {})[k] = tiles
             print(level, n)
+    made["_strict"] = strict          # level -> screens: a changed tile shows all its own pixels
     json.dump(made, open(f"{G}/v2/rust/rust.json", "w"))
 
 

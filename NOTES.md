@@ -595,7 +595,12 @@ Screen numbers are the overlay's (1-based).
    dark stains, the grime under it at half). Level 4 screens 3, 4 redrawn whole
    (screens.json rust_style "plain": paint_plain): plain brown, mottled, damp rising from
    the floor and seeping from the top with a darker tide line, rust streaks and spots, a
-   dark rim. The owner liked the city glow and the lightning bolt.
+   dark rim. The owner liked the city glow and the lightning bolt. Then: a little
+   darker (base 110, 80, 48); the lattice left between the rails and on the right of
+   screen 3 (the machine that turns to wall when switched) and screen 4's right strip
+   covered: the boxes widened, plain walls painted from the screen with its switched
+   tiles in (tile_overrides), and in the game a tile still different shows all its own
+   pixels (rust.json "_strict").
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection
@@ -608,7 +613,10 @@ Screen numbers are the overlay's (1-based).
    not come through: ask again if the eyes are still not right) and wire pulses;
    level 4 screen 6's calmer machine damage; level 4 screen 2's weathered buildings.
 6. Never change level 1 screen 1 in bulk changes (owner).
-6a. Done 2026-11-02 (owner to judge): green floors as worn tread plate (screens.json
+6a. Done 2026-11-02, then redone (owner: "make all the green floors like level 1 screen
+   1"): now the green mottled a step lighter / darker (80,129,61 / 96,153,73), paler
+   patches (118,168,106), faint cracks, darker towards the front, at map pixels. First
+   it was worn tread plate (screens.json
    green_floors; Debris._draw_tread, at the window's pixels): runs of the floor green
    (588d43), or the grey it is dithered with, 24+ map px long and no deeper than 12 (a
    green monitor is not a floor); lit front lip, shaded underside, diamond tread, plate

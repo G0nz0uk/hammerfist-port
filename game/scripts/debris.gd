@@ -1150,14 +1150,14 @@ func _draw_rust() -> void:
 			var c: Array = skip[cell]
 			var key := [screen, cell, c[2]]
 			if not _rust_cells.has(key):
-				_rust_cells[key] = _rust_cell(tex, cell, c[2], c[3])
+				_rust_cells[key] = _rust_cell(tex, cell, c[2], c[3], r.size() > 2 and r[2])
 			if _rust_cells[key] != null:
 				_art.draw_texture(_rust_cells[key], map.position + at.position)
 
 
 ## The rust of one cell, clear where its tile's pixels differ from the tile it was made
 ## from (none if the cell is empty now).
-func _rust_cell(tex: Texture2D, cell: Vector2i, now: Vector2i, was: int) -> Variant:
+func _rust_cell(tex: Texture2D, cell: Vector2i, now: Vector2i, was: int, strict := false) -> Variant:
 	if now.x < 0:
 		return null
 	var atlas := _atlas(map.tile_set)
@@ -1169,24 +1169,24 @@ func _rust_cell(tex: Texture2D, cell: Vector2i, now: Vector2i, was: int) -> Vari
 		for x in 32:
 			var c := atlas.get_pixel(now.x * 32 + x, now.y * 32 + y)
 			# still wall (its browns, black, the green dots): the rust stays; else it shows
-			if c != atlas.get_pixel(old.x + x, old.y + y) and (c.a < 0.5 or not c in wall):
+			# (strict, a plain wall painted over whole: every pixel that differs shows)
+			if c != atlas.get_pixel(old.x + x, old.y + y) and (strict or c.a < 0.5 or not c in wall):
 				img.set_pixel(x, y, Color(0, 0, 0, 0))
 	return ImageTexture.create_from_image(img)
 
 
-## v2: the C64's flat green floors as worn tread plate (owner): screens.json
+## v2: the C64's flat green floors as level 1's first screen's (owner; first a tread
+## plate, which the owner did not want): screens.json
 ## green_floors. Any run of the floor green at least TREAD_RUN map pixels long is a
-## floor; it is drawn at the window's pixels (3 to a map pixel), made from the
-## screen's tiles as first seen. Made once per screen: where a cell's tile changes later
+## floor; made from the screen's tiles as first seen. Made once per screen: where a cell's tile changes later
 ## (an animation, a door, something broken) and its floor pixels with it, that cell
 ## shows its own pixels instead (worked out once per cell and tile).
 var green_floors := []
 var _tread := {}               # screen -> [first tiles, Texture2D or null, floor mask, {[cell, tile]: keep}]
 var _tread_floor := PackedByteArray()   # the floor mask _tread_texture found (map pixels)
 const TREAD_RUN := 24
-const TREAD_SUB := 3
+const TREAD_SUB := 1
 const TREAD_TALLEST := 12      # map pixels: green any deeper is something else
-const SEAM_EVERY := 40         # map pixels between plates
 
 
 func _draw_tread() -> void:
@@ -1233,13 +1233,6 @@ func _tread_keeps(cell: Vector2i, was: int, now: int, floor: PackedByteArray) ->
 					and atlas.get_pixel(a.x + x, a.y + y) != atlas.get_pixel(b.x + x, b.y + y):
 				return false
 	return true
-
-
-## 0..1, well scattered (grit and scratches on the tread).
-func _speck(x: int, y: int) -> float:
-	var n := (x * 374761393 + y * 668265263 + screen * 982451653) & 0x7fffffff
-	n = ((n ^ (n >> 13)) * 1274126177) & 0x7fffffff
-	return float(n % 10000) / 10000.0
 
 
 func _tread_texture() -> Variant:
@@ -1298,17 +1291,24 @@ func _tread_texture() -> Variant:
 	_tread_floor = floor
 	if not any:
 		return null
-	var s := TREAD_SUB
-	var img := Image.create_empty(w * s, h * s, false, Image.FORMAT_RGBA8)
-	var wear := FastNoiseLite.new()
-	wear.seed = screen * 131 + 7
-	wear.frequency = 0.035
-	wear.fractal_octaves = 3
-	var dark := Color8(34, 60, 28)
-	var low := Color8(62, 102, 48)
-	var lit := Color8(122, 172, 88)
-	var top := Color8(170, 212, 128)
-	var metal := Color8(128, 132, 116)
+	# the look of level 1's first screen's floor (owner): the green, mottled a step
+	# lighter and darker, paler patches, faint cracks, a little darker towards the front
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	var mottle := FastNoiseLite.new()
+	mottle.seed = screen * 131 + 7
+	mottle.frequency = 0.09
+	mottle.fractal_octaves = 2
+	var patch := FastNoiseLite.new()
+	patch.seed = screen * 131 + 19
+	patch.frequency = 0.05
+	var crack := FastNoiseLite.new()
+	crack.seed = screen * 131 + 29
+	crack.frequency = 0.035
+	crack.fractal_octaves = 2
+	var dark := Color8(80, 129, 61)
+	var light := Color8(96, 153, 73)
+	var pale := Color8(118, 168, 106)
+	var bayer := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 	for y in h:
 		for x in w:
 			if floor[y * w + x] == 0:
@@ -1319,50 +1319,20 @@ func _tread_texture() -> Variant:
 			var b := 0                                   # and below it
 			while y + b + 1 < h and floor[(y + b + 1) * w + x] == 1:
 				b += 1
-			var left := x
-			while left > 0 and floor[y * w + left - 1] == 1:
-				left -= 1
-			var along := x - left                        # map pixels from the run's start
-			for sy in s:
-				for sx in s:
-					var px := x * s + sx
-					var py := y * s + sy
-					var c := green
-					if t == 0 and sy == 0:
-						c = top                              # the front lip, catching light
-					elif t == 0:
-						c = lit
-					elif b == 0 and t >= 2:
-						c = dark if sy == s - 1 else low     # its underside, in shadow
-					else:
-						# diamond tread: short raised ridges, / and \ in turn
-						var u := px % 6
-						var v := py % 6
-						var flip := ((px / 6) + (py / 6)) % 2 == 1
-						var ru := (5 - u) if flip else u
-						if u >= 1 and u <= 4 and ru == v:
-							c = lit
-						elif u >= 1 and u <= 4 and ru == v - 1:
-							c = low
-						c = c.darkened(0.12 * float(t) / maxf(t + b, 1.0))   # dirtier at the back
-					var seam := along % SEAM_EVERY
-					if along >= 4 and seam == 0:
-						if sx == 0:
-							c = dark                             # where two plates meet
-						elif sx == 1:
-							c = c.lightened(0.12)
-					elif t > 0 and b > 0 and seam == 2 and sx == 1 and sy == 1:
-						c = top                                  # a rivet beside the seam
-					if t > 0:
-						var n := wear.get_noise_2d(px * 0.5, py)
-						if n > 0.3:                              # the paint worn to bare metal
-							c = c.lerp(metal, clampf((n - 0.3) * 3.0, 0.0, 0.6))
-					var speck := _speck(px, py)
-					if speck > 0.95:
-						c = c.darkened(0.3)                      # grit
-					elif speck < 0.015:
-						c = c.lightened(0.2)                     # a scratch catching the light
-					img.set_pixel(px, py, c)
+			var d: float = (bayer[(y & 3) * 4 + ((x >> 1) & 3)] + 0.5) / 16.0 - 0.5
+			var m: float = mottle.get_noise_2d(x * 0.5, y) + d * 0.5
+			var c := green
+			if m < -0.22:
+				c = dark
+			elif m > 0.22:
+				c = light
+			if patch.get_noise_2d(x * 0.5, y * 1.4) + d * 0.3 > 0.42:
+				c = pale                                 # paler patches
+			if absf(crack.get_noise_2d(x * 0.6, y * 1.6)) < 0.018 and t > 0:
+				c = c.darkened(0.28)                     # a faint crack
+			var front := 1.0 - float(b) / maxf(t + b, 1.0) if t + b > 1 else 0.0
+			c = c.darkened(0.1 * front)                  # darker towards the front
+			img.set_pixel(x, y, c)
 	return ImageTexture.create_from_image(img)
 
 

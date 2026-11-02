@@ -143,10 +143,13 @@ func _ready() -> void:
 		debris.brown_only.append(int(k))
 	debris.panels = v2_screens.get("panels", []).map(func(v): return int(v))
 	if v2_screens.has("rust"):                 # rusted panel walls (tools/v2/rust_walls.py)
-		var made: Dictionary = JSON.parse_string(
-			FileAccess.get_file_as_string("res://v2/rust/rust.json")).get(level.name, {})
+		var all_made: Dictionary = JSON.parse_string(
+			FileAccess.get_file_as_string("res://v2/rust/rust.json"))
+		var made: Dictionary = all_made.get(level.name, {})
+		var strict: Array = all_made.get("_strict", {}).get(level.name, [])
 		for k in made:
-			debris.rust[int(k)] = [load("res://v2/rust/%s_%s.png" % [level.name, k]), made[k]]
+			debris.rust[int(k)] = [load("res://v2/rust/%s_%s.png" % [level.name, k]), made[k],
+				strict.has(float(k)) or strict.has(int(k))]
 	var glows: Dictionary = v2_screens.get("city_glow", {})
 	for k in glows:                            # light pollution from the city on the sky
 		sky.city_glow[int(k)] = glows[k]
