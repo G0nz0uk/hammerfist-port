@@ -927,40 +927,62 @@ func _panel_texture() -> Texture2D:
 	var w := int(field.size.x)
 	var h := int(field.size.y)
 	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
-	var colour := func(p: Vector2i) -> String:
-		return _scenery_at(map.position + Vector2(p)).to_html(false)
-	var seen := {}
+	# each pixel's panel colour: 1 or 2 (PANEL_RAMPS' keys in order), 0 if not a panel's
+	var names: Array = PANEL_RAMPS.keys()
+	var rgb := []                                      # their colours as 0xRRGGBB
+	for n in names:
+		rgb.append(Color.html(n).to_rgba32() >> 8)
+	var scene := _scene_image()
+	scene.convert(Image.FORMAT_RGBA8)
+	var data := scene.get_data()
+	var kind := PackedByteArray()
+	kind.resize(w * h)
+	for i in w * h:
+		var c := (data[i * 4] << 16) | (data[i * 4 + 1] << 8) | data[i * 4 + 2]
+		if c == rgb[0]:
+			kind[i] = 1
+		elif c == rgb[1]:
+			kind[i] = 2
+	var seen := PackedByteArray()
+	seen.resize(w * h)
+	var mark := PackedInt32Array()                     # which fill reached each pixel last
+	mark.resize(w * h)
+	var fill := [0]                                    # the last fill's number
+	var dead := PackedByteArray()                      # bit 0/1: no panel by fill 1/2 from here
+	dead.resize(w * h)
 	for y in h:
 		for x in w:
-			var seed := Vector2i(x, y)
-			if seen.has(seed) or not PANEL_RAMPS.has(colour.call(seed)):
+			var at := y * w + x
+			if seen[at] or kind[at] == 0:
 				continue
 			# the block: its panel colours joined up, bounded by black (the upper walls); if
 			# that runs on, only its own colour (the lower walls, panels bounded by olive)
-			var cells := _panel_fill(seed, w, h, func(q): return PANEL_RAMPS.has(colour.call(q)))
-			if cells.is_empty():
-				var mine: String = colour.call(seed)
-				cells = _panel_fill(seed, w, h, func(q): return colour.call(q) == mine)
+			var cells := PackedInt32Array()
+			if not dead[at] & 1:
+				cells = _panel_fill(at, w, h, kind, 0, mark, fill, dead)
+			if cells.is_empty() and not dead[at] & 2:
+				cells = _panel_fill(at, w, h, kind, kind[at], mark, fill, dead)
 			if cells.is_empty():
 				continue                                     # not a panel: left as it is
-			var on := {}
-			var lo := seed
-			var hi := seed
-			for p in cells:
-				on[p] = true
-				seen[p] = true
-				lo = lo.min(p)
-				hi = hi.max(p)
+			var id: int = fill[0]
+			var lo := Vector2i(w, h)
+			var hi := Vector2i(-1, -1)
+			var count := [0, 0, 0]
+			for i in cells:
+				seen[i] = 1
+				lo = lo.min(Vector2i(i % w, i / w))
+				hi = hi.max(Vector2i(i % w, i / w))
+				count[kind[i]] += 1
 			var size := hi - lo + Vector2i.ONE
-			# its main colour: the one most of it is (the C64's lit edge is the other)
-			var count := {}
-			for p in cells:
-				var k: String = colour.call(p)
-				count[k] = count.get(k, 0) + 1
-			var main: String = count.keys().reduce(func(a, b): return a if count[a] >= count[b] else b)
-			var ramp: Array = PANEL_RAMPS[main]
+			# its main colour: the one most of it is (the C64's lit edge is the other); on a
+			# tie, the colour it was found by
+			var main: int = kind[at]
+			if count[3 - main] > count[main]:
+				main = 3 - main
+			var ramp: Array = PANEL_RAMPS[names[main - 1]]
 			var tint := 0.06 * _hash(lo.x / 8, lo.y / 8, 7)  # panels differ a little
-			for p in cells:
+			for i in cells:
+				var p := Vector2i(i % w, i / w)
 				var e: Vector2i = p - lo
 				var c: Color = ramp[2]
 				if e.y == 0 or e.x == size.x - 1:
@@ -971,39 +993,72 @@ func _panel_texture() -> Texture2D:
 					c = ramp[1]                              # shaded edges
 				if e.y == size.y - 1 and e.x == 0:
 					c = ramp[0]
-				if e.y > 1 and not on.has(p + Vector2i.UP):
+				if e.y > 1 and mark[i - w] != id:
 					c = ramp[3]                              # the lip under the slot, lit
 				img.set_pixelv(p, c.lightened(tint) if tint > 0.0 else c.darkened(-tint))
 			for y2 in range(lo.y + 1, hi.y):                 # the slot: sunk in, deep
 				for x2 in range(lo.x + 1, hi.x):
-					if not on.has(Vector2i(x2, y2)):
+					if mark[y2 * w + x2] != id:
 						img.set_pixel(x2, y2, ramp[0].darkened(0.5))
 	return ImageTexture.create_from_image(img)
 
 
-## The pixels joined to `seed` that `ok` takes, if they make one panel (4 to 12 across
-## and down); none otherwise.
-func _panel_fill(seed: Vector2i, w: int, h: int, ok: Callable) -> Array:
-	var todo := [seed]
-	var cells := []
-	var got := {seed: true}
-	var lo := seed
-	var hi := seed
+## The pixels (y * w + x) joined to `seed` of panel colour `want` (0: either), if they
+## make one panel (4 to 12 across and down); none otherwise. Each fill takes the next
+## number in `fill[0]` and marks the pixels it reaches with it in `mark`. A fill that
+## finds no panel finds none from any pixel it reached either: they get `dead`'s bit for
+## it (bit 0 for either colour, bit 1 for its own).
+func _panel_fill(seed: int, w: int, h: int, kind: PackedByteArray, want: int,
+		mark: PackedInt32Array, fill: Array, dead: PackedByteArray) -> PackedInt32Array:
+	fill[0] += 1
+	var id: int = fill[0]
+	var todo := PackedInt32Array([seed])
+	var cells := PackedInt32Array()
+	mark[seed] = id
+	var lo := Vector2i(seed % w, seed / w)
+	var hi := lo
 	while not todo.is_empty():
-		var p: Vector2i = todo.pop_back()
-		cells.append(p)
-		lo = lo.min(p)
-		hi = hi.max(p)
+		var i: int = todo[todo.size() - 1]
+		todo.resize(todo.size() - 1)
+		cells.append(i)
+		var x := i % w
+		var y := i / w
+		lo = lo.min(Vector2i(x, y))
+		hi = hi.max(Vector2i(x, y))
 		if hi.x - lo.x > 11 or hi.y - lo.y > 11:
-			return []
-		for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-			var q: Vector2i = p + d
-			if q.x >= 0 and q.y >= 0 and q.x < w and q.y < h and not got.has(q) and ok.call(q):
-				got[q] = true
+			_panel_dead(cells, todo, dead, 2 if want else 1)
+			return PackedInt32Array()
+		for q in [i - 1 if x > 0 else -1, i + 1 if x < w - 1 else -1,
+				i - w if y > 0 else -1, i + w if y < h - 1 else -1]:
+			if q >= 0 and mark[q] != id and kind[q] != 0 and (want == 0 or kind[q] == want):
+				mark[q] = id
 				todo.append(q)
 	if hi.x - lo.x < 3 or hi.y - lo.y < 3:
-		return []
+		_panel_dead(cells, todo, dead, 2 if want else 1)
+		return PackedInt32Array()
 	return cells
+
+
+func _panel_dead(cells: PackedInt32Array, todo: PackedInt32Array, dead: PackedByteArray, bit: int) -> void:
+	for i in cells:
+		dead[i] |= bit
+	for i in todo:
+		dead[i] |= bit
+
+
+## The screen's scenery as one image (field-sized, map pixels), copied from its tiles;
+## clear where there are none: what `_scenery_at` gives, without a lookup per pixel.
+func _scene_image() -> Image:
+	var w := int(field.size.x)
+	var h := int(field.size.y)
+	var atlas := _atlas(map.tile_set)
+	var img := Image.create_empty(w, h, false, atlas.get_format())
+	for cy in ceili(h / 32.0):
+		for cx in ceili(w / 32.0):
+			var at := map.get_cell_atlas_coords(Vector2i(cx, cy))
+			if at.x >= 0:
+				img.blit_rect(atlas, Rect2i(at * 32, Vector2i(32, 32)), Vector2i(cx, cy) * 32)
+	return img
 
 
 func _floor_box(p: Vector2) -> Rect2:

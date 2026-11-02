@@ -561,17 +561,20 @@ Godot actor and level code reads tables from by address).
 
 ## Open issues (owner, 2026-11-01; pick up 2026-11-02)
 Screen numbers are the overlay's (1-based).
-1. CRASH: level 4 screens 2, 3 and 4 "keep crashing" in the owner's play. Not
-   reproduced yet: started directly on each screen (actors on) there is no error; not
-   yet tried walking from one screen into the next. Ask the owner for the editor's
-   Debugger tab error, or run the walk test: --level=4 --screen=1
-   --start=520,199,0,0,0 with right held (~600 frames). Suspects, all new 2026-11-01:
-   Debris weathered grime (screen 2), Debris._panel_texture (screens 3, 4), the
-   textures being made in _draw_spots on the screen change. (An earlier "crash" was a
-   parse error in debris.gd, `var e := p - lo`, fixed in e906b42.)
-2. SLOW: screen 3 takes ~3 s to load (Debris._panel_texture: flood fills with a
-   callable and _scenery_at per pixel). Make it fast (read the atlas once into an
-   Image / per-tile cache, plain loops), or precompute per tile set.
+1. CRASH: level 4 screens 2, 3 and 4 "keep crashing" in the owner's play. 2026-11-02:
+   no script error found. 24 runs of mixed play (walk, jump, punch, crouch; actors on)
+   from every entrance on screens 2-5 (--entrance=4..15), crossing 2->3->4, all clean.
+   Likely cause: the game froze ~2 s (more under the editor's debugger) building the
+   panel texture inside the draw on entering screens 3 and 4, which Windows can show
+   as "Not Responding". Fixed with item 2. OWNER TO CHECK; if it still crashes, ask
+   for the editor's Debugger tab error. (Walking in from screen 1 needs actors off:
+   the tank blocks; entrance 1 + right reaches screen 2, whose block needs a jump.)
+2. SLOW, fixed 2026-11-02: Debris._panel_texture 1.8-2.0 s -> 43-49 ms per screen,
+   output pixel-identical (compared as PNGs). The screen's tiles are copied once into
+   one image (_scene_image, blit_rect), panel colours read from its bytes, the flood
+   fill uses packed arrays, and a fill that finds no panel marks every pixel it
+   reached (`dead`) so it is not tried again from each of them. The grime (screen 2's
+   weathering, brown walls) takes 60-80 ms: left as it is.
 3. Brown walls of level 4 screens 3 and 4: the owner wants them REDESIGNED FROM
    SCRATCH as good pixel art; the crisp redraw of the C64 panels (screens.json panels)
    is not it. Grime there was disliked too (removed).
