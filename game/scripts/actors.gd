@@ -98,6 +98,8 @@ func tick() -> void:
 			a.present()
 			if a.ai_routine in VEHICLES.get(level.name, []):
 				_v2_vehicle(a)
+			elif a.ai_routine in SHADED.get(level.name, []):
+				_v2_shade(a)
 
 
 # --- spawning ($87D3, $A38F, $A920) ---
@@ -1469,6 +1471,96 @@ func draw_actor(a: Actor) -> void:
 	a.glide(clock, mirror)
 	if a.hit_time > 0:
 		a.hit_time -= 1
+
+
+## v2: creatures given light and shade (owner: level 4's yellow blobs "look better"):
+## the blob on its path ($84B3) and the dropper ($86E2).
+const SHADED := {"level4": [0x84B3, 0x86E2]}
+var _shaded := {}           # a frame -> it shaded
+
+
+func _v2_shade(a: Actor) -> void:
+	if not Smooth.enabled or not is_instance_valid(a.view) or a.state >= 0xF0:
+		return
+	for sp in a.view.get_children():
+		var s := sp as Sprite2D
+		if s != null and s.visible and s.texture != null:
+			s.texture = _shade_frame(s.texture)
+
+
+## Lit from above: each patch of one colour lighter along its top edge and darker along
+## its bottom, the whole a little lighter high up and darker low down, its rim against
+## the outside darkened, a glint where the light catches the top of a big patch.
+func _shade_frame(base: Texture2D) -> Texture2D:
+	if _shaded.has(base):
+		return _shaded[base]
+	var img := base.get_image()
+	img.convert(Image.FORMAT_RGBA8)
+	var out := img.duplicate() as Image
+	var h := img.get_height()
+	var w := img.get_width()
+	var used := img.get_used_rect()
+	# the black between its stripes inside it becomes its body, dark and rounded (the
+	# outline stays black): the C64's stripes read as ridges on a solid creature
+	var body := Color(0.24, 0.26, 0.08)
+	var solid := func(x: int, y: int) -> bool:
+		return x >= 0 and y >= 0 and x < w and y < h and img.get_pixel(x, y).a > 0.5
+	for y in range(used.position.y, used.end.y):
+		for x in range(used.position.x, used.end.x):
+			var c := img.get_pixel(x, y)
+			if c.a < 0.5 or c.v >= 0.12:
+				continue
+			var inside := true
+			for d in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1),
+					Vector2i(-2, 0), Vector2i(2, 0)]:
+				if not solid.call(x + d.x, y + d.y):
+					inside = false
+					break
+			if inside:
+				var hi := float(y - used.position.y) / maxf(used.size.y - 1, 1)
+				var across := absf(float(x - used.position.x) / maxf(used.size.x - 1, 1) - 0.45)
+				var k := clampf(1.25 - 0.6 * hi - 0.9 * across, 0.45, 1.25)
+				out.set_pixel(x, y, Color(body.r * k, body.g * k, body.b * k, c.a))
+	for y in range(used.position.y, used.end.y):
+		for x in range(used.position.x, used.end.x):
+			var c := img.get_pixel(x, y)
+			if c.a < 0.5 or c.v < 0.12:
+				continue
+			var up := img.get_pixel(x, y - 1) if y > 0 else Color.TRANSPARENT
+			var up2 := img.get_pixel(x, y - 2) if y > 1 else Color.TRANSPARENT
+			var down := img.get_pixel(x, y + 1) if y + 1 < h else Color.TRANSPARENT
+			var left := img.get_pixel(x - 1, y) if x > 0 else Color.TRANSPARENT
+			var right := img.get_pixel(x + 1, y) if x + 1 < w else Color.TRANSPARENT
+			var hi := float(y - used.position.y) / maxf(used.size.y - 1, 1)
+			var v := 1.08 - 0.2 * hi                         # lighter high up
+			if up.a < 0.5 or not up.is_equal_approx(c):
+				v += 0.2                                     # the patch's top, lit
+				if up2.a > 0.5 and not up2.is_equal_approx(c):
+					v -= 0.06
+			elif down.a < 0.5 or not down.is_equal_approx(c):
+				v -= 0.22                                    # its bottom, in shade
+			if left.a < 0.5 or right.a < 0.5 or down.a < 0.5:
+				v -= 0.12                                    # the rim
+			var o := c * v
+			o.a = c.a
+			out.set_pixel(x, y, o)
+	# a glint: the topmost pixel pair of the lightest colour, near the middle
+	var best := Vector2i(-1, -1)
+	var lightest := 0.0
+	for y in range(used.position.y, used.end.y):
+		for x in range(used.position.x + used.size.x / 4, used.end.x - used.size.x / 4):
+			var c := img.get_pixel(x, y)
+			if c.a > 0.5 and c.v > lightest + 0.05:
+				lightest = c.v
+				best = Vector2i(x, y)
+	if best.x >= 0 and best.y + 1 < h:
+		var g := img.get_pixel(best.x, best.y + 1)
+		if g.a > 0.5:
+			out.set_pixel(best.x, best.y + 1, g.lightened(0.55))
+	var tex := ImageTexture.create_from_image(out)
+	_shaded[base] = tex
+	_shaded[tex] = tex
+	return tex
 
 
 ## v2: vehicles (level 4 screen 0's tank, $A24A): the C64 slides one picture along. v2

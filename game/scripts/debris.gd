@@ -1229,7 +1229,7 @@ func _tread_keeps(cell: Vector2i, was: int, now: int, floor: PackedByteArray) ->
 	for y in 32:
 		for x in 32:
 			var p := cell * 32 + Vector2i(x, y)
-			if p.y * w + p.x < floor.size() and floor[p.y * w + p.x] == 1 \
+			if p.y * w + p.x < floor.size() and floor[p.y * w + p.x] != 0 \
 					and atlas.get_pixel(a.x + x, a.y + y) != atlas.get_pixel(b.x + x, b.y + y):
 				return false
 	return true
@@ -1244,19 +1244,32 @@ func _tread_texture() -> Variant:
 	var floor := PackedByteArray()
 	floor.resize(w * h)
 	var any := false
+	var red := Color8(0x68, 0x37, 0x2b)              # level 4's red floors too (owner)
 	# the green, or the grey it is dithered with on the bigger floors
-	var kind := PackedByteArray()                    # 2 green, 1 a grey, 0 neither
+	var kind := PackedByteArray()                    # 2 green, 1 a grey, 3 red, 0 none
 	kind.resize(w * h)
 	for y in h:
 		for x in w:
 			var c := src.get_pixel(x, y)
 			if c.is_equal_approx(green):
 				kind[y * w + x] = 2
+			elif c.is_equal_approx(red):
+				kind[y * w + x] = 3
 			elif c.a > 0.5 and c.s < 0.15 and c.v > 0.25 and c.v < 0.75:
 				kind[y * w + x] = 1
 	for y in h:
 		var x := 0
 		while x < w:
+			if kind[y * w + x] == 3:                     # a red floor: a run of the red
+				var e := x
+				while e < w and kind[y * w + e] == 3:
+					e += 1
+				if e - x >= TREAD_RUN:
+					any = true
+					for j in range(x, e):
+						floor[y * w + j] = 2
+				x = e
+				continue
 			if kind[y * w + x] != 2:
 				x += 1
 				continue
@@ -1282,7 +1295,7 @@ func _tread_texture() -> Variant:
 				y += 1
 				continue
 			var end := y
-			while end < h and floor[end * w + x] == 1:
+			while end < h and floor[end * w + x] != 0:
 				end += 1
 			if end - y > TREAD_TALLEST:
 				for j in range(y, end):
@@ -1305,29 +1318,30 @@ func _tread_texture() -> Variant:
 	crack.seed = screen * 131 + 29
 	crack.frequency = 0.035
 	crack.fractal_octaves = 2
-	var dark := Color8(80, 129, 61)
-	var light := Color8(96, 153, 73)
-	var pale := Color8(118, 168, 106)
+	# [base, darker, lighter, pale] for the green floors (1) and the red (2)
+	var ramps := [[], [green, Color8(80, 129, 61), Color8(96, 153, 73), Color8(118, 168, 106)],
+		[red, Color8(92, 48, 38), Color8(118, 64, 50), Color8(132, 82, 64)]]
 	var bayer := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 	for y in h:
 		for x in w:
 			if floor[y * w + x] == 0:
 				continue
 			var t := 0                                   # rows of floor above this one
-			while y - t - 1 >= 0 and floor[(y - t - 1) * w + x] == 1:
+			while y - t - 1 >= 0 and floor[(y - t - 1) * w + x] != 0:
 				t += 1
 			var b := 0                                   # and below it
-			while y + b + 1 < h and floor[(y + b + 1) * w + x] == 1:
+			while y + b + 1 < h and floor[(y + b + 1) * w + x] != 0:
 				b += 1
 			var d: float = (bayer[(y & 3) * 4 + ((x >> 1) & 3)] + 0.5) / 16.0 - 0.5
 			var m: float = mottle.get_noise_2d(x * 0.5, y) + d * 0.5
-			var c := green
+			var ramp: Array = ramps[floor[y * w + x]]
+			var c: Color = ramp[0]
 			if m < -0.22:
-				c = dark
+				c = ramp[1]
 			elif m > 0.22:
-				c = light
+				c = ramp[2]
 			if patch.get_noise_2d(x * 0.5, y * 1.4) + d * 0.3 > 0.42:
-				c = pale                                 # paler patches
+				c = ramp[3]                              # paler patches
 			if absf(crack.get_noise_2d(x * 0.6, y * 1.6)) < 0.018 and t > 0:
 				c = c.darkened(0.28)                     # a faint crack
 			var front := 1.0 - float(b) / maxf(t + b, 1.0) if t + b > 1 else 0.0

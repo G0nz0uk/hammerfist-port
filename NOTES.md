@@ -600,7 +600,13 @@ Screen numbers are the overlay's (1-based).
    screen 3 (the machine that turns to wall when switched) and screen 4's right strip
    covered: the boxes widened, plain walls painted from the screen with its switched
    tiles in (tile_overrides), and in the game a tile still different shows all its own
-   pixels (rust.json "_strict").
+   pixels (rust.json "_strict"). Then (owner drew it): damp only rising from the floor
+   (screens.json rust_floors: the map y of each band's floor), its tide line in long
+   slow waves up to about a third of the wall; one seed per level and x along the level
+   so the wall runs on between screens. Red floors (68372b) textured like the green.
+   The dark room behind (screens 3, 4) is Lair's "deep" hall going back. Level 4's
+   yellow blobs ($84B3, $86E2) shaded (Actors._shade_frame): the black between their
+   stripes inside them is a dark rounded body, lit from above, a rim, a glint.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection

@@ -403,52 +403,48 @@ def paint_plain(level, n, img, boxes):
     """Owner (2026-11-02), level 4 screens 3 and 4: the wall redrawn completely, plain
     brown, rusting and damp. The wall is found as for the plates (the lattice's gaps
     closed, trim left out) and painted over whole: a plain brown, mottled a little, damp
-    patches darker and cooler with a darker tide line round them (rising from the floor,
-    seeping from the top), rust streaks running down, a few spots of rust, and a dark rim
+    rising from the floor (owner: only from the floor) with a darker tide line, rust streaks running down, a few spots of rust, and a dark rim
     where it meets something else."""
-    seed = int(level.replace("level", "")) * 100 + n
+    # one seed for the level and x along the level (screen n's 320 pixels after n-1's), so
+    # the wall runs on from one screen to the next; damp measured from the floors
+    # (screens.json rust_floors: the map y each band of wall stands on), so it is level
+    # along a floor whatever is in front of the wall
+    seed = int(level.replace("level", "")) * 100
+    floors = sorted(json.load(open(f"{G}/v2/screens.json"))[level].get("rust_floors", {}).get(str(n), [H]))
     wall, tone, col = wall_mask(img, boxes)
     out = Image.new("RGBA", (W, H))
     o = out.load()
     base = (110, 80, 48)                               # owner: a little darker
     damp_c = (70, 56, 40)
     for y in range(H):
+        floor = next((f for f in floors if f > y), H)
+        above = floor - y                              # pixels up from the floor
         for x in range(W):
             if not wall[y][x]:
                 continue
+            X = x + n * W
             b = BAYER[y & 3][x & 3] / 16.0
-            # the wall's own run: from where it starts above to where it ends below
-            top = y
-            while top > 0 and wall[top - 1][x]:
-                top -= 1
-            bot = y
-            while bot + 1 < H and wall[bot + 1][x]:
-                bot += 1
-            depth = (y - top) / max(bot - top, 1)          # 0 its top .. 1 its foot
-            v = 1.0 + (fbm(x * 0.04, y * 0.05, seed + 3) - 0.5) * 0.22
-            v += (h(seed, 40, x, y) - 0.5) * 0.05
-            v += 0.05 * (1 - depth)                         # a little lighter high up
+            v = 1.0 + (fbm(X * 0.04, y * 0.05, seed + 3) - 0.5) * 0.22
+            v += (h(seed, 40, X, y) - 0.5) * 0.05
+            v += 0.05 * min(1.0, above / 50.0)              # a little lighter high up
             c = [ch * v for ch in base]
-            # damp: up from the floor and down from the top, ragged, with a tide line
-            rise = 0.22 + 0.25 * fbm(x * 0.06, 3.0, seed + 31)
-            seep = 0.12 + 0.22 * fbm(x * 0.05, 9.0, seed + 37) - 0.08
-            wet = fbm(x * 0.09, y * 0.09, seed + 41) * 0.15
-            d_up = (depth - (1 - rise)) + wet
-            d_dn = (seep - depth) + wet
-            d = max(d_up, d_dn)
+            # damp rising from the floor, ragged along it, with a darker tide line
+            # (owner drew it: up to a third of the wall or so, in long slow waves)
+            rise = 10 + 26 * fbm(X * 0.022, 3.0, seed + 31) + 5 * (fbm(X * 0.15, y * 0.1, seed + 41) - 0.5)
+            d = rise - above
             if d > 0:
-                k = min(1.0, d * 5)
+                k = min(1.0, d / 6.0)
                 k = math.floor(k * 4 + b) / 4
                 c = [a + (w - a) * k * 0.6 for a, w in zip(c, damp_c)]
-            elif d > -0.035:
+            elif d > -1.5:
                 c = [a * 0.8 for a in c]                    # the tide line, darker
             # rust streaks running down
-            s = max(0.0, fbm(x * 0.5, y * 0.02, seed + 21, 3) - 0.55) * 2.4
+            s = max(0.0, fbm(X * 0.5, y * 0.02, seed + 21, 3) - 0.55) * 2.4
             if s > 0.1:
                 k = math.floor(min(1.0, s) * 4 + b) / 4 * 0.45
                 c = [a + (r - a) * k for a, r in zip(c, RUST[2])]
             # spots of rust here and there
-            r = fbm(x * 0.12, y * 0.12, seed + 7) + 0.2 * fbm(x * 0.4, y * 0.4, seed + 13, 2)
+            r = fbm(X * 0.12, y * 0.12, seed + 7) + 0.2 * fbm(X * 0.4, y * 0.4, seed + 13, 2)
             if r > 0.86:
                 c = list(RUST[max(0, min(4, int(1 + (r - 0.86) * 20 + b - 0.5))) ])
             # the rim against what is not wall
