@@ -614,10 +614,11 @@ Screen numbers are the overlay's (1-based).
    downwards, no straight edges; (b) level 4 screens 3 and 4 plain walls a few tones
    darker again (paint_plain base, now 110, 80, 48). Rebake: python
    tools/v2/rust_walls.py game, then import.
-   (c) "these boxes look terrible" (owner, same day, no picture came through): most
-   likely the light blue-grey crates stacked at the bottom right of level 4 screen 3
-   (map about x 258-320, y 130-158, in front of the purple shutter) - confirm with the
-   owner, then redraw them properly (shaded boxes, edges, a little wear).
+   (c) "these boxes look terrible" (owner, confirmed with a picture): level 4 screen 3,
+   bottom right (map about x 258-320, y 105-158): the flat light blue crates with
+   stripes, the olive blocks stacked beside and on them (small square-slotted pieces),
+   in front of the purple shutter. Redraw them properly: shaded crates with lit tops
+   and edges, plank or panel lines, a little wear; the olive blocks as solid metal.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection
