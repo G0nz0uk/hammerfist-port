@@ -147,10 +147,29 @@ void fragment() {
 			// at night: near black and still, with the odd ripple: a short line of light
 			// here and there that drifts, brightens and fades, like a lake at night
 			col = own.rgb * 0.08 + vec3(0.01, 0.01, 0.03);
-			bool puddle = own.a < 0.81;   // a puddle is still: a star or two in it, slowly twinkling
-			float st = fract(sin(dot(p, vec2(41.3, 17.9))) * 43758.5453);
-			if (puddle && st > 0.992)
-				col = vec3(0.3, 0.32, 0.4) * (0.6 + 0.4 * sin(time * 0.7 + st * 90.0));
+			bool puddle = own.a < 0.81;   // a puddle is still: its stars hardly move
+			// the night sky's stars reflected (owner: the water should twinkle with the sky):
+			// the point mirrored above the surface, through NightSky's own star hash, so a
+			// reflection sits under a star of the sky; each glints on its own beat, smeared
+			// a pixel either way and shifted by the small ripples, fainter deeper down
+			int top = 0;
+			for (int k = 1; k <= 64; k++)
+				if (top == 0 && !same(texelFetch(full, ivec2(p) - ivec2(0, k), 0), water)) top = k;
+			float below = float(top > 0 ? top : 64);          // pixels under the surface
+			float sway = puddle ? 0.0 : floor(sin(p.y * 1.3 + time * 1.7) * 1.2 + 0.5);
+			vec2 m = vec2(p.x + sway, p.y - 2.0 * below + 1.0);
+			for (int dx = -1; dx <= 1; dx++) {
+				vec2 s = m + vec2(float(dx), 0.0);
+				float h = fract(sin(dot(s, vec2(127.1, 311.7))) * 43758.5453);
+				if (h < (puddle ? 0.03 : 0.022)) {
+					float b = 0.45 + 0.55 * fract(sin(dot(s + 17.0, vec2(127.1, 311.7))) * 43758.5453);
+					float beat = fract(sin(dot(s + 5.0, vec2(127.1, 311.7))) * 43758.5453);
+					float glint = pow(0.5 + 0.5 * sin(time * (puddle ? 1.2 : 3.0 + 5.0 * beat) + h * 900.0), 3.0);
+					b *= (0.2 + 1.1 * glint) * (dx == 0 ? 1.0 : 0.4 * glint);
+					b *= puddle ? 0.9 : clamp(1.0 - below / 80.0, 0.4, 1.0);
+					col = max(col, vec3(0.8, 0.84, 1.0) * floor(b * 6.0) / 6.0);
+				}
+			}
 			vec2 cell = vec2(28.0, 7.0);
 			for (int k = 0; k < (puddle ? 0 : 2); k++) {
 				vec2 q = p + vec2(float(k) * 14.0 + time * 1.5, float(k) * 3.0);

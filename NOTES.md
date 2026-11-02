@@ -581,7 +581,11 @@ Screen numbers are the overlay's (1-based).
    Owner (later): make the brown wall textures MORE DETAILED (applies to the brown
    walls generally: level 1 screens 4, 5 and level 4 screens 3, 4, 7).
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
-   (reflected stars glinting).
+   (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
+   mirrors each pixel above the surface through NightSky's star hash, so a reflection
+   sits under a star of the sky; each glints on its own beat, a pixel's smear either
+   way at its peak, swaying with small ripples on open water (still in the puddle),
+   fainter deeper down. Screen 2's night strip along the bottom gets it too.
 5. Owner to check: level 1 screen 5's green rivet dots are gone (their screenshot was
    probably from a game started before the change); level 4 screen 7's floor deck;
    level 4 screen 8 eyes (they drew red dots for where the eyes go, but the image did
