@@ -204,7 +204,7 @@ func _ready() -> void:
 	# picture (the tape reels on level 1 screen 1); sprites in front stay above (z 1)
 	(func():
 		# (and the wall's cracks, stains and soot over the windows and screens: glass cracks)
-		for n in [sky, ground.grass, water, water.frame, displays, arcs, debris.back, lights.gloom]:
+		for n in [sky, ground.grass, water, water.frame, displays, arcs, debris.back, lair.front, lights.gloom]:
 			n.get_parent().move_child(n, -1)
 		# and the collision lines (F2) and the labels over all of it
 		for n in [lines, $DevLabel, $Label]:

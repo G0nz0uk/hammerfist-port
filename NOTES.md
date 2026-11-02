@@ -608,8 +608,15 @@ Screen numbers are the overlay's (1-based).
      wrecked (Arcs dark) counts as out; smashed computer screens (Displays.broken())
      too. Checked by forcing every lamp out (level 1 screens 1, 3); not yet seen with a
      lamp really broken in play.
-8. Queued (owner, 2026-11-02): level 4 screen 8 (the last boss): the pillars should
-   look like chrome; the boss's green eyes should match the eyes in the status bar.
+8. Done 2026-11-02 (owner to judge), level 4 screen 8 (the last boss):
+   - the eyes as the status bar's face has them: a 5x2 slit in its green (6bc156), the
+     upper row's middle pair bright (95ff79), in a dark socket; the bright pair leans
+     towards the player, the lids shut to the lower row, flaring turns it all bright;
+     the green glow round them fainter.
+   - the pillars chrome (screens.json lair "chrome" boxes: shafts and capitals): banded
+     cylinder lit from the upper left, joints every 24 px, a glint sliding down. Lair's
+     front node now goes over LevelState's foreground copy (game.gd's deferred order),
+     which had covered its foreground colours.
 
 ## To do next (owner, 2026-10-27)
 1. The handspring from level 4 screen 5's ledge onto the box and up to the roof works

@@ -316,7 +316,84 @@ func _draw_wire_glow() -> void:
 
 # --- eyes and glass ---
 
+## Chrome (owner: the pillars should look like chrome): "chrome": [[x0, y0, x1, y1], ...]
+## in map pixels; a box taller than wide is a shaft (a cylinder lit from the upper left:
+## a white highlight, a deep shadow, a dim rim reflected on the right; a joint every
+## 24 pixels; a glint sliding down now and then), else a capital (a bar lit from above).
+const CHROME := [Color8(14, 16, 24), Color8(34, 40, 56), Color8(62, 72, 94), Color8(98, 110, 134),
+	Color8(140, 152, 176), Color8(184, 196, 214), Color8(222, 230, 242), Color8(255, 255, 255)]
+
+
+func _chrome(across: float) -> float:
+	# 0 left edge .. 1 right edge: how lit (0..1)
+	var lit := exp(-pow((across - 0.24) / 0.13, 2.0))            # the highlight
+	var body := 0.55 - 0.5 * across                                # darker to the right
+	var rim := 0.28 * exp(-pow((across - 0.86) / 0.06, 2.0))      # light bounced back
+	var edge := 0.6 if across < 0.05 or across > 0.95 else 1.0
+	return clampf((body * 0.6 + lit * 0.75 + rim) * edge, 0.0, 1.0)
+
+
+var _chrome_tex: Texture2D = null
+var _chrome_for: Array = []
+
+
+## The chrome of all the boxes, made once for them (the glint is drawn on top live).
+func _chrome_texture(boxes: Array) -> Texture2D:
+	if _chrome_for == boxes and _chrome_tex != null:
+		return _chrome_tex
+	var img := Image.create_empty(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
+	for b in boxes:
+		var r := Rect2i(int(b[0]), int(b[1]), int(b[2] - b[0]), int(b[3] - b[1]))
+		var shaft := r.size.y > r.size.x
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				var v: float
+				if shaft:
+					v = _chrome((x - r.position.x + 0.5) / r.size.x)
+					var k := (y - r.position.y) % 24
+					if k == 0:
+						v *= 0.35                              # a joint
+					elif k == 1:
+						v = minf(1.0, v + 0.25)                # its lit lip
+				else:
+					var down := (y - r.position.y + 0.5) / r.size.y
+					v = 0.95 - 0.8 * down + 0.15 * sin(down * 9.0)
+					v *= 1.0 - 0.25 * absf((x - r.position.x + 0.5) / r.size.x - 0.4)
+				var i := clampi(int(floorf(v * 7.0 + _bayer(x, y) - 0.5)), 0, 7)
+				img.set_pixel(x, y, CHROME[i])
+	_chrome_for = boxes.duplicate(true)
+	_chrome_tex = ImageTexture.create_from_image(img)
+	return _chrome_tex
+
+
+## Now and then a glint slides down a shaft's highlight.
+func _chrome_glint(b: Array, n: int) -> void:
+	var r := Rect2(b[0], b[1], b[2] - b[0], b[3] - b[1])
+	if r.size.y <= r.size.x:
+		return
+	var t := (_clock + n * 150) % 300
+	if t >= 60:
+		return
+	var gy := r.position.y - 10 + t * (r.size.y + 20) / 60.0
+	var gx := roundf(r.position.x + r.size.x * 0.24) - 1
+	var top := maxf(gy - 3, r.position.y)
+	var bottom := minf(gy + 3, r.end.y)
+	if bottom > top:
+		front.draw_rect(Rect2(gx, top, 2, bottom - top), CHROME[7])
+		front.draw_rect(Rect2(gx - 1, clampf(gy, r.position.y, r.end.y - 1), 4, 1), CHROME[7])
+
+
+func _bayer(x: int, y: int) -> float:
+	const M := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+	return (M[(y & 3) * 4 + (x & 3)] + 0.5) / 16.0
+
+
 func _draw_front() -> void:
+	var chrome: Array = _here.get("chrome", [])
+	if not chrome.is_empty():
+		front.draw_texture(_chrome_texture(chrome), Vector2.ZERO)
+		for n in chrome.size():
+			_chrome_glint(chrome[n], n)
 	var dome: Array = _here.get("dome", [])
 	if not dome.is_empty():
 		_draw_dome(Rect2(dome[0], dome[1], dome[2], dome[3]), float(dome[4]))
@@ -333,24 +410,29 @@ func _look() -> float:
 	return clampf((player.position.x - position.x - 160.0) / 60.0, -1.4, 1.4)
 
 
+## The eyes as the status bar's face has them (owner: they should match): a slit 5
+## across and 2 down in its green, the upper row's middle two pixels its bright green,
+## in a dark socket fading out in very dark greens. The bright pair leans the way the
+## player is; the lids shut it to its lower row; flaring, it turns bright all over.
+const EYE := Color8(107, 193, 86)
+const EYE_LIT := Color8(149, 255, 121)
+const SOCKET := [Color8(9, 15, 6), Color8(6, 10, 4), Color8(3, 5, 2)]   # outer .. inner
+
+
 func _draw_eye(c: Vector2, lit: float) -> void:
-	var open := minf(lit, 1.0)                      # the lids: the iris's height
+	var open := minf(lit, 1.0)                      # the lids
 	var bright := clampf(lit - 1.0, 0.0, 1.0) / (FLARE - 1.0)
-	var look := roundf(_gaze)
-	var ry := 2.3 * open
-	for dy in range(-3, 4):
-		for dx in range(-5, 6):
-			var r := pow(absf(dx) / 4.6, 2.0) + pow(dy / maxf(ry, 0.01), 2.0)
-			if r > 1.0:
-				continue
-			var k := (1.0 - r) * 0.7 + (0.3 if dy < 0 else 0.0)  # lit from above
-			var col := Color(0.1, 0.42, 0.12).lerp(Color(0.5, 1.0, 0.4), k)
-			col = col.lerp(Color(0.85, 1.0, 0.75), bright * k * 0.6)
-			if absf(dx - look) < 0.5 and open > 0.5:         # the slit
-				col = Color(0.03, 0.1, 0.03)
-			front.draw_rect(Rect2(c + Vector2(dx, dy), Vector2.ONE), Color(col, minf(open * 1.5, 1.0)))
-	if open > 0.6:
-		front.draw_rect(Rect2(c + Vector2(look - 2, -1), Vector2.ONE), Color(0.92, 1, 0.88, open))
+	var a := minf(open * 1.5, 1.0)
+	var o := (c - Vector2(2, 1)).floor()            # the slit's top left
+	for i in SOCKET.size():                         # the socket, darker towards the eye
+		var g := SOCKET.size() - i
+		front.draw_rect(Rect2(o - Vector2(g + 1, g), Vector2(5 + 2 * (g + 1), 2 + 2 * g)), Color(SOCKET[i], a))
+	var look := clampi(roundi(_gaze), -1, 1)
+	for dx in 5:
+		var top := EYE_LIT if dx == 2 + look or dx == 3 + look else EYE
+		if open > 0.5:
+			front.draw_rect(Rect2(o + Vector2(dx, 0), Vector2.ONE), Color(top.lerp(EYE_LIT, bright), a))
+		front.draw_rect(Rect2(o + Vector2(dx, 1), Vector2.ONE), Color(EYE.lerp(EYE_LIT, bright), a))
 
 
 func _draw_dome(r: Rect2, corner: float) -> void:
@@ -402,7 +484,7 @@ func _draw_glow() -> void:
 			continue
 		var c := Vector2(list[i][0], list[i][1])
 		var k: float = pulse * _lit[i] * _lit[i]
-		for g in [[9, 4, 0.025], [6, 3, 0.04], [3, 2, 0.07]]:
+		for g in [[7, 3, 0.012], [4, 2, 0.025]]:        # faint: the status bar's eyes hardly glow
 			_glow.draw_rect(Rect2(c - Vector2(g[0], g[1]), Vector2(g[0] * 2 + 1, g[1] * 2 + 1)),
 				Color(0.2, 1.0, 0.3, g[2] * k))
 	for l in _lights:
