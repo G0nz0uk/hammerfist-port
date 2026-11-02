@@ -900,6 +900,8 @@ func _grime_texture() -> Texture2D:
 			if streak > 0.4 and y > start:                               # runs, fading as they go
 				g += 0.45 * (1.0 - minf((y - start) / 60.0, 1.0))
 			var a := clampf(g, 0.0, 1.0) * (0.72 if screen in brown_only else 0.6) * near
+			if rust.has(screen):
+				a *= 0.5                                  # worn walls: lighter (owner: too dark)
 			a = floorf(a * 6.0) / 6.0
 			if a <= 0.0:
 				continue

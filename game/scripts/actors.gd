@@ -1477,7 +1477,8 @@ func draw_actor(a: Actor) -> void:
 const VEHICLES := {"level4": [0xA24A]}
 const TREAD_ROWS := 6
 var _treads := {}           # [texture, phase, first row, last row, mirrored] -> texture
-var _tread_base := {}       # a rolled texture -> the frame's own
+var _tread_base := {}       # a rolled or armoured texture -> the frame's own
+var _armour := {}           # a frame -> it with texture on its plates (owner)
 
 
 func _v2_vehicle(a: Actor) -> void:
@@ -1511,7 +1512,7 @@ func _v2_vehicle(a: Actor) -> void:
 		var s := sp as Sprite2D
 		if s == null or not s.visible or s.texture == null:
 			continue
-		var base: Texture2D = _tread_base.get(s.texture, s.texture)
+		var base: Texture2D = _armoured(_tread_base.get(s.texture, s.texture))
 		var y0 := clampi(int(bottom - TREAD_ROWS - s.global_position.y), 0, base.get_height())
 		var y1 := clampi(int(bottom - s.global_position.y), 0, base.get_height())
 		s.texture = base if y0 >= y1 else _tread(base, phase, y0, y1, s.flip_h)
@@ -1553,6 +1554,50 @@ func _tread(base: Texture2D, phase: int, y0: int, y1: int, mirrored: bool) -> Te
 			out.set_pixel(x, y, img.get_pixel(l + posmod(x - l - shift, n), y))
 	var tex := ImageTexture.create_from_image(out)
 	_treads[key] = tex
+	_tread_base[tex] = _tread_base.get(base, base)
+	return tex
+
+
+## The frame with texture on its armour (owner: "a little texture"): each patch of one
+## colour lit along its top and shaded along its bottom, mottled, scuffed light here and
+## there, and dirtier towards the tracks. Black (its outlines) stays as it is.
+func _armoured(base: Texture2D) -> Texture2D:
+	if _armour.has(base):
+		return _armour[base]
+	var img := base.get_image()
+	img.convert(Image.FORMAT_RGBA8)
+	var out := img.duplicate() as Image
+	var w := img.get_width()
+	var h := img.get_height()
+	var used := img.get_used_rect()
+	var mud := Color(0.3, 0.24, 0.14)
+	for y in range(used.position.y, used.end.y):
+		for x in range(used.position.x, used.end.x):
+			var c := img.get_pixel(x, y)
+			if c.a < 0.5 or c.v < 0.12:
+				continue
+			var up := img.get_pixel(x, y - 1) if y > 0 else Color.TRANSPARENT
+			var down := img.get_pixel(x, y + 1) if y + 1 < h else Color.TRANSPARENT
+			var n := (((x >> 1) * 73856093) ^ (y * 19349663)) & 0xffff
+			var k := float(n % 1000) / 1000.0
+			var v := 1.0 + (k - 0.5) * 0.12                # mottled, a C64 pixel at a time
+			if up.a < 0.5 or not up.is_equal_approx(c):
+				v += 0.16                                   # the plate's top edge, lit
+			elif down.a < 0.5 or not down.is_equal_approx(c):
+				v -= 0.18                                   # its bottom, in shade
+			var o := c * v
+			var low := float(y - used.position.y) / maxf(used.size.y - 1, 1)
+			if low > 0.55:                                 # dirt thrown up from the tracks
+				o = o.lerp(mud, (low - 0.55) * 0.6 * (0.6 + 0.4 * k))
+			if k > 0.965:
+				o = c.lightened(0.3)                        # a scuff, bare metal
+			elif k < 0.03:
+				o = c.darkened(0.35)                        # a pit
+			o.a = c.a
+			out.set_pixel(x, y, o)
+	var tex := ImageTexture.create_from_image(out)
+	_armour[base] = tex
+	_armour[tex] = tex
 	_tread_base[tex] = base
 	return tex
 

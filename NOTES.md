@@ -591,7 +591,11 @@ Screen numbers are the overlay's (1-based).
    RUST_STYLE=plates for the plates) bakes a see-through layer over the wall's own v2
    look (level 4's crisp panels, level 1's grime, both back): mottled stains, rust
    streaks drawn out down the wall, and patches flaked to rust (PEEL_T 0.74) with a lit
-   lip above, shade below and drips. Owner thinking it over.
+   lip above, shade below and drips. Owner: too dark -> lighter (a light wash, fainter
+   dark stains, the grime under it at half). Level 4 screens 3, 4 redrawn whole
+   (screens.json rust_style "plain": paint_plain): plain brown, mottled, damp rising from
+   the floor and seeping from the top with a darker tide line, rust streaks and spots, a
+   dark rim. The owner liked the city glow and the lightning bolt.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection
@@ -609,6 +613,9 @@ Screen numbers are the overlay's (1-based).
    (588d43), or the grey it is dithered with, 24+ map px long and no deeper than 12 (a
    green monitor is not a floor); lit front lip, shaded underside, diamond tread, plate
    seams every 40 px with rivets, paint worn to metal, grit. Made again when tiles change.
+6c. Done 2026-11-02 (owner to judge): the tank (level 4 screen 1) has a little texture
+   (Actors._armoured): each patch of colour lit along its top, shaded along its bottom,
+   mottled, scuffs and pits, dirtier towards the tracks.
 6b. Done 2026-11-02 (owner to judge): level 4 screens 1, 2 city light pollution
    (screens.json city_glow -> NightSky: a sodium glow low in the sky, uneven, washing out
    faint stars). Screen 1's sky "laser" (the C64's arc tiles 169-173) is now one strike
