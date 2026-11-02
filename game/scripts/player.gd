@@ -1296,6 +1296,8 @@ func current_probe() -> int:
 
 ## $14CF: the floor lines the player stands on (current probe).
 func floors_under() -> Array:
+	if not screen.has("walls"):
+		return []                      # no screen yet (straight in from the level viewer)
 	var b := _box(x, y)
 	var out := []
 	for f in screen.walls.floors:
