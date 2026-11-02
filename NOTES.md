@@ -561,14 +561,11 @@ Godot actor and level code reads tables from by address).
 
 ## Open issues (owner, 2026-11-01; pick up 2026-11-02)
 Screen numbers are the overlay's (1-based).
-1. CRASH: level 4 screens 2, 3 and 4 "keep crashing" in the owner's play. 2026-11-02:
-   no script error found. 24 runs of mixed play (walk, jump, punch, crouch; actors on)
-   from every entrance on screens 2-5 (--entrance=4..15), crossing 2->3->4, all clean.
-   Likely cause: the game froze ~2 s (more under the editor's debugger) building the
-   panel texture inside the draw on entering screens 3 and 4, which Windows can show
-   as "Not Responding". Fixed with item 2. OWNER TO CHECK; if it still crashes, ask
-   for the editor's Debugger tab error. (Walking in from screen 1 needs actors off:
-   the tank blocks; entrance 1 + right reaches screen 2, whose block needs a jump.)
+1. CRASH, solved 2026-11-02: not a crash. The editor had a breakpoint on
+   player.gd line 1266 (in `collect`, saved in .godot/editor/script_editor_cache.cfg),
+   so picking up an item paused the game under the debugger (the window froze; closing
+   it looked like a crash). The owner removed it; level 4 plays through. If the game
+   "freezes" when run from the editor again, look at the Debugger tab for "Breakpoint".
 2. SLOW, fixed 2026-11-02: Debris._panel_texture 1.8-2.0 s -> 43-49 ms per screen,
    output pixel-identical (compared as PNGs). The screen's tiles are copied once into
    one image (_scene_image, blit_rect), panel colours read from its bytes, the flood
