@@ -10,10 +10,12 @@ config_version=5
 
 [application]
 
-config/name="game"
+config/name="Hammerfist v2"
 run/main_scene="res://title.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0, 0, 0, 1)
 
 [autoload]
 
