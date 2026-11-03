@@ -489,11 +489,48 @@ def level4_4(o, img, seed=404):
                 o[x, y] = (PURPLE[5] if not up else PURPLE[4]) + (255,)
 
 
+def slats(o, img, boxes, colour, seed):
+    """Level 1 screen 4's dark louvred wall (owner, 2026-11-03): one-pixel lines of `colour`
+    every other line on black. Each line becomes a slat lit along its top edge, mottled and
+    worn along its length (a dashed line: perforated, its holes dark), each black line
+    between two slats the shadowed gap under the one above, so it reads as a louvre panel
+    rather than stripes; darker towards the panel's foot."""
+    px = img.load()
+    col = [[px[x, y][:3] if px[x, y][3] else (0, 0, 0) for x in range(W)] for y in range(H)]
+    for x0, y0, x1, y1 in boxes:
+        for y in range(max(1, y0), min(H - 1, y1)):
+            for x in range(x0, x1):
+                c = col[y][x]
+                above, below = col[y - 1][x], col[y + 1][x]
+                v = None
+                if c == colour and above == (0, 0, 0) and below == (0, 0, 0):
+                    v = 3.6 + (fbm(x * 0.05, y * 0.3, seed) - 0.5) * 1.2
+                    if h(seed, x // 3, y) < 0.08:
+                        v -= 1.0                                 # worn
+                elif c == (0, 0, 0) and (above == colour or below == colour):
+                    if above == colour and below == colour:
+                        v = 1.2                                  # the gap, in the slat's shade
+                    elif above == colour:
+                        v = 0.9
+                    else:
+                        v = 1.6
+                    if c == (0, 0, 0) and h(seed, x, y, 3) < 0.03:
+                        v = 2.0
+                elif c == (0, 0, 0) and 0 < x < W - 1 and col[y][x - 1] == colour and col[y][x + 1] == colour:
+                    v = 0.4                                      # a perforation
+                if v is None:
+                    continue
+                v -= 0.7 * (y - y0) / max(1, y1 - y0)
+                k = max(0, min(5, int(v + (BAYER[y & 3][x & 3] - 7.5) / 40)))
+                o[x, y] = OLIVE[k] + (255,)
+
+
 PROPS = {"level4": {2: lambda o, img: level4_2(o),
                     4: level4_4,
                     6: lambda o, img: corrugated(o, img, (8, 28, 312, 99), (67, 57, 0), OLIVE, 406)},
          "level3": {n: (lambda o, img, n=n: bricks(o, img, 300 + n)) for n in (5, 6, 7)},
-         "level1": {5: lambda o, img: metal(o, img, 105)}}
+         "level1": {3: lambda o, img: slats(o, img, [(8, 16, 232, 59), (8, 128, 216, 160)], (67, 57, 0), 103),
+                    5: lambda o, img: metal(o, img, 105)}}
 
 
 def main():
