@@ -288,6 +288,8 @@ func _fg_update() -> void:
 		var colour := int(v[1]) & 15
 		var ox := (cell % 40) * 8
 		var oy := (cell / 40 - 5) * 8
+		if oy < 0 or oy + 8 > _fg_image.get_height():
+			continue                        # (a row off the play area: nothing to copy)
 		for y in 8:
 			var bits := charset[code * 8 + y]
 			for px in 8:
