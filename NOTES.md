@@ -653,6 +653,10 @@ Screen numbers are the overlay's (1-based).
    wall's dashes dim bricks fading into the dark. The props layer (Debris.under) now sits
    over the tiles and over LevelState's copy of the foreground, under the lifts (game.gd
    deferred order: debris.under, lifts, sky, ...).
+   Level 1 screen 6 done 2026-11-03 (props.py metal): the girders shaded round across
+   their width (dark left, lit right, the pale blue edge a cool rim), brushed streaks,
+   scratches, grime at the foot, the notches bolts; slabs wider than 12 flat and bevelled;
+   the far wall's dashes dim panels.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection

@@ -267,6 +267,105 @@ def bricks(o, img, seed):
                 o[x, y] = tuple(int(a * m) for a in ((56, 44, 112) if lit else (42, 32, 88))) + (255,)
 
 
+CYANS = [(40, 66, 78), (66, 104, 118), (96, 144, 160), (132, 184, 198), (176, 220, 230)]
+
+
+def metal(o, img, seed):
+    """Level 1 screen 6's purple girders (owner, 2026-11-03: still the C64's look). The C64
+    draws upright girders and slabs in its light purple, a pale blue right edge, a dark
+    notch every 8 lines, in front of a far wall of dashes. Here: each run across a girder
+    (in a column of metal at least 6 deep) shaded round, dark on the left, lit on the right,
+    the pale blue edge a cool rim; brushed streaks down it, scratches, grime at its ends;
+    the notches bolts (a dark recess, lit lip above); slabs wider than 12 a flat face with
+    bevelled edges. The far wall's dashes dim panels in the dark, as on level 3."""
+    px = img.load()
+    col = [[px[x, y][:3] if px[x, y][3] else (0, 0, 0) for x in range(W)] for y in range(H)]
+    lit = [[col[y][x] in (LIGHT, CYAN) for x in range(W)] for y in range(H)]
+    # metal: the light purple / pale blue, plus dark or black notches with metal both sides
+    met = [[False] * W for _ in range(H)]
+    for y in range(H):
+        for x in range(W):
+            if lit[y][x]:
+                met[y][x] = True
+            elif col[y][x] in (DARK, (0, 0, 0)):
+                l = any(lit[y][x - k] for k in (1, 2, 3, 4) if x - k >= 0)
+                r = any(lit[y][x + k] for k in (1, 2, 3, 4) if x + k < W)
+                met[y][x] = l and r
+    deep = [[0] * W for _ in range(H)]
+    for x in range(W):
+        y = 0
+        while y < H:
+            if not met[y][x]:
+                y += 1
+                continue
+            e = y
+            while e < H and met[e][x]:
+                e += 1
+            for j in range(y, e):
+                deep[j][x] = (j - y, e - 1 - j)
+            y = e
+    painted = [[False] * W for _ in range(H)]
+    for y in range(H):
+        x = 0
+        while x < W:
+            if not (met[y][x] and deep[y][x] and sum(deep[y][x]) >= 5):
+                x += 1
+                continue
+            e = x
+            while e < W and met[y][e] and deep[y][e] and sum(deep[y][e]) >= 5:
+                e += 1
+            w = e - x
+            for i in range(x, e):
+                t = (i - x) / max(1, w - 1)
+                up, dn = deep[y][i]
+                if w > 12:                                        # a slab: flat, bevelled
+                    v = 4.3 + (0.9 if i >= e - 2 else (-1.4 if i < x + 2 else 0.0))
+                else:                                             # a girder: round
+                    v = [2.6, 3.4, 4.0, 4.4, 4.8, 5.2, 5.7, 5.4][min(7, int(t * 7.99))]
+                v += (fbm(i * 0.9, y * 0.06, seed + 3) - 0.5) * 0.6      # brushed streaks
+                v += (h(seed, i, y) - 0.5) * 0.1
+                if up == 0:
+                    v += 1.0                                      # the lit top end
+                elif dn == 0:
+                    v -= 1.5
+                elif dn < 6:
+                    v -= (6 - dn) * 0.18                          # grime at the foot
+                notch = col[y][i] in (DARK, (0, 0, 0))
+                if notch:
+                    v = 0.6 if col[y][i] == (0, 0, 0) else 1.1    # the bolt's recess
+                elif y + 1 < H and col[y + 1][i] in (DARK, (0, 0, 0)) and met[y + 1][i]:
+                    v += 1.2                                      # its lit lip
+                elif y - 1 >= 0 and col[y - 1][i] in (DARK, (0, 0, 0)) and met[y - 1][i]:
+                    v -= 0.8                                      # shade under it
+                if h(seed + 6, i // 1, y // 5) < 0.02 and not notch:
+                    v -= 0.9                                      # a scratch
+                k = max(0, min(6, int(v + (BAYER[y & 3][i & 3] - 7.5) / 48)))
+                c = PURPLE[k]
+                if col[y][i] == CYAN and not notch:
+                    c = CYANS[max(0, min(4, k - 2))]              # the cool rim
+                o[i, y] = c + (255,)
+                painted[y][i] = True
+            x = e
+    # the far wall: the dashes between the girders, dim panels going back
+    for y in range(H):
+        for x in range(W):
+            if painted[y][x] or col[y][x] not in (DARK, (0, 0, 0)):
+                continue
+            near = any(col[yy][xx] == DARK and not met[yy][xx]
+                       for yy in range(max(0, y - 4), min(H, y + 5)) for xx in range(max(0, x - 4), min(W, x + 5)))
+            if not near:
+                continue
+            m = 0.85 + 0.3 * fbm(x * 0.15, y * 0.15, seed + 9)
+            if col[y][x] == DARK:
+                if sum(1 for xx in range(max(0, x - 3), min(W, x + 4)) if col[y][xx] == DARK) > 5:
+                    continue                                      # a band, not a dash: left
+                c = (46, 36, 96)
+            else:
+                k = next((k for k in (1, 2, 3) if y - k >= 0 and col[y - k][x] == DARK), 0)
+                c = [(12, 9, 26), (26, 20, 56), (20, 15, 44), (16, 12, 34)][k]
+            o[x, y] = tuple(int(a * m) for a in c) + (255,)
+
+
 def screen_image(level, n):
     d = json.load(open(f"{G}/levels/{level}/level.json"))
     s = d["screens"][n]
@@ -280,7 +379,8 @@ def screen_image(level, n):
 
 
 PROPS = {"level4": {2: level4_2},
-         "level3": {n: (lambda o, img, n=n: bricks(o, img, 300 + n)) for n in (5, 6, 7)}}
+         "level3": {n: (lambda o, img, n=n: bricks(o, img, 300 + n)) for n in (5, 6, 7)},
+         "level1": {5: lambda o, img: metal(o, img, 105)}}
 
 
 def main():
