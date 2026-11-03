@@ -657,6 +657,15 @@ Screen numbers are the overlay's (1-based).
    their width (dark left, lit right, the pale blue edge a cool rim), brushed streaks,
    scratches, grime at the foot, the notches bolts; slabs wider than 12 flat and bevelled;
    the far wall's dashes dim panels.
+   Level 4 screen 7 done 2026-11-03 (props.py corrugated, box 8,28-312,99): the olive
+   stripes (upright 7+ deep) ridges shaded round lit from the left, the black gaps between
+   them (5 or less) troughs, so the wall is corrugated sheet; laps every ~22 lines.
+   Layering (fixed the same day): props (Debris.under) sit over the tiles, under the lifts
+   and the sprites; LevelState's copy of the foreground (sprites behind the scenery) takes
+   a prop's colour where one stands (LevelState.v2_prop = Debris.prop_at), so enemies
+   behind the railing still show and still go behind; the rust leaves holes where a prop
+   stands (Debris._draw_baked holes), as level 4 screen 3's rust is baked with the switched
+   tiles and painted wall over the crates.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection

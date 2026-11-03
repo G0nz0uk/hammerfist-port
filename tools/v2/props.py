@@ -366,6 +366,60 @@ def metal(o, img, seed):
             o[x, y] = tuple(int(a * m) for a in c) + (255,)
 
 
+def corrugated(o, img, box, colour, ramp_, seed):
+    """Level 4 screen 7's striped wall (owner, 2026-11-03: still the C64's look): stripes of
+    `colour` four wide on black, which read as corrugated sheet. Each stripe (upright, 10+
+    deep) becomes a ridge shaded round, lit from the left, and each black gap between two
+    (5 or less across) a trough in shade, so the wall is one sheet of metal; sheets lapped
+    every so often (a dark seam, a lit lip under it), mottled, a little darker low down."""
+    px = img.load()
+    x0, y0, x1, y1 = box
+    col = [[px[x, y][:3] if px[x, y][3] else (0, 0, 0) for x in range(W)] for y in range(H)]
+
+    def vrun(x, y, c):
+        a = y
+        while a > 0 and col[a - 1][x] == c:
+            a -= 1
+        b = y
+        while b < H - 1 and col[b + 1][x] == c:
+            b += 1
+        return a, b
+
+    ridge = [[False] * W for _ in range(H)]
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            if col[y][x] == colour:
+                a, b = vrun(x, y, colour)
+                ridge[y][x] = b - a >= 6
+    laps = [y0 + 10 + int(h(seed, k) * 6) + k * 22 for k in range(4)]
+    for y in range(y0, y1):
+        x = x0
+        while x < x1:
+            c = col[y][x]
+            e = x
+            while e < x1 and col[y][e] == c and (c != colour or ridge[y][e] == ridge[y][x]):
+                e += 1
+            n = e - x
+            if c == colour and ridge[y][x]:
+                prof = [3.4, 4.6, 4.2, 3.0, 2.4]
+            elif c == (0, 0, 0) and n <= 5 and x > x0 and e < x1 and ridge[y][x - 1] and ridge[y][e]:
+                prof = [1.6, 1.0, 0.8, 1.2, 1.8]
+            else:
+                x = e
+                continue
+            for i in range(x, e):
+                v = prof[min(4, (i - x) * 5 // n)]
+                v += (fbm(i * 0.08, y * 0.08, seed + 1) - 0.5) * 0.8
+                v -= 0.6 * max(0.0, (y - (y0 + y1) / 2) / (y1 - y0))
+                if y in laps:
+                    v = 0.5
+                elif y - 1 in laps:
+                    v += 1.1
+                k = max(0, min(len(ramp_) - 1, int(v + (BAYER[y & 3][i & 3] - 7.5) / 40)))
+                o[i, y] = ramp_[k] + (255,)
+            x = e
+
+
 def screen_image(level, n):
     d = json.load(open(f"{G}/levels/{level}/level.json"))
     s = d["screens"][n]
@@ -378,7 +432,8 @@ def screen_image(level, n):
     return img
 
 
-PROPS = {"level4": {2: level4_2},
+PROPS = {"level4": {2: lambda o, img: level4_2(o),
+                    6: lambda o, img: corrugated(o, img, (8, 28, 312, 99), (67, 57, 0), OLIVE, 406)},
          "level3": {n: (lambda o, img, n=n: bricks(o, img, 300 + n)) for n in (5, 6, 7)},
          "level1": {5: lambda o, img: metal(o, img, 105)}}
 
@@ -390,10 +445,7 @@ def main():
         d = json.load(open(f"{G}/levels/{level}/level.json"))
         for n, draw in screens.items():
             out = Image.new("RGBA", (W, H))
-            if level == "level4":
-                draw(out.load())
-            else:
-                draw(out.load(), screen_image(level, n))
+            draw(out.load(), screen_image(level, n))
             out.save(f"{G}/v2/props/{level}_{n}.png")
             made.setdefault(level, {})[str(n)] = [list(r[:10]) for r in d["screens"][n]["tiles"][:5]]
             print(level, n)

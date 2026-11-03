@@ -332,6 +332,10 @@ func _fg_update() -> void:
 					c = pal[colour]
 				if c.a > 0.0 and Smooth.enabled and not _chars.has(cell) 						and v2_plained.call(_map, Vector2i(ox + px, oy + y)):
 					c = clear                           # v2: a wall's dot, taken out
+				if c.a > 0.0 and Smooth.enabled:
+					var pc: Color = v2_prop.call(screen, Vector2i(ox + px, oy + y))
+					if pc.a > 0.0:
+						c = pc                              # v2: the prop redrawn there
 				_fg_image.set_pixel(ox + px, oy + y, c)
 	_fg_dirty.clear()
 	if _fg.texture:
@@ -738,6 +742,9 @@ var v2_hires := func(_s: int, _c: Vector2i) -> bool: return false
 ## foreground isn't drawn then, its spots are in it.
 var v2_plain := func(_s: int) -> bool: return false
 var v2_plained := func(_m: TileMapLayer, _p: Vector2i) -> bool: return false   # Shade.plained_at
+## v2: a prop's colour at a map pixel (Debris.prop_at; clear where there is none), so a
+## sprite behind the scenery goes behind the redrawn crates and bricks, not the C64's
+var v2_prop := func(_s: int, _p: Vector2i) -> Color: return Color(0, 0, 0, 0)
 
 
 func _lifts() -> Array[int]:

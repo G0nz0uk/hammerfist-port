@@ -1135,7 +1135,24 @@ var _prop_cells := {}
 
 
 func _draw_rust() -> void:
-	_draw_baked(rust[screen], _rust_cells, _art)
+	_draw_baked(rust[screen], _rust_cells, _art, true)
+
+
+var _prop_images := {}
+
+
+## The prop's colour at map pixel `p` of `s` (clear if none, or if that cell's tile has
+## changed since the prop was drawn over it).
+func prop_at(s: int, p: Vector2i) -> Color:
+	if not props.has(s) or map == null or p.x < 0 or p.y < 0 or p.x >= 320 or p.y >= 160:
+		return Color(0, 0, 0, 0)
+	var r: Array = props[s]
+	var was := int(r[1][p.y / 32][p.x / 32])
+	if map.get_cell_atlas_coords(p / 32) != Vector2i(was % 16, was / 16):
+		return Color(0, 0, 0, 0)
+	if not _prop_images.has(s):
+		_prop_images[s] = (r[0] as Texture2D).get_image()
+	return (_prop_images[s] as Image).get_pixelv(p)
 
 
 func _draw_under() -> void:
@@ -1145,7 +1162,9 @@ func _draw_under() -> void:
 
 ## A baked 320 x 160 layer [texture, tiles, strict] over the screen, cut per cell where the
 ## tile is no longer the one it was made from (cut cells kept in `cells`).
-func _draw_baked(r: Array, cells: Dictionary, to: CanvasItem) -> void:
+## `holes`: (the rust) also left clear where a prop shows in that cell, so a wall baked with
+## the switched tiles does not paint over the crates still standing there.
+func _draw_baked(r: Array, cells: Dictionary, to: CanvasItem, holes := false) -> void:
 	var tex: Texture2D = r[0]
 	var tiles: Array = r[1]
 	var changed := []
@@ -1171,14 +1190,14 @@ func _draw_baked(r: Array, cells: Dictionary, to: CanvasItem) -> void:
 			var c: Array = skip[cell]
 			var key := [screen, cell, c[2]]
 			if not cells.has(key):
-				cells[key] = _rust_cell(tex, cell, c[2], c[3], r.size() > 2 and r[2])
+				cells[key] = _rust_cell(tex, cell, c[2], c[3], r.size() > 2 and r[2], holes)
 			if cells[key] != null:
 				to.draw_texture(cells[key], map.position + at.position)
 
 
 ## The rust of one cell, clear where its tile's pixels differ from the tile it was made
 ## from (none if the cell is empty now).
-func _rust_cell(tex: Texture2D, cell: Vector2i, now: Vector2i, was: int, strict := false) -> Variant:
+func _rust_cell(tex: Texture2D, cell: Vector2i, now: Vector2i, was: int, strict := false, holes := false) -> Variant:
 	if now.x < 0:
 		return null
 	var atlas := _atlas(map.tile_set)
@@ -1193,6 +1212,8 @@ func _rust_cell(tex: Texture2D, cell: Vector2i, now: Vector2i, was: int, strict 
 			# (strict, a plain wall painted over whole: every pixel that differs shows)
 			if c != atlas.get_pixel(old.x + x, old.y + y) and (strict or c.a < 0.5 or not c in wall):
 				img.set_pixel(x, y, Color(0, 0, 0, 0))
+			elif holes and prop_at(screen, cell * 32 + Vector2i(x, y)).a > 0.0:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))      # a prop stands there
 	return ImageTexture.create_from_image(img)
 
 
