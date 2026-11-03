@@ -37,6 +37,7 @@ var sky := NightSky.new()                   # v2: night skies
 var shade := Shade.new()               # v2: the scenery's shading patterns blended (O key)
 var ground := Ground.new()             # v2: grass and bare ground outdoors
 var lifts := Lifts.new()               # v2: the lifts drawn anew, sliding smoothly
+var tile_tweens := TileTweens.new()     # v2: in-betweens for the other animated tiles
 var hires := Hires.new()               # v2: finer, smoother scenery (the plant monster)
 var lair := Lair.new()                 # v2: the boss's hall, eyes and glass dome
 var arcs := Arcs.new()                 # v2: electric arcs
@@ -91,6 +92,10 @@ func _ready() -> void:
 	add_child(hires)
 	move_child(hires, sky.get_index() + 1)
 	hires.setup(level)
+	add_child(tile_tweens)                     # just over the tiles (and Shade)
+	move_child(tile_tweens, shade.get_index() + 1)
+	tile_tweens.hires = hires
+	tile_tweens.setup(level)
 	add_child(lair)
 	move_child(lair, ground.get_index() + 1)
 	add_child(lair.front)
@@ -366,6 +371,7 @@ func _physics_process(_delta: float) -> void:
 	ground.tick(map, screen)
 	sky.tick(map, screen)
 	hires.tick(map, screen)
+	tile_tweens.tick(map, screen)
 	water.tick(map, screen)
 	displays.floors = debris.floors
 	displays.tick(map)

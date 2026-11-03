@@ -675,6 +675,21 @@ Screen numbers are the overlay's (1-based).
    gaps, dashed lines perforated; the worn rust and grime stay over it.
    Drum racks done 2026-11-03 (props.py drums; level 1 screen 7, level 2 screen 3): each
    6 x 6 purple square in the black rack a drum's lid (lit rim, dished middle, glint).
+   Animations (2026-11-03, owner: "make sure animations are all smooth; if not create
+   the mid frames"):
+   - Player: poses whose halves can't be mixed (crouch, low punch, handsprings, knock-
+     backs, turns) now morph the whole figure (C64Sprites.pose_morph: fills and outlines,
+     each colour's signed distance blended, as the enemies' tweens): 2 frames over the
+     first half of the new pose's delay (PlayerSprite.tween_t). Pairs whose figures
+     overlap under 30% glide only (they would melt). Upright poses keep the half mix.
+   - Tiles: tools/v2/inbetween.py also writes v2/tweens/<level>.png/.json for every
+     non-monster screen's animated tiles whose shape moves (colour-only changes left to
+     the C64 / Displays), dropping changes whose in-betweens lose 15%+ of what moves (a
+     speck jumping would blink out). TileTweens (scripts/tile_tweens.gd, just over the
+     tiles and Shade) shows them over a cell for the first half of the new step's time
+     (1-6 frames). 42 / 18 / 65 / 18 changes for levels 1-4. Rerun inbetween.py if the
+     anims or tiles change.
+   - Enemies already had in-betweens (C64Sprites.tweens), lifts and doors slide.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection

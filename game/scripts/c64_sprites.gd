@@ -173,6 +173,81 @@ func tweens(a: int, b: int, colour: int, n: int) -> Array:
 	return out
 
 
+## v2: `n` frames morphing the player's whole figure from pose `pa` to pose `pb` (their
+## fills and outlines, effects left out), for poses whose halves can't be mixed (crouches,
+## the low punch, handsprings, knock-backs): each colour's shape moves part of the way,
+## its signed distances blended, as for the enemies. Each is [texture, top left] in
+## facing-right offsets from the anchor. [] when the two figures overlap too little to
+## blend into anything (the figure would melt): those only glide.
+func pose_morph(pa: Dictionary, pb: Dictionary, outline: int, n: int) -> Array:
+	var key := "m%s_%s_%d_%d" % [str(pa), str(pb), outline, n]
+	if _cache.has(key):
+		return _cache[key]
+	var out := []
+	var x0 := mini(int(pa.dx), int(pb.dx))
+	var y0 := mini(int(pa.dy), int(pb.dy))
+	var w := maxi(int(pa.dx), int(pb.dx)) + SIZE.x - x0
+	var h := maxi(int(pa.dy), int(pb.dy)) + 2 * SIZE.y - y0
+	var ca := _figure(pa, outline, x0, y0, w, h)
+	var cb := _figure(pb, outline, x0, y0, w, h)
+	var both := 0
+	var either := 0
+	for i in ca.size():
+		var a: bool = ca[i].a > 0.0
+		var b: bool = cb[i].a > 0.0
+		both += 1 if a and b else 0
+		either += 1 if a or b else 0
+	if either > 0 and float(both) / either >= 0.3:
+		var colours := []
+		for c in ca + cb:
+			if c not in colours:
+				colours.append(c)
+		var da := colours.map(func(c): return _signed(ca, c, w, 1.0))
+		var db := colours.map(func(c): return _signed(cb, c, w, 1.0))
+		for k in n:
+			var t := (k + 1.0) / (n + 1.0)
+			var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+			for i in ca.size():
+				var c: Color = ca[i]
+				if ca[i] != cb[i]:
+					var best := INF
+					for j in colours.size():
+						var v: float = (1.0 - t) * da[j][i] + t * db[j][i]
+						if v < best:
+							best = v
+							c = colours[j]
+				img.set_pixel(i % w, i / w, c)
+			out.append([ImageTexture.create_from_image(img), Vector2(x0, y0)])
+	_cache[key] = out
+	return out
+
+
+## A player pose drawn into a w x h grid of colours whose top left is (x0, y0): each half's
+## fill, then its outline over it.
+func _figure(p: Dictionary, outline: int, x0: int, y0: int, w: int, h: int) -> Array:
+	var cells := []
+	cells.resize(w * h)
+	cells.fill(Color.TRANSPARENT)
+	for half in 2:
+		var frames = p.top if half == 0 else p.legs
+		if frames == null:
+			continue
+		var colour := int(p.top_colour if half == 0 else p.legs_colour)
+		var ox := int(p.dx) - x0
+		var oy := int(p.dy) + half * SIZE.y - y0
+		for layer in [[1, colour], [0, outline]]:
+			var f = data.frames_b[int(frames[layer[0]])]
+			if f == null:
+				continue
+			var img := _render(f, layer[1])
+			for y in SIZE.y:
+				for x in SIZE.x:
+					var c := img.get_pixel(x, y)
+					if c.a > 0.0:
+						cells[(oy + y) * w + ox + x] = c
+	return cells
+
+
 const _FAR := 99.0
 
 

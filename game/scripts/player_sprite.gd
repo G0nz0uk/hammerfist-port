@@ -7,6 +7,7 @@ extends Node2D
 ## subtracts the x offsets instead of adding them, as the C64 code does.
 
 const FRAME_H := 21
+const SIZE_X := 24
 
 var sprites: C64Sprites:
 	set(v):
@@ -39,6 +40,15 @@ var tween_from := -1:
 			tween_from = v
 			_update()
 
+## v2: how far through the in-between time it is (0..1): which morph frame shows.
+var tween_t := 0.0:
+	set(v):
+		if v != tween_t:
+			tween_t = v
+			if tween_from >= 0:
+				_update()
+const MORPHS := 2               # morph frames between poses that can't be mixed
+
 ## Dying ($8167): the figure's rows from this one down are wiped (0-20 top, 21-41 legs).
 var cut := 2 * FRAME_H:
 	set(v):
@@ -46,6 +56,7 @@ var cut := 2 * FRAME_H:
 		_update()
 
 var _parts: Array[Sprite2D] = []   # effect, top fill, top outline, legs fill, legs outline
+var _morph := Sprite2D.new()       # v2: the whole figure part-way between two poses
 
 
 func _init() -> void:
@@ -54,16 +65,35 @@ func _init() -> void:
 		s.centered = false
 		add_child(s)
 		_parts.append(s)
+	_morph.centered = false
+	add_child(_morph)
 
 
 func _update() -> void:
 	if sprites == null:
 		return
 	var p: Dictionary = sprites.player_poses()[pose]
+	_morph.visible = false
+	for s in _parts:
+		s.visible = true
 	if tween_from >= 0:
-		var t := Smooth.player_tween(sprites.player_poses(), tween_from, pose)
+		var poses := sprites.player_poses()
+		var t := Smooth.player_tween(poses, tween_from, pose)
 		if not t.is_empty():
 			p = t
+		elif not flash_fill and cut >= 2 * FRAME_H and tween_from < poses.size():
+			var m := sprites.pose_morph(poses[tween_from], p, outline_colour, MORPHS)
+			if not m.is_empty():
+				var f: Array = m[mini(MORPHS - 1, int(tween_t * MORPHS))]
+				var tex: Texture2D = f[0]
+				var at: Vector2 = f[1]
+				_morph.texture = tex
+				_morph.flip_h = facing_left
+				_morph.position = Vector2(SIZE_X - at.x - tex.get_width() if facing_left else at.x, at.y)
+				_morph.visible = true
+				for s in _parts:
+					s.visible = false
+				return
 	var dir := -1 if facing_left else 1
 	var origin := Vector2(dir * int(p.dx), int(p.dy))
 	var effect = p.effect

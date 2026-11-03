@@ -3,6 +3,8 @@
 next), the frames between are worked out from the two tiles: each colour's shape moves
 part of the way from where it was to where it goes (its signed distances blended), so
 they are drawn in the tiles' own colours, no fades. On the fat pixels (2 wide, 1 tall).
+Also, for every other screen, the same for its animated tiles whose shapes move (not
+those whose colours only change): game/v2/tweens/<level>.png/.json, for TileTweens.
 Usage: python tools/v2/inbetween.py game
 Writes game/v2/hires/<level>.png (the in-betweens, 32x32 each, 16 to a row) and
 game/v2/hires/<level>.json: {"palette:from>to": [tile index for 1/4, 1/2, 3/4], ...}."""
@@ -71,10 +73,28 @@ def tween(a, b, ts):
     return out
 
 
-for lv in range(1, 5):
+def gappy(a, b, made):
+    """Do the in-betweens lose a good part of what moves (a speck jumping, a part coming
+    into the cell)? Counted as the pixels not of the commonest colour of the two tiles."""
+    from collections import Counter
+    ground = Counter(c for r in a + b for c in r).most_common(1)[0][0]
+    count = lambda img: sum(1 for r in img for c in r if c != ground)
+    least = min(count(a), count(b))
+    return least == 0 or any(count(m) < least * 0.85 for m in made)
+
+
+def shape(at, cols, t):
+    ox, oy = t % cols * 32, t // cols * 32
+    return [[at.getpixel((ox + x, oy + y))[:3] != (0, 0, 0) for x in range(32)] for y in range(32)]
+
+
+# (every: all the other screens' animated tiles too, for TileTweens: v2/tweens/, only the
+# changes where the shape moves, not those that only change colour)
+for lv, every in [(lv, e) for e in (False, True) for lv in range(1, 5)]:
     name = f"level{lv}"
     settings = json.load(open(f"{G}/v2/screens.json")).get(name, {})
-    screens = settings.get("hires", [])
+    hires = settings.get("hires", [])
+    screens = [s for s in range(8) if s not in hires] if every else hires
     if not screens:
         continue
     d = json.load(open(f"{G}/levels/{name}/level.json"))
@@ -96,8 +116,14 @@ for lv in range(1, 5):
         if pal not in atlases:
             atlases[pal] = Image.open(f"{G}/levels/{name}/tiles_{pal}.png").convert("RGBA")
         at = atlases[pal]
+        if every and shape(at, cols, a) == shape(at, cols, b):
+            continue                                   # only its colours change
+        fa, fb = fat(at, cols, a), fat(at, cols, b)
+        made = tween(fa, fb, STEPS)
+        if every and gappy(fa, fb, made):
+            continue                                   # a speck jumping: it would blink out
         index[f"{pal}:{a}>{b}"] = list(range(len(tiles), len(tiles) + len(STEPS)))
-        tiles += tween(fat(at, cols, a), fat(at, cols, b), STEPS)
+        tiles += made
     rows = (len(tiles) + 15) // 16
     out = Image.new("RGBA", (16 * 32, max(1, rows) * 32))
     for i, img in enumerate(tiles):
@@ -106,7 +132,8 @@ for lv in range(1, 5):
             for x in range(W):
                 out.putpixel((ox + x * 2, oy + y), img[y][x])
                 out.putpixel((ox + x * 2 + 1, oy + y), img[y][x])
-    os.makedirs(f"{G}/v2/hires", exist_ok=True)
-    out.save(f"{G}/v2/hires/{name}.png")
-    json.dump(index, open(f"{G}/v2/hires/{name}.json", "w"), indent="\t")
+    where = "tweens" if every else "hires"
+    os.makedirs(f"{G}/v2/{where}", exist_ok=True)
+    out.save(f"{G}/v2/{where}/{name}.png")
+    json.dump(index, open(f"{G}/v2/{where}/{name}.json", "w"), indent="\t")
     print(name, len(pairs), "changes,", len(tiles), "in-betweens")

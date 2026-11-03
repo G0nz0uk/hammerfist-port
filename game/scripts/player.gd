@@ -209,6 +209,7 @@ func _present() -> void:
 	view.position = (at - position).round()
 	_drawn = at
 	view.tween_from = _prev_pose if Smooth.enabled and since < Smooth.tween_frames(delay) else -1
+	view.tween_t = float(since) / maxf(1.0, Smooth.tween_frames(delay))
 
 
 func _update(input: int) -> void:
