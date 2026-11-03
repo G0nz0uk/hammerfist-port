@@ -32,6 +32,8 @@ var _mem: Memory
 
 func _ready() -> void:
 	Engine.physics_ticks_per_second = 50
+	if OS.get_environment("SteamDeck") == "1":       # (Steam sets it on the Deck)
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	Sound.on_title = true
 	Sound.music("title")
 	for path in PAGES:

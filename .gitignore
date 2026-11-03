@@ -6,3 +6,4 @@ dumps/
 *.vsf
 __pycache__/
 unpacked/
+build/
