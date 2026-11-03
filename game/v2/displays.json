@@ -44,7 +44,11 @@
 	},
 	"level3": {
 		"159": [[10, 2, 22, 8, "wave"]],
-		"160": [[10, 2, 22, 8, "wave"]]
+		"160": [[10, 2, 22, 8, "wave"]],
+		"57": [[10, 10, 22, 18, ["text", "radar", "digits", "wave", "bars", "terrain"]]],
+		"60": [[10, 10, 22, 18, ["text", "radar", "digits", "wave", "bars", "terrain"]]],
+		"61": [[10, 10, 22, 18, ["text", "radar", "digits", "wave", "bars", "terrain"]]],
+		"337": [[10, 10, 22, 18, "broken"]]
 	},
 	"level4": {
 		"152@1": [[4, 18, 20, 29, "terrain"]],
