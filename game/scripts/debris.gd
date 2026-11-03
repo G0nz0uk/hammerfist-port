@@ -1198,6 +1198,7 @@ var _tread_floor := PackedByteArray()   # the floor mask _tread_texture found (m
 const TREAD_RUN := 24
 const TREAD_SUB := 1
 const TREAD_TALLEST := 12      # map pixels: green any deeper is something else
+const TREAD_TALLEST_RED := 14  # level 4's red floors are 13 deep in front of its dark rooms
 
 
 func _draw_tread() -> void:
@@ -1308,7 +1309,7 @@ func _tread_texture() -> Variant:
 			var end := y
 			while end < h and floor[end * w + x] != 0:
 				end += 1
-			if end - y > TREAD_TALLEST:
+			if end - y > (TREAD_TALLEST_RED if floor[y * w + x] == 2 else TREAD_TALLEST):
 				for j in range(y, end):
 					floor[j * w + x] = 0
 			y = end

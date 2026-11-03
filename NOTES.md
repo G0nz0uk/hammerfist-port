@@ -636,6 +636,10 @@ Screen numbers are the overlay's (1-based).
    C64's half-wheel out to the hall and turns a whole 12-toothed cog (rim, five spokes,
    hub; one turn in 12 s) only where the C64 shows black or the old wheel, so the block
    and the wall edge stay in front.
+   Owner: the red floor in front of the cog room did not look like the other red floors:
+   it is 13 map px deep there, over TREAD_TALLEST (12), so it was left plain. Red floors
+   may now be 14 deep (Debris.TREAD_TALLEST_RED; level 4 screen 1's big reds are not in
+   green_floors).
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection
