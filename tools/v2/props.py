@@ -432,7 +432,65 @@ def screen_image(level, n):
     return img
 
 
+def level4_4(o, img, seed=404):
+    """Level 4 screen 5's roof (owner, 2026-11-03: the purple building still flat). The
+    building's wall (its flat light purple, away from the gun's thin lines): weathered
+    panels - seams every 32 across and one along, lit lips, rain streaks down from the
+    top, mottling, grime low down; the roof slab on the left the same, darker towards its
+    far edge; the window grid's black panes dark glass (a gradient, a sheen across, the
+    night's stars faintly in it) and its mullions lit along the top."""
+    px = img.load()
+    col = [[px[x, y][:3] if px[x, y][3] else (0, 0, 0) for x in range(W)] for y in range(H)]
+    flat = [[False] * W for _ in range(H)]
+    for y in range(H):
+        for x in range(W):
+            flat[y][x] = col[y][x] == LIGHT and all(
+                0 <= x + dx < W and 0 <= y + dy < H and col[y + dy][x + dx] == LIGHT
+                for dx in (-2, 0, 2) for dy in (-2, 0, 2))
+    wall = [[False] * W for _ in range(H)]
+    for y in range(H):
+        for x in range(W):
+            if col[y][x] == LIGHT and any(flat[yy][xx] for yy in range(max(0, y - 2), min(H, y + 3))
+                                          for xx in range(max(0, x - 2), min(W, x + 3))):
+                wall[y][x] = True
+    for y in range(H):
+        for x in range(W):
+            if not wall[y][x]:
+                continue
+            slab = x < 120 and y > 60
+            v = 4.5 + (fbm(x * 0.1, y * 0.1, seed) - 0.5) * 0.7
+            v -= 0.9 * max(0.0, fbm(x * 0.7, y * 0.03, seed + 2) - 0.55) * 3      # rain streaks
+            if slab:
+                v -= 0.6 * (79 - y) / 15                     # the far edge of the roof darker
+            else:
+                v -= 0.8 * max(0, y - 66) / 14               # grime towards the roof
+                if (x - 128) % 32 == 0 or y == 52:
+                    v = 2.4                                  # a seam
+                elif (x - 128) % 32 == 1 or y == 53:
+                    v += 0.8                                 # its lit lip
+            if h(seed, x, y) < 0.03:
+                v -= 0.8
+            k = max(0, min(6, int(v + (BAYER[y & 3][x & 3] - 7.5) / 40)))
+            o[x, y] = PURPLE[k] + (255,)
+    # the window grid: x 130-310, y 8-31 (black panes between purple bars)
+    for y in range(8, 32):
+        for x in range(130, 310):
+            c = col[y][x]
+            if c == (0, 0, 0):
+                g = (y - 8) / 24
+                base = (14 + 10 * g, 12 + 8 * g, 36 + 22 * g)
+                sheen = max(0.0, 1 - abs((x - 2 * y) % 90 - 30) / 6)       # a sheen across
+                base = tuple(a + 26 * sheen for a in base)
+                if h(seed, x, y, 7) < 0.012:
+                    base = (150, 150, 190)                   # a star in the glass
+                o[x, y] = tuple(int(a) for a in base) + (255,)
+            elif c == LIGHT:
+                up = y > 0 and col[y - 1][x] == LIGHT
+                o[x, y] = (PURPLE[5] if not up else PURPLE[4]) + (255,)
+
+
 PROPS = {"level4": {2: lambda o, img: level4_2(o),
+                    4: level4_4,
                     6: lambda o, img: corrugated(o, img, (8, 28, 312, 99), (67, 57, 0), OLIVE, 406)},
          "level3": {n: (lambda o, img, n=n: bricks(o, img, 300 + n)) for n in (5, 6, 7)},
          "level1": {5: lambda o, img: metal(o, img, 105)}}

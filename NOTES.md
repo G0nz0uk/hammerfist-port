@@ -666,6 +666,10 @@ Screen numbers are the overlay's (1-based).
    behind the railing still show and still go behind; the rust leaves holes where a prop
    stands (Debris._draw_baked holes), as level 4 screen 3's rust is baked with the switched
    tiles and painted wall over the crates.
+   Level 4 screen 5 done 2026-11-03 (props.py level4_4): the building's flat light purple
+   (away from the gun's thin lines) weathered panels, seams every 32 and at y 52, rain
+   streaks, grime low down; the roof slab the same, darker at its far edge; the window
+   grid's panes dark glass with a sheen and a few stars, its bars lit along the top.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection
