@@ -623,6 +623,19 @@ Screen numbers are the overlay's (1-based).
    spokes above a slotted block, map about x 160-185, y 105-145): make it spin (owner).
    Draw it in v2 as a whole wheel turning slowly (spokes, rim, hub), the C64's static
    pixels rubbed out; keep the block below it.
+   Done 2026-11-03 (owner to judge): (a) a band's damp runs on down past its floor (the
+   rail in front) and fades out raggedly over 7-21 px (paint_plain, `floors` above y),
+   so neither the rail line nor the patches between the rails have a straight edge;
+   (b) plain walls base 94, 68, 41 (damp 58, 46, 33); (c) tools/v2/props.py (run: python
+   tools/v2/props.py game, then import) bakes game/v2/props/level4_2.png: two painted
+   steel crates (planks with lit lips, a frame lit top left, a batten, olive corner
+   brackets with rivets, chipped edges, rust spots low down) and the olive posts and the
+   shutter's frame as solid bolted steel. Debris.props draws it over the rust (Debris.
+   _draw_baked, strict: a switched cell shows its own pixels, so the crates go when the
+   machine turns to wall). (d) screens.json lair "2" cog {at, rub, keep}: Lair rubs the
+   C64's half-wheel out to the hall and turns a whole 12-toothed cog (rim, five spokes,
+   hub; one turn in 12 s) only where the C64 shows black or the old wheel, so the block
+   and the wall edge stay in front.
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection

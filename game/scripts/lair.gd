@@ -15,6 +15,11 @@ extends Node2D
 ##   along a wire by swapping in tiles with the blip further on each time. v2 rubs those
 ##   out and runs its own pulse smoothly along the wire, glowing as it goes (the path is
 ##   where the C64's blips are, in the order they come), crackling where it arrives.
+## - "cog": {"at": [x, y], "rub": [x0, y0, x1, y1], "keep": [x0, y0, x1, y1]} (map pixels;
+##   owner, 2026-11-03): the C64's still half-wheel in the rub box (its olive, outside the
+##   keep box: the block it stands on) is rubbed out to the hall, and a whole cog turns
+##   slowly about `at` (rim, teeth, spokes, hub, lit from the upper left), only where the
+##   C64 shows black or the old wheel, so the block and the wall stay in front of it.
 ## Layered over Ground (under Hires, whose black is left clear here) for the hall, and
 ## a second node over Hires for the eyes and the glass.
 
@@ -44,6 +49,12 @@ const TAIL := 0.22              # how much of the wire it lights at once
 const EASE := 0.12
 var _clock := 0
 var _level: LevelData
+var _hall_img: Image
+var _cog_mask := PackedByteArray()      # per rub box pixel: 0 in front, 1 black, 2 old wheel
+var _cog_tex: ImageTexture
+const COG_OLIVE := Color8(0x43, 0x39, 0x00)
+const COG := [Color8(22, 19, 4), Color8(40, 35, 8), Color8(62, 54, 12), Color8(86, 75, 24),
+	Color8(116, 102, 44), Color8(152, 138, 76)]
 
 
 func setup(level: LevelData) -> void:
@@ -74,6 +85,8 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		_here = _settings.get(str(screen), {})
 		_shown = []
 		_animated = []
+		_cog_tex = null
+		_hall_img = null
 		for a in _level.data.anims:
 			if int(a.screen) == screen:
 				_animated.append(int(a.cell))
@@ -102,6 +115,8 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		_lit[i] = was + (want - was) * EASE * (2.0 if want < was else 1.0)
 	_gaze += (_look() - _gaze) * 0.06
 	_tick_wires(map)
+	if _here.has("cog") and _hall_img != null and _clock % 2 == 0:
+		_make_cog()
 	queue_redraw()
 	front.queue_redraw()
 	_glow.queue_redraw()
@@ -123,6 +138,25 @@ func _make_hall(map: TileMapLayer) -> void:
 				for x in 32:
 					var black := at.x < 0 or atlas.get_pixel(at.x * 32 + x, at.y * 32 + y).get_luminance() < 0.03
 					d[(cy * 32 + y) * w + cx * 32 + x] = 8 if black else 0
+	# the cog: the old wheel's pixels count as black (the hall goes behind them)
+	var cog: Dictionary = _here.get("cog", {})
+	if not cog.is_empty():
+		var rub: Array = cog.rub
+		var keep: Array = cog.get("keep", [0, 0, 0, 0])
+		var bw := int(rub[2]) - int(rub[0])
+		_cog_mask.resize(bw * (int(rub[3]) - int(rub[1])))
+		for y in range(int(rub[1]), int(rub[3])):
+			for x in range(int(rub[0]), int(rub[2])):
+				var at := map.get_cell_atlas_coords(Vector2i(x / 32, y / 32))
+				var c: Color = Color.BLACK if at.x < 0 else atlas.get_pixel(at.x * 32 + x % 32, at.y * 32 + y % 32)
+				var kept: bool = x >= keep[0] and x < keep[2] and y >= keep[1] and y < keep[3]
+				var m := 0
+				if c.get_luminance() < 0.03:
+					m = 1
+				elif not kept and c.is_equal_approx(COG_OLIVE):
+					m = 2
+					d[y * w + x] = 8
+				_cog_mask[(y - int(rub[1])) * bw + x - int(rub[0])] = m
 	for y in h:                                   # (a two-pass chamfer distance)
 		for x in w:
 			var i := y * w + x
@@ -153,6 +187,7 @@ func _make_hall(map: TileMapLayer) -> void:
 			if k >= 5 and _hash(x, y) < 0.0016:
 				spots.append(Vector2(x, y))
 	_hall = ImageTexture.create_from_image(img)
+	_hall_img = img
 	_lights = []
 	for p in spots.slice(0, 14):
 		var c: Color = [Color(1, 0.25, 0.15), Color(1, 0.7, 0.2), Color(0.3, 1, 0.4),
@@ -189,6 +224,71 @@ func _hall_colour(x: int, y: int, fade: float) -> Color:
 	var teal := Color(0.6, 1.25, 1.2)
 	var tint := cool.lerp(teal, lit)
 	return Color(v * tint.r * 1.6, v * tint.g * 1.6, v * tint.b * 1.6, 1.0)
+
+
+## The cog at this moment: a wheel of olive steel turning slowly (one turn in about 12 s),
+## drawn where the C64 shows black or its old wheel; the hall where the old wheel was.
+func _make_cog() -> void:
+	var cog: Dictionary = _here.cog
+	var rub: Array = cog.rub
+	var x0 := int(rub[0])
+	var y0 := int(rub[1])
+	var bw := int(rub[2]) - x0
+	var bh := int(rub[3]) - y0
+	var c := Vector2(cog.at[0], cog.at[1])
+	var turn := _clock * TAU / 720.0
+	var img := Image.create_empty(bw, bh, false, Image.FORMAT_RGBA8)
+	const RIM_IN := 10.5
+	const RIM_OUT := 13.5
+	const TOOTH := 16.0
+	var light := Vector2(-0.6, -0.8)
+	for y in bh:
+		for x in bw:
+			var m := _cog_mask[y * bw + x]
+			if m == 0:
+				continue
+			var p := Vector2(x0 + x + 0.5, y0 + y + 0.5) - c
+			var r := p.length()
+			var a := p.angle() - turn
+			var v := -1.0                          # (no wheel here)
+			var n := p / maxf(r, 0.01)             # the surface's slope, for the light
+			if r < RIM_OUT and r >= RIM_IN:
+				# the rim: rounded, lit along its upper left, its inner edge shaded
+				var across := (r - RIM_IN) / (RIM_OUT - RIM_IN)
+				v = 2.8 + 1.6 * n.dot(light) * (across * 2.0 - 1.0) - 0.4 * absf(across - 0.5)
+				if across < 0.2:
+					v = 1.2
+			elif r >= RIM_OUT and r < TOOTH:
+				# twelve teeth: flat tops, lit faces towards the light
+				var t := fposmod(a * 12.0 / TAU, 1.0)
+				if t > 0.18 and t < 0.62:
+					v = 2.6 + 1.8 * n.dot(light)
+					if r > TOOTH - 1.0:
+						v -= 0.6
+			elif r < 3.5:
+				v = 3.2 + 1.8 * n.dot(light) if r > 1.5 else 1.0   # the hub and its axle hole
+			elif r < RIM_IN:
+				# five spokes, each lit on its leading side
+				var s := fposmod(a * 5.0 / TAU + 0.5, 1.0) - 0.5
+				var half := 0.11 + 0.6 / maxf(r, 1.0)
+				if absf(s) < half:
+					v = 3.4 + (1.2 if s < 0.0 else -0.9)
+					v += 0.6 * Vector2(cos(a + turn), sin(a + turn)).dot(light)
+					if absf(s) > half * 0.7:
+						v -= 1.2
+			if v < 0.0:
+				if m == 2:                             # the old wheel's pixels: the hall
+					img.set_pixel(x, y, _hall_img.get_pixel(x0 + x, y0 + y))
+				continue
+			v = clampf(v, 0.0, 5.0)
+			var i := int(v)
+			if i < 5 and v - i > _bayer(x0 + x, y0 + y):
+				i += 1
+			img.set_pixel(x, y, COG[i])
+	if _cog_tex == null or _cog_tex.get_size() != Vector2(bw, bh):
+		_cog_tex = ImageTexture.create_from_image(img)
+	else:
+		_cog_tex.update(img)
 
 
 func _hash(x: float, y: float) -> float:
@@ -389,6 +489,8 @@ func _bayer(x: int, y: int) -> float:
 
 
 func _draw_front() -> void:
+	if _here.has("cog") and _cog_tex != null:
+		front.draw_texture(_cog_tex, Vector2(_here.cog.rub[0], _here.cog.rub[1]))
 	var chrome: Array = _here.get("chrome", [])
 	if not chrome.is_empty():
 		front.draw_texture(_chrome_texture(chrome), Vector2.ZERO)

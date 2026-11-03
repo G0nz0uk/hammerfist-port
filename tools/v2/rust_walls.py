@@ -414,8 +414,8 @@ def paint_plain(level, n, img, boxes):
     wall, tone, col = wall_mask(img, boxes)
     out = Image.new("RGBA", (W, H))
     o = out.load()
-    base = (110, 80, 48)                               # owner: a little darker
-    damp_c = (70, 56, 40)
+    base = (94, 68, 41)                                # owner: a few tones darker again
+    damp_c = (58, 46, 33)
     for y in range(H):
         floor = next((f for f in floors if f > y), H)
         above = floor - y                              # pixels up from the floor
@@ -432,11 +432,18 @@ def paint_plain(level, n, img, boxes):
             # (owner drew it: up to a third of the wall or so, in long slow waves)
             rise = 10 + 26 * fbm(X * 0.022, 3.0, seed + 31) + 5 * (fbm(X * 0.15, y * 0.1, seed + 41) - 0.5)
             d = rise - above
-            if d > 0:
-                k = min(1.0, d / 6.0)
+            k = min(1.0, d / 6.0) if d > 0 else 0.0
+            # the damp of a band above (its floor is a rail in front of the wall) runs
+            # on down behind it and fades out raggedly, so there is no straight edge at
+            # the rail line or in the patches between the rails (owner, 2026-11-03)
+            for f in floors:
+                if f <= y:
+                    run = 7 + 14 * fbm(X * 0.09, f * 0.1, seed + 53) + 4 * (fbm(X * 0.3, y * 0.2, seed + 59) - 0.5)
+                    k = max(k, 1.0 - (y - f) / max(2.0, run))
+            if k > 0:
                 k = math.floor(k * 4 + b) / 4
                 c = [a + (w - a) * k * 0.6 for a, w in zip(c, damp_c)]
-            elif d > -1.5:
+            elif -1.5 < d <= 0:
                 c = [a * 0.8 for a in c]                    # the tide line, darker
             # rust streaks running down
             s = max(0.0, fbm(X * 0.5, y * 0.02, seed + 21, 3) - 0.55) * 2.4

@@ -1123,8 +1123,19 @@ var rust := {}
 var _rust_cells := {}          # [screen, cell, tile] -> Texture2D of that cell, cut
 
 
+## v2/props (tools/v2/props.py): screen -> [texture, tiles it was drawn over]; props redrawn
+## by hand (level 4's crates), drawn over the rust; a changed tile shows its own pixels.
+var props := {}
+var _prop_cells := {}
+
+
 func _draw_rust() -> void:
-	var r: Array = rust[screen]
+	_draw_baked(rust[screen], _rust_cells)
+
+
+## A baked 320 x 160 layer [texture, tiles, strict] over the screen, cut per cell where the
+## tile is no longer the one it was made from (cut cells kept in `cells`).
+func _draw_baked(r: Array, cells: Dictionary) -> void:
 	var tex: Texture2D = r[0]
 	var tiles: Array = r[1]
 	var changed := []
@@ -1149,10 +1160,10 @@ func _draw_rust() -> void:
 				continue
 			var c: Array = skip[cell]
 			var key := [screen, cell, c[2]]
-			if not _rust_cells.has(key):
-				_rust_cells[key] = _rust_cell(tex, cell, c[2], c[3], r.size() > 2 and r[2])
-			if _rust_cells[key] != null:
-				_art.draw_texture(_rust_cells[key], map.position + at.position)
+			if not cells.has(key):
+				cells[key] = _rust_cell(tex, cell, c[2], c[3], r.size() > 2 and r[2])
+			if cells[key] != null:
+				_art.draw_texture(cells[key], map.position + at.position)
 
 
 ## The rust of one cell, clear where its tile's pixels differ from the tile it was made
@@ -1361,6 +1372,8 @@ func _draw_spots() -> void:
 		_art.draw_texture(_grime[screen], map.position)
 	if rust.has(screen) and Smooth.enabled and map != null:
 		_draw_rust()                                     # stains and flaking over the wall
+	if props.has(screen) and Smooth.enabled and map != null:
+		_draw_baked(props[screen], _prop_cells)          # crates and such, redrawn
 	if screen in green_floors and Smooth.enabled and map != null:
 		_draw_tread()
 	_draw_stains()

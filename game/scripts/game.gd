@@ -150,6 +150,11 @@ func _ready() -> void:
 		for k in made:
 			debris.rust[int(k)] = [load("res://v2/rust/%s_%s.png" % [level.name, k]), made[k],
 				strict.has(float(k)) or strict.has(int(k))]
+	if FileAccess.file_exists("res://v2/props/props.json"):   # props redrawn (tools/v2/props.py)
+		var drawn: Dictionary = JSON.parse_string(
+			FileAccess.get_file_as_string("res://v2/props/props.json")).get(level.name, {})
+		for k in drawn:
+			debris.props[int(k)] = [load("res://v2/props/%s_%s.png" % [level.name, k]), drawn[k], true]
 	var glows: Dictionary = v2_screens.get("city_glow", {})
 	for k in glows:                            # light pollution from the city on the sky
 		sky.city_glow[int(k)] = glows[k]
