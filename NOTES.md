@@ -673,6 +673,8 @@ Screen numbers are the overlay's (1-based).
    Level 1 screen 4 done 2026-11-03 (props.py slats, boxes 8,16-232,59 and 8,128-216,160):
    the one-pixel olive lines on black lit slats, the black lines between them shadowed
    gaps, dashed lines perforated; the worn rust and grime stay over it.
+   Drum racks done 2026-11-03 (props.py drums; level 1 screen 7, level 2 screen 3): each
+   6 x 6 purple square in the black rack a drum's lid (lit rim, dished middle, glint).
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection

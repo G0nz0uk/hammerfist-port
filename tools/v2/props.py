@@ -525,12 +525,54 @@ def slats(o, img, boxes, colour, seed):
                 o[x, y] = OLIVE[k] + (255,)
 
 
+MAGENTA = [(26, 12, 34), (58, 26, 76), (92, 46, 116), (122, 66, 148), (160, 100, 184), (200, 150, 220)]
+# a drum's lid, 6 x 6, ramp steps (-1: the rack round it)
+LID = [[-1, 2, 3, 3, 2, -1],
+       [2, 5, 4, 3, 3, 1],
+       [3, 4, 2, 2, 3, 1],
+       [3, 3, 2, 1, 2, 1],
+       [2, 3, 3, 2, 1, 0],
+       [-1, 1, 1, 1, 0, -1]]
+
+
+def drums(o, img, seed):
+    """The racks of drums seen end on (level 1 screen 7, level 2 screens 1-3; owner,
+    2026-11-03: the dotted barrels): every 6 x 6 square of the C64's purple or dark blue
+    with black round it is a drum's lid: a rim lit from the upper left, a dished middle,
+    a glint; the black of the rack round them dark steel, lit along the top of each bay."""
+    px = img.load()
+    col = [[px[x, y][:3] if px[x, y][3] else (0, 0, 0) for x in range(W)] for y in range(H)]
+    for c, ramp_ in (((111, 61, 134), MAGENTA), (DARK, PURPLE[:6])):
+        for y in range(1, H - 6):
+            for x in range(1, W - 6):
+                if col[y][x] != c or col[y - 1][x] == c or col[y][x - 1] == c:
+                    continue
+                if not all(col[y + j][x + i] == c for j in range(6) for i in range(6)):
+                    continue
+                if any(col[y + j][x + 6] == c for j in range(6)) or any(col[y + 6][x + i] == c for i in range(6)):
+                    continue
+                if col[y - 1][x] != (0, 0, 0) or col[y][x - 1] != (0, 0, 0):
+                    continue
+                for j in range(6):
+                    for i in range(6):
+                        k = LID[j][i]
+                        if k >= 0 and h(seed, x, y) < 0.3 and (i, j) == (1, 1):
+                            k = 3                                # a dull one, no glint
+                        o[x + i, y + j] = (ramp_[k] if k >= 0 else (10, 10, 14)) + (255,)
+                # the rack under the drum: a shadow
+                for i in range(6):
+                    if col[y + 6][x + i] == (0, 0, 0):
+                        o[x + i, y + 6] = (6, 6, 8, 255)
+
+
 PROPS = {"level4": {2: lambda o, img: level4_2(o),
                     4: level4_4,
                     6: lambda o, img: corrugated(o, img, (8, 28, 312, 99), (67, 57, 0), OLIVE, 406)},
          "level3": {n: (lambda o, img, n=n: bricks(o, img, 300 + n)) for n in (5, 6, 7)},
          "level1": {3: lambda o, img: slats(o, img, [(8, 16, 232, 59), (8, 128, 216, 160)], (67, 57, 0), 103),
-                    5: lambda o, img: metal(o, img, 105)}}
+                    5: lambda o, img: metal(o, img, 105),
+                    6: lambda o, img: drums(o, img, 106)},
+         "level2": {2: lambda o, img: drums(o, img, 202)}}
 
 
 def main():
