@@ -137,7 +137,150 @@ def level4_2(o):
             o[x, 156] = (r * 2 // 3, g * 2 // 3, b * 2 // 3, 255)
 
 
-PROPS = {"level4": {2: level4_2}}
+#           deep          ...                                                          hi
+PURPLE = [(16, 12, 34), (32, 24, 70), (50, 38, 110), (68, 54, 138), (92, 78, 168), (124, 110, 198),
+          (160, 148, 222)]
+DARK, LIGHT, CYAN = (53, 40, 121), (108, 94, 181), (112, 164, 178)
+
+
+def fbm(x, y, seed):
+    """Smooth value noise, 0..1 (two octaves)."""
+    def n(x, y, s):
+        xi, yi = int(x // 1), int(y // 1)
+        fx, fy = x - xi, y - yi
+        ux, uy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+        a, b, c, d = h(xi, yi, s), h(xi + 1, yi, s), h(xi, yi + 1, s), h(xi + 1, yi + 1, s)
+        return (a + (b - a) * ux) * (1 - uy) + (c + (d - c) * ux) * uy
+    return 0.65 * n(x, y, seed) + 0.35 * n(x * 2.1, y * 2.1, seed + 7)
+
+
+def bricks(o, img, seed):
+    """Level 3's purple dungeon walls (owner, 2026-11-03: they still looked like the C64).
+    The C64 draws each brick in its dark purple, lit along the top and the right (light
+    from the upper right; some edges pale blue), in black mortar, in front of a far wall of
+    dashes. Each brick (a patch of the purples at least 4 x 4 between black) is shaded from
+    its own shape: lit top and right, shaded left and bottom, its own tone, mottled, pitted,
+    corners chipped, now and then a crack; the pale blue edges kept as a cool rim. Mortar
+    between bricks becomes dark grout with a shadow under each brick; the far wall's dashes
+    become dim bricks going back into the dark."""
+    px = img.load()
+    col = [[px[x, y][:3] if px[x, y][3] else (0, 0, 0) for x in range(W)] for y in range(H)]
+    stone = [[col[y][x] in (DARK, LIGHT, CYAN) for x in range(W)] for y in range(H)]
+    part = [[-1] * W for _ in range(H)]
+    parts = []
+    for y in range(H):
+        for x in range(W):
+            if not stone[y][x] or part[y][x] >= 0:
+                continue
+            todo, pix, part[y][x] = [(x, y)], [], len(parts)
+            while todo:
+                a, b = todo.pop()
+                pix.append((a, b))
+                for c, e in ((a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)):
+                    if 0 <= c < W and 0 <= e < H and stone[e][c] and part[e][c] < 0:
+                        part[e][c] = len(parts)
+                        todo.append((c, e))
+            parts.append(pix)
+    brick = [[False] * W for _ in range(H)]
+    far = [[False] * W for _ in range(H)]
+    for i, pix in enumerate(parts):
+        xs = [p[0] for p in pix]
+        ys = [p[1] for p in pix]
+        big = max(xs) - min(xs) >= 3 and max(ys) - min(ys) >= 3 and len(pix) >= 16
+        for x, y in pix:
+            if big:
+                # a thin bit sticking out (a dash joined on) is far wall, not brick
+                run = sum(1 for dy in (-2, -1, 1, 2) if 0 <= y + dy < H and part[y + dy][x] == i)
+                (brick if run >= 2 else far)[y][x] = True
+            else:
+                far[y][x] = True
+
+    def inb(x, y):
+        return 0 <= x < W and 0 <= y < H and brick[y][x]
+
+    def run(x, y, dx, dy):
+        n = 0
+        while n < 3 and inb(x + dx * (n + 1), y + dy * (n + 1)) and part[y + dy * (n + 1)][x + dx * (n + 1)] == part[y][x]:
+            n += 1
+        return n
+
+    # cracks: a few bricks get a jagged line down from their top
+    crack = set()
+    for i, pix in enumerate(parts):
+        if h(seed, i, 3) > 0.22 or not brick[pix[0][1]][pix[0][0]]:
+            continue
+        xs = sorted(p[0] for p in pix)
+        x = xs[len(xs) // 3 + int(h(seed, i, 5) * len(xs) / 3)]
+        y = min(p[1] for p in pix if p[0] == x)
+        while inb(x, y) and part[y][x] == i:
+            crack.add((x, y))
+            y += 1
+            x += (-1 if h(seed, i, y) < 0.3 else (1 if h(seed, i, y) > 0.7 else 0))
+    for y in range(H):
+        for x in range(W):
+            if brick[y][x]:
+                i = part[y][x]
+                up, dn, lf, rt = run(x, y, 0, -1), run(x, y, 0, 1), run(x, y, -1, 0), run(x, y, 1, 0)
+                v = 3.0 + (h(seed, i) - 0.5) * 0.9 + (fbm(x * 0.35, y * 0.35, seed + i % 7) - 0.5) * 0.9
+                if up == 0:
+                    v = 5.2
+                elif up == 1:
+                    v += 0.6
+                if rt == 0:
+                    v = max(v, 4.6) if up else v
+                elif lf == 0:
+                    v -= 1.0
+                if dn == 0:
+                    v = 1.3 if rt else 2.4
+                elif dn == 1:
+                    v -= 0.5
+                if (x, y) in crack:
+                    v = 0.8
+                elif h(seed + 1, x, y) < 0.05:
+                    v -= 1.3                                     # a pit
+                corner = (up == 0 or dn == 0) and (lf == 0 or rt == 0)
+                if corner and h(seed + 2, x, y) < 0.45:
+                    o[x, y] = (14, 11, 26, 255)                  # a chipped corner
+                    continue
+                c = PURPLE[max(0, min(6, int(v + (BAYER[y & 3][x & 3] - 7.5) / 32)))]
+                if col[y][x] == CYAN:                            # the cool rim the C64 gives some
+                    c = tuple((a + b) // 2 for a, b in zip(c, CYAN))
+                o[x, y] = c + (255,)
+            elif col[y][x] == (0, 0, 0):
+                # mortar: black with brick close on both sides
+                near = lambda dx, dy: any(inb(x + dx * k, y + dy * k) for k in (1, 2))
+                if (near(-1, 0) and near(1, 0)) or (near(0, -1) and near(0, 1)):
+                    shadow = inb(x, y - 1) or inb(x - 1, y - 1)
+                    g = 8 if shadow else 14 + int(h(seed + 4, x, y) * 5)
+                    o[x, y] = (g, g * 3 // 4, g * 2 - 2, 255)
+                    continue
+                # the far wall: dim bricks below each dash, fading downwards
+                k = next((k for k in (1, 2, 3) if y - k >= 0 and far[y - k][x]), 0)
+                if k or any(far[yy][xx] for yy in range(max(0, y - 4), min(H, y + 5))
+                            for xx in range(max(0, x - 4), min(W, x + 5))):
+                    f = [(12, 9, 26), (28, 21, 60), (22, 17, 48), (17, 13, 38)][k]
+                    m = 0.85 + 0.3 * fbm(x * 0.15, y * 0.15, seed + 9)
+                    o[x, y] = tuple(int(a * m) for a in f) + (255,)
+            elif far[y][x]:
+                lit = col[y][x] != DARK
+                m = 0.85 + 0.3 * fbm(x * 0.15, y * 0.15, seed + 9)
+                o[x, y] = tuple(int(a * m) for a in ((56, 44, 112) if lit else (42, 32, 88))) + (255,)
+
+
+def screen_image(level, n):
+    d = json.load(open(f"{G}/levels/{level}/level.json"))
+    s = d["screens"][n]
+    atlas = Image.open(f"{G}/levels/{level}/tiles_{s['palette']}.png").convert("RGBA")
+    img = Image.new("RGBA", (W, H))
+    for cy, row in enumerate(s["tiles"][:5]):
+        for cx, t in enumerate(row[:10]):
+            img.paste(atlas.crop(((t % 16) * 32, (t // 16) * 32, (t % 16) * 32 + 32, (t // 16) * 32 + 32)),
+                      (cx * 32, cy * 32))
+    return img
+
+
+PROPS = {"level4": {2: level4_2},
+         "level3": {n: (lambda o, img, n=n: bricks(o, img, 300 + n)) for n in (5, 6, 7)}}
 
 
 def main():
@@ -147,7 +290,10 @@ def main():
         d = json.load(open(f"{G}/levels/{level}/level.json"))
         for n, draw in screens.items():
             out = Image.new("RGBA", (W, H))
-            draw(out.load())
+            if level == "level4":
+                draw(out.load())
+            else:
+                draw(out.load(), screen_image(level, n))
             out.save(f"{G}/v2/props/{level}_{n}.png")
             made.setdefault(level, {})[str(n)] = [list(r[:10]) for r in d["screens"][n]["tiles"][:5]]
             print(level, n)

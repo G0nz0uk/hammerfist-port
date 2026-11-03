@@ -43,6 +43,9 @@ var _glow := Node2D.new()
 ## What is drawn on `back` (fires, smoke, scorch marks, dents, wires) is on `_art`, cut
 ## off at the edges of the playfield (`field`, set by Game): `back` only draws its shape.
 var _art := Node2D.new()
+## The props (v2/props: level 4's crates, level 3's bricks) are scenery redrawn: on `under`,
+## which Game puts over the tiles but under the lifts, monitors, lights and sprites.
+var under := Node2D.new()
 var field := Rect2(0, 0, 320, 160)
 const FIRE_LIFE := 1500     # frames a fire burns at most (each picks its own, shorter or not)
 ## Loose wires hanging out of broken equipment, per screen: [anchor, length, angle, swing,
@@ -66,6 +69,7 @@ func _ready() -> void:
 	back.draw.connect(func(): back.draw_rect(field, Color.WHITE))
 	back.add_child(_art)
 	_art.draw.connect(_draw_spots)
+	under.draw.connect(_draw_under)
 	back.add_child(_glow)
 
 
@@ -744,6 +748,7 @@ func _tick_spots() -> void:
 	back.visible = Smooth.enabled
 	back.queue_redraw()
 	_art.queue_redraw()
+	under.queue_redraw()
 
 
 ## Stains left on the wall behind where a monster died, per screen: [position, texture,
@@ -1130,12 +1135,17 @@ var _prop_cells := {}
 
 
 func _draw_rust() -> void:
-	_draw_baked(rust[screen], _rust_cells)
+	_draw_baked(rust[screen], _rust_cells, _art)
+
+
+func _draw_under() -> void:
+	if props.has(screen) and Smooth.enabled and map != null:
+		_draw_baked(props[screen], _prop_cells, under)   # crates, bricks, redrawn
 
 
 ## A baked 320 x 160 layer [texture, tiles, strict] over the screen, cut per cell where the
 ## tile is no longer the one it was made from (cut cells kept in `cells`).
-func _draw_baked(r: Array, cells: Dictionary) -> void:
+func _draw_baked(r: Array, cells: Dictionary, to: CanvasItem) -> void:
 	var tex: Texture2D = r[0]
 	var tiles: Array = r[1]
 	var changed := []
@@ -1146,7 +1156,7 @@ func _draw_baked(r: Array, cells: Dictionary) -> void:
 			if at != Vector2i(was % 16, was / 16):
 				changed.append([cx, cy, at, was])
 	if changed.is_empty():
-		_art.draw_texture(tex, map.position)
+		to.draw_texture(tex, map.position)
 		return
 	var skip := {}
 	for c in changed:
@@ -1156,14 +1166,14 @@ func _draw_baked(r: Array, cells: Dictionary) -> void:
 			var cell := Vector2i(cx, cy)
 			var at := Rect2(cell * 32, Vector2(32, 32))
 			if not skip.has(cell):
-				_art.draw_texture_rect_region(tex, Rect2(map.position + at.position, at.size), at)
+				to.draw_texture_rect_region(tex, Rect2(map.position + at.position, at.size), at)
 				continue
 			var c: Array = skip[cell]
 			var key := [screen, cell, c[2]]
 			if not cells.has(key):
 				cells[key] = _rust_cell(tex, cell, c[2], c[3], r.size() > 2 and r[2])
 			if cells[key] != null:
-				_art.draw_texture(cells[key], map.position + at.position)
+				to.draw_texture(cells[key], map.position + at.position)
 
 
 ## The rust of one cell, clear where its tile's pixels differ from the tile it was made
@@ -1373,8 +1383,6 @@ func _draw_spots() -> void:
 		_art.draw_texture(_grime[screen], map.position)
 	if rust.has(screen) and Smooth.enabled and map != null:
 		_draw_rust()                                     # stains and flaking over the wall
-	if props.has(screen) and Smooth.enabled and map != null:
-		_draw_baked(props[screen], _prop_cells)          # crates and such, redrawn
 	if screen in green_floors and Smooth.enabled and map != null:
 		_draw_tread()
 	_draw_stains()

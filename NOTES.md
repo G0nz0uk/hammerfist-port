@@ -640,6 +640,19 @@ Screen numbers are the overlay's (1-based).
    it is 13 map px deep there, over TREAD_TALLEST (12), so it was left plain. Red floors
    may now be 14 deep (Debris.TREAD_TALLEST_RED; level 4 screen 1's big reds are not in
    green_floors).
+3b. Owner 2026-11-03: "what screens look like they are using old graphics - improve them
+   slightly, and make sure animations are all smooth (create mid frames)". Contact sheets
+   of every screen picked, worst first: level 3 screens 6-8 (purple bricks), level 1
+   screen 6 (purple pillars), level 4 screen 7 (yellow girders), level 4 screen 5 (purple
+   roof), level 1 screen 4 (dark striped walls), small bits (level 1 screen 7 / level 2
+   screen 3 dotted barrels and crates, level 2 screen 4's hut).
+   Level 3 screens 6-8 done 2026-11-03 (props.py bricks): each brick (a patch of the
+   purples >= 4x4 between black) shaded from its own shape, lit top and right as the C64
+   has it, own tone, mottle, pits, chipped corners, a few cracks, the C64's pale blue
+   edges kept as a cool rim; mortar dark grout with a shadow under each brick; the far
+   wall's dashes dim bricks fading into the dark. The props layer (Debris.under) now sits
+   over the tiles and over LevelState's copy of the foreground, under the lifts (game.gd
+   deferred order: debris.under, lifts, sky, ...).
 4. Level 4 screen 1: the water in both areas should twinkle with the night sky
    (reflected stars glinting). Done 2026-11-02 (owner to check): Water's night water
    mirrors each pixel above the surface through NightSky's star hash, so a reflection

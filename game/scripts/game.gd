@@ -112,6 +112,8 @@ func _ready() -> void:
 	add_child(debris)
 	move_child(debris, foreground.get_index() + 1)
 	add_child(debris.back)
+	add_child(debris.under)                    # props: over the tiles, under the lifts
+	move_child(debris.under, lifts.get_index())
 	move_child(debris.back, lights.shadows.get_index() + 1)
 	add_child(lights)
 	move_child(lights, debris.get_index() + 1)
@@ -217,7 +219,8 @@ func _ready() -> void:
 	# picture (the tape reels on level 1 screen 1); sprites in front stay above (z 1)
 	(func():
 		# (and the wall's cracks, stains and soot over the windows and screens: glass cracks)
-		for n in [sky, ground.grass, water, water.frame, displays, arcs, debris.back, lair.front, lights.gloom]:
+		# (the props, then the lifts in front of them, over the copy too)
+		for n in [debris.under, lifts, sky, ground.grass, water, water.frame, displays, arcs, debris.back, lair.front, lights.gloom]:
 			n.get_parent().move_child(n, -1)
 		# and the collision lines (F2) and the labels over all of it
 		for n in [lines, $DevLabel, $Label]:
