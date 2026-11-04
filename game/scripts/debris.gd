@@ -1514,6 +1514,27 @@ func _draw_spots() -> void:
 			_embers(s, 1.0 - float(s[2] - life) / EMBERS)
 
 
+var _puff: Texture2D
+
+
+## A soft round puff, opaque in the middle fading to nothing at its edge.
+func _puff_texture() -> Texture2D:
+	if _puff == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 0.85))
+		g.set_color(1, Color(1, 1, 1, 0.0))
+		g.add_point(0.45, Color(1, 1, 1, 0.6))
+		var t := GradientTexture2D.new()
+		t.gradient = g
+		t.fill = GradientTexture2D.FILL_RADIAL
+		t.fill_from = Vector2(0.5, 0.5)
+		t.fill_to = Vector2(0.5, 0.0)
+		t.width = 32
+		t.height = 32
+		_puff = t
+	return _puff
+
+
 ## v2: the fires' smoke, on its own layer (_smoke_art) so the sea seen through windows
 ## can stop it (SMOKE_SHADER): smoke in the room rises in front of the wall, not out
 ## into the water. Soft round puffs, moving and swelling smoothly (fractional positions:
@@ -1552,8 +1573,11 @@ func _draw_smoke() -> void:
 			# fading in as it leaves the flames, out as it thins away at the top
 			var a := thick * (1.0 - phase / rise) * minf(1.0, phase / 5.0)
 			var c := Color(grey, grey, grey + 0.03)
-			_smoke_art.draw_circle(p, size * 0.75 + 0.5, Color(c, a * 0.55))
-			_smoke_art.draw_circle(p, size * 0.45 + 0.35, Color(c, a * 0.6))
+			# one soft round puff: a quad with a radial falloff texture (two triangles,
+			# batched; circles were dozens of triangles each, which slowed big blazes down)
+			var r := size * 0.75 + 0.5
+			_smoke_art.draw_texture_rect(_puff_texture(), Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0),
+				false, Color(c, minf(1.0, a * 1.15)))
 
 
 ## Try to set equipment near the fire `s` alight; true if it caught.

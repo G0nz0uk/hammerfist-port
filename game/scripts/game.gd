@@ -254,6 +254,7 @@ var _trace: Array = []
 var _frame := 0
 var _kill_at := -1                     # test: every actor dies every this many frames
 var _hurt_at := -1                     # test: every actor takes a blow every this many frames
+var _wreck_all := false                # test: smash everything on the screen at frame 30
 
 
 func _parse_test_args() -> void:
@@ -314,6 +315,8 @@ func _parse_test_args() -> void:
 				_kill_at = int(kv[1])
 			"hurt-at":
 				_hurt_at = int(kv[1])
+			"wreck-all":
+				_wreck_all = true
 			"poke":
 				var av: PackedStringArray = kv[1].split(",")
 				actors.mem.put(av[0].hex_to_int(), av[1].hex_to_int())
@@ -398,6 +401,9 @@ func _physics_process(_delta: float) -> void:
 	lights.tick(map, screen)
 	if not _destroy.is_empty() and _frame == _destroy[1]:
 		state.destroy_group(_destroy[0])
+	if _frame == 30 and _wreck_all:            # test: every group on the screen smashed
+		for g in 8:
+			state.destroy_group(g)
 	if not _fire.is_empty() and _frame == _fire[3]:
 		debris.ignite(Vector2(_fire[0], _fire[1]), _fire[2])
 	if not _smash.is_empty() and _frame == _smash[1]:

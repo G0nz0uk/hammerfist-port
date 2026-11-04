@@ -74,11 +74,14 @@ Drawn over the sprites (z 1, after Debris); its glow on an additive child.
 - Fireballs (Actors.FIREBALLS by animation: level 4 $7BB9 screen 3, $7BBF screen 2; a scan
   of all 32 screens found no others): the sprite hidden, Blasts.flame draws a dithered
   pixel fireball trailing flames, in the explosions' colours.
-- Test helpers: `--kill-at=N`, `--hurt-at=N` (every enemy takes a blow every N frames);
+- Test helpers: `--kill-at=N`, `--hurt-at=N` (every enemy takes a blow every N frames),
+  `--wreck-all` (every group on the screen smashed at frame 30: fires, a blaze);
   the trace's actors carry "ai" and "anim".
 
 **Fire smoke** (Debris._draw_smoke, 2026-11-04): soft round puffs at fractional positions
-(smooth), on their own layer whose shader (SMOKE_SHADER) fades them out over the sea seen
+(smooth), each one quad with a soft radial texture (_puff_texture: two triangles, batched;
+as two draw_circle()s each a big blaze drew ~95k primitives and ran at 5 fps, v2.4-v2.5),
+on their own layer whose shader (SMOKE_SHADER) fades them out over the sea seen
 through windows and its frames (Water.mask, 3 px round each sea pixel): smoke stays in the room.
 
 **Animated tiles' in-betweens** (TileTweens, fixed 2026-11-04): only the pixels that
