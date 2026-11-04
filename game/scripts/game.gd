@@ -420,8 +420,7 @@ func _joystick() -> int:
 	var fire := _key(KEY_SPACE) or _key(KEY_CTRL) or _key(KEY_Z)
 	if any_pad:
 		for pad in Input.get_connected_joypads():
-			fire = fire or Input.is_joy_button_pressed(pad, JOY_BUTTON_A) \
-					or Input.is_joy_button_pressed(pad, JOY_BUTTON_X)
+			fire = fire or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)   # A only
 			var ax := Input.get_joy_axis(pad, JOY_AXIS_LEFT_X)
 			var ay := Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y)
 			if ax < -STICK_DEAD_ZONE: j &= ~Player.JLEFT

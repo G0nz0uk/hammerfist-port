@@ -49,7 +49,7 @@ off gives the same trace frame for frame).
   (Actor.TURN), about the middle of their hit box: a stand-in for drawn turn frames.
 - Next: hand-drawn in-betweens (PNG overrides per pose pair) for what can't be mixed.
 
-**CRT TV (scripts/crt.gd, autoload Crt; F4 / pad View toggles, `--crt=1` in tests).**
+**CRT TV (scripts/crt.gd, autoload Crt; F4 / pad X toggles, `--crt=1` in tests).**
 Added 2026-11-04. A CanvasLayer (layer 100) over everything, title included: a ColorRect
 with a screen-texture shader. The game's 320x200 bulges like a tube's glass (BULGE)
 inside a black set with rounded corners (INSET, CORNER) and a faint rim; one scanline per
@@ -423,7 +423,7 @@ back to this v2 list.
 - Open Godot 4.7.2, import `game/project.godot`, press F5.
 - Title screen (credits / high scores alternate) → any key → play level 1;
   V on the title opens the level viewer instead.
-- Playing: arrows/WASD + Space/Ctrl/Z, or a joypad (d-pad/stick, A/X = fire).
+- Playing: arrows/WASD + Space/Ctrl/Z, or a joypad (d-pad/stick, A = fire).
   Up without fire swaps Hammerfist/Metalisis. Weapons: F7 gun (left counter is
   ammo), F5 power punch (right counter), F3 fists; or crouch and tap fire twice.
   Three taps of fire (or Enter) face the screen: then fire + up goes through a
@@ -432,7 +432,7 @@ back to this v2 list.
   Esc = title. Dev keys: F9 = unlimited energy and ammo, Page Up / Page Down =
   previous / next screen, Home = complete this screen's goal (as if all smashed).
 - v2 only: F6 = new graphics on / off, F4 = CRT filter on / off. On a joypad / the
-  Steam Deck: Y = F6, View (JOY_BUTTON_BACK) = F4, L1 + R1 together = F9, B = Esc.
+  Steam Deck: A = fire (only), Y = F6, X = F4, L1 + R1 together = F9, B = Esc.
 - Level 1's first goal: with the gun, shoot upwards (fire + up) under each of
   the three capsules on screen 0; the right-hand door then opens.
 - Viewer: Left/Right or left click = screen, Up/Down or right click = level,

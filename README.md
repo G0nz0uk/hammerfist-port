@@ -34,9 +34,9 @@ is next) are in [NOTES.md](NOTES.md).
 | F4 | v2 only: CRT TV filter and border on / off (remembered) |
 | Esc | Back to the title |
 
-Joypads work too (d-pad / stick, A or X to fire, B = back to the title).
+Joypads work too (d-pad / stick, A to fire, B = back to the title).
 v2 on a joypad or the Steam Deck: Y = new graphics on / off (as F6),
-View (Back on a Windows pad) = CRT filter on / off (as F4),
+X = CRT filter on / off (as F4),
 L1 + R1 together = unlimited energy and ammo (as F9).
 Dev keys: F9 = unlimited energy and ammo, Page Up / Page Down = change screen,
 Home = complete this screen's goal.

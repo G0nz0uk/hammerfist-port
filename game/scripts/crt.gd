@@ -2,7 +2,7 @@ extends CanvasLayer
 ## v2: an old TV. Over everything (title and game): the picture bulges like a tube's
 ## glass, inside a dark set with rounded corners, with scanlines (one per C64 line), a
 ## shadow mask, a little blur and colour bleed, and darker corners.
-## F4, or the pad's View / Back button, switches it on and off; the choice is kept.
+## F4, or the pad's X button, switches it on and off; the choice is kept.
 ## Test: `-- --crt=1` (or 0).
 
 const SETTINGS := "user://settings.cfg"
@@ -106,6 +106,6 @@ func toggle() -> void:
 
 func _input(event: InputEvent) -> void:
 	if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F4) \
-			or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK):
+			or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_X):
 		toggle()
 		get_viewport().set_input_as_handled()   # (the title would start the game on it)
