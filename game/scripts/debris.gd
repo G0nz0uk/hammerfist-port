@@ -46,6 +46,35 @@ var _art := Node2D.new()
 ## The props (v2/props: level 4's crates, level 3's bricks) are scenery redrawn: on `under`,
 ## which Game puts over the tiles but under the lifts, monitors, lights and sprites.
 var under := Node2D.new()
+var _smoke_art := Node2D.new()
+## The sea seen through windows (Water.mask, set by Game each frame): smoke stops there,
+## and over the window frames in it (a few pixels round each sea pixel count as sea).
+var sea_mask := func() -> Texture2D: return null
+var sea_origin := Vector2.ZERO
+const SMOKE_SHADER := """
+shader_type canvas_item;
+uniform sampler2D sea : filter_nearest;
+uniform bool has_sea = false;
+uniform vec2 origin;
+varying vec2 world;
+void vertex() { world = VERTEX; }
+void fragment() {
+	float wet = 0.0;
+	if (has_sea) {
+		vec2 p = world - origin;
+		for (int dy = -3; dy <= 3; dy++)
+			for (int dx = -3; dx <= 3; dx++) {
+				vec2 q = floor(p) + vec2(float(dx), float(dy));
+				if (q.x >= 0.0 && q.y >= 0.0 && q.x < 320.0 && q.y < 160.0) {
+					vec4 m = texelFetch(sea, ivec2(q), 0);
+					if (m.r > 0.9 && m.g < 0.1 && m.b > 0.9 && m.a > 0.9)
+						wet = max(wet, 1.0 - length(vec2(float(dx), float(dy))) / 4.5);
+				}
+			}
+	}
+	COLOR.a *= 1.0 - smoothstep(0.0, 0.5, wet);
+}
+"""
 var field := Rect2(0, 0, 320, 160)
 const FIRE_LIFE := 1500     # frames a fire burns at most (each picks its own, shorter or not)
 ## Loose wires hanging out of broken equipment, per screen: [anchor, length, angle, swing,
@@ -57,6 +86,8 @@ const WIRE_LONGEST := 7.0
 const WIRE_COLOURS := [Color(0.85, 0.2, 0.15), Color(0.95, 0.8, 0.2), Color(0.55, 0.6, 0.7),
 	Color(0.25, 0.6, 0.3), Color(0.2, 0.35, 0.8)]
 const COPPER := Color(0.95, 0.6, 0.3)
+var blasts: Blasts          # v2: smashed machinery explodes (set by Game)
+const WRECK_SIZE := 16.0    # what broke must be this big each way to explode
 var _chunks := []           # robot pieces: [sprite, velocity, spin, age, resting]
 
 
@@ -69,6 +100,12 @@ func _ready() -> void:
 	back.draw.connect(func(): back.draw_rect(field, Color.WHITE))
 	back.add_child(_art)
 	_art.draw.connect(_draw_spots)
+	var sm := ShaderMaterial.new()
+	sm.shader = Shader.new()
+	sm.shader.code = SMOKE_SHADER
+	_smoke_art.material = sm
+	_smoke_art.draw.connect(_draw_smoke)
+	back.add_child(_smoke_art)
 	under.draw.connect(_draw_under)
 	back.add_child(_glow)
 
@@ -534,6 +571,16 @@ func burst(map: TileMapLayer, changes: Array) -> void:
 		return
 	_launch(blocks, middle / blocks.size())
 	_smoulder_some(blocks)
+	# v2: machinery goes up in a fireball (not glass, nor something small like a lamp)
+	if blasts:
+		var box := Rect2(blocks[0][0], Vector2(BLOCK, BLOCK))
+		var glassy := 0
+		for b in blocks:
+			box = box.expand(b[0] + Vector2(BLOCK, BLOCK))
+			if glass.call(b[0]):
+				glassy += 1
+		if box.size.x >= WRECK_SIZE and box.size.y >= WRECK_SIZE and glassy * 2 < blocks.size():
+			blasts.wreck(box)
 
 
 ## Pieces of the scenery in `area` (map pixels) knocked loose: some of its pixels fly out.
@@ -748,6 +795,13 @@ func _tick_spots() -> void:
 	back.visible = Smooth.enabled
 	back.queue_redraw()
 	_art.queue_redraw()
+	var sea: Texture2D = sea_mask.call()
+	var sm := _smoke_art.material as ShaderMaterial
+	sm.set_shader_parameter("has_sea", sea != null)
+	if sea:
+		sm.set_shader_parameter("sea", sea)
+		sm.set_shader_parameter("origin", sea_origin)
+	_smoke_art.queue_redraw()
 	under.queue_redraw()
 
 
@@ -1458,6 +1512,19 @@ func _draw_spots() -> void:
 					_art.draw_rect(Rect2(at.x + x, at.y - row, 1, 1), c)
 		elif s[1] == "fire" and s[2] < life + EMBERS:
 			_embers(s, 1.0 - float(s[2] - life) / EMBERS)
+
+
+## v2: the fires' smoke, on its own layer (_smoke_art) so the sea seen through windows
+## can stop it (SMOKE_SHADER): smoke in the room rises in front of the wall, not out
+## into the water. Soft round puffs, moving and swelling smoothly (fractional positions:
+## drawn at the window's own pixels).
+func _draw_smoke() -> void:
+	for s in _spots.get(screen, []):
+		if s[1] == "blood":
+			continue
+		var at: Vector2 = s[0]
+		var life := _fire_life(s)
+		var burning: bool = s[1] == "fire" and s[2] < life
 		# smoke: off big fires (off every fire once a lot are burning), and thinly once a
 		# fire is out, until it stops
 		var fire_size: float = s[4] if s.size() > 4 else 1.0
@@ -1478,11 +1545,15 @@ func _draw_spots() -> void:
 			var phase := fmod(_t * 0.4 + k * 9.0 + s[3], rise)
 			var p := at + Vector2(sin(phase * 0.17 + k + s[3]) * (2.5 + phase * 0.08 * (crowd - 1.0)) * heavy,
 				-4 * heavy - phase * 0.7 * (0.6 + 0.4 * heavy))
-			var size := 1.0 + floorf(phase / 15.0 * heavy)
+			var size := 1.0 + phase / 15.0 * heavy
 			# (a blaze's smoke is darker and thicker than a wisp off a burnt-out spot)
 			var grey := 0.45 if heavy <= 1.0 else (0.28 if crowd <= 1.0 else 0.2)
 			var thick := minf(0.3 * heavy, 0.55 + 0.1 * (crowd - 1.0)) * (0.6 if tame else 1.0)
-			_art.draw_rect(Rect2(p.round(), Vector2(size, size)), Color(grey, grey, grey + 0.03, thick * (1.0 - phase / rise)))
+			# fading in as it leaves the flames, out as it thins away at the top
+			var a := thick * (1.0 - phase / rise) * minf(1.0, phase / 5.0)
+			var c := Color(grey, grey, grey + 0.03)
+			_smoke_art.draw_circle(p, size * 0.75 + 0.5, Color(c, a * 0.55))
+			_smoke_art.draw_circle(p, size * 0.45 + 0.35, Color(c, a * 0.6))
 
 
 ## Try to set equipment near the fire `s` alight; true if it caught.

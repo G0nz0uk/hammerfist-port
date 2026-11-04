@@ -408,6 +408,22 @@ func _build(map: TileMapLayer, screen: int) -> void:
 	_populate(img, screen)
 
 
+## Is a point (in the parent's coordinates) inside this screen's deep water (a box of
+## water.json of kind deep: the sea, a cave's pool), dark far water included? Blasts:
+## creatures dying there go in bubbles.
+func in_sea(p: Vector2) -> bool:
+	if not visible:
+		return false
+	var q := Vector2i((p - position).floor())
+	return _here.any(func(b): return b[3] == "deep" and (b[0] as Rect2i).has_point(q))
+
+
+## The sea seen through this screen's windows (water pixels Color(1, 0, 1)), or null
+## when there is none showing. Debris keeps the fires' smoke off it.
+func mask() -> Texture2D:
+	return _mask if visible and _mask_image != null else null
+
+
 ## Is a point (in the parent's coordinates) on a window's water, or within `reach`
 ## pixels of it? Headbutted there the glass cracks (Debris).
 func is_window(p: Vector2, reach := 0) -> bool:

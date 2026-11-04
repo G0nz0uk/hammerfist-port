@@ -31,6 +31,7 @@ var debug_lines := false
 @onready var lines: Node2D = $Lines
 var foreground := Foreground.new()     # v2: pillars in front of the sprites
 var debris := Debris.new()             # v2: shards of what gets smashed
+var blasts := Blasts.new()             # v2: explosions, in place of the C64's white puffs
 var displays := Displays.new()         # v2: computer screens that show something
 var water := Water.new()               # v2: the ocean outside the windows
 var sky := NightSky.new()                   # v2: night skies
@@ -124,8 +125,14 @@ func _ready() -> void:
 	move_child(debris.back, lights.shadows.get_index() + 1)
 	add_child(lights)
 	move_child(lights, debris.get_index() + 1)
+	add_child(blasts)
+	move_child(blasts, debris.get_index() + 1)
+	blasts.debris = debris
+	debris.blasts = blasts
+	player.blasts = blasts
+	blasts.underwater = water.in_sea
 	# drawn over the sprites, which are at z 1 (z 0 behind the scenery)
-	for n in [foreground, debris, lights]:
+	for n in [foreground, debris, blasts, lights]:
 		n.z_index = 1
 	lights.setup(level, player, actors)
 	add_child(lights.gloom)
@@ -135,11 +142,13 @@ func _ready() -> void:
 	debris.map = map
 	debris.open_sea = func(p: Vector2) -> bool: return ground.outdoors(p) and water.is_window(p)
 	debris.outdoors = ground.outdoors
+	debris.sea_mask = water.mask
 	debris.electric = func(p: Vector2) -> bool:
 		return displays.is_glass(p) or lights.near_lamp(p, 6) or arcs.near_equipment(p, 10)
 	debris.sparks_only = func(p: Vector2) -> bool:
 		return lights.near_lamp(p, 6) and not displays.is_glass(p) and not arcs.near_equipment(p, 10)
 	actors.debris = debris
+	actors.blasts = blasts
 	var v2_screens: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	debris.organic = v2_screens.get("organic", []).map(func(v): return int(v))
 	var grime: Dictionary = v2_screens.get("grime", {})
@@ -244,6 +253,7 @@ var _fire := []                        # test: [x, y, size, frame] - a fire ther
 var _trace: Array = []
 var _frame := 0
 var _kill_at := -1                     # test: every actor dies every this many frames
+var _hurt_at := -1                     # test: every actor takes a blow every this many frames
 
 
 func _parse_test_args() -> void:
@@ -302,13 +312,15 @@ func _parse_test_args() -> void:
 				status.shown_score = player.score
 			"kill-at":
 				_kill_at = int(kv[1])
+			"hurt-at":
+				_hurt_at = int(kv[1])
 			"poke":
 				var av: PackedStringArray = kv[1].split(",")
 				actors.mem.put(av[0].hex_to_int(), av[1].hex_to_int())
 
 
 func _actor_trace(a: Actors.Actor) -> Variant:
-	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp, "face": a.facing}
+	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp, "face": a.facing, "ai": "%04X" % a.ai_routine, "anim": "%04X" % a.anim}
 
 
 func _scripted_joystick() -> int:
@@ -357,6 +369,10 @@ func _physics_process(_delta: float) -> void:
 		for a in actors.actors:
 			if a and a.state & 0x80 == 0 and a.hp != 0xFF:
 				actors._hurt(a, 0x3F, Rect2i())
+	if _hurt_at > 0 and _frame % _hurt_at == _hurt_at - 1:
+		for a in actors.actors:
+			if a and a.state & 0x80 == 0 and a.hp != 0xFF:
+				actors._hurt(a, 1, Rect2i(a.left, a.top + 4, 6, 6))
 	player.tick(j)
 	actors.tick()
 	state.tick()
@@ -364,7 +380,9 @@ func _physics_process(_delta: float) -> void:
 	foreground.sync(map)
 	debris.floors = level.screen(screen).walls.floors   # live: doors and lifts move them
 	debris.field = Rect2(map.position, Vector2(320, 160))
+	debris.sea_origin = water.global_position
 	debris.tick()
+	blasts.tick()
 	shade.tick(map, screen)
 	lifts.tick(map)
 	ground.tick(map, screen)
@@ -440,6 +458,7 @@ func _enter_screen(n: int) -> void:
 	screen = n
 	level.fill(map, n)
 	debris.clear()
+	blasts.clear()
 	debris.screen = n
 	state.enter_screen(n)
 	player.screen = level.screen(n)

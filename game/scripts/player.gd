@@ -146,6 +146,7 @@ var shot_x := 0                # $7D/$7E
 var shot_y := 0                # $7F, 0 = nothing
 var shot_dir := 0              # $84: bit 0 right, bit 1 falling, 4/5 going up
 var shot_effect := 0           # $80: step of the sparkle sequence, 0 = a moving shot
+var blasts: Blasts             # v2: draws the sparkle sequences instead (set by Game)
 var _shot_time := 0            # $13B6
 var _crouch_taps := 0          # $13A8
 var facing_screen := 0         # $55: 1 just turned, 2 facing into the screen
@@ -898,6 +899,20 @@ func show_effect(kind: int, ex: int, ey: int) -> void:
 	shot_x = ex
 	shot_y = ey
 	_shot_time = _clock
+	if _v2_effects():                      # v2: drawn by Blasts instead of the white sprites
+		var mid := Vector2(ex - 280, ey - 51) + Vector2(12, 10)
+		match kind:
+			1:
+				blasts.pop(mid)              # something bursts
+			7:
+				blasts.glint(mid)            # a panel used
+			_:
+				blasts.impact(mid, true)     # a blow lands, not broken yet
+
+
+## v2: the shot's sparkle sequences (hits, bursts) drawn by Blasts.
+func _v2_effects() -> bool:
+	return Smooth.enabled and blasts != null
 
 
 func _effect_update() -> void:
@@ -915,7 +930,7 @@ func _effect_update() -> void:
 	shot_view.texture = sprites.texture("a", frame, attr >> 4)
 	shot_view.flip_h = false
 	shot_view.position = Vector2(shot_x - 280, shot_y - 51)
-	shot_view.visible = true
+	shot_view.visible = not _v2_effects()
 
 
 ## The wall entry probe `probe` touches at the player's position: a wall in the facing

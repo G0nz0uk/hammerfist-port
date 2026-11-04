@@ -529,6 +529,7 @@ func _spark_spawner(a: Actor, body_anim: int) -> void:
 	if a.state & 0x80:
 		if animate(a) == 2:
 			a.state = 1
+			a.v2_arrive = 8
 			a.update_box()
 			set_anim(a, body_anim)
 			while true:
@@ -1128,6 +1129,11 @@ func _player_overlap(box: Rect2i, damage: int, contact: bool) -> int:
 ## $A72D
 func _hurt(a: Actor, damage: int, box: Rect2i) -> void:
 	var from_left := (box.position.x + box.end.x) < (a.left + a.right)
+	if blasts and Smooth.enabled:           # v2: where the blow lands
+		var body := Rect2(a.left, a.top, a.right - a.left, a.bottom - a.top)
+		var hit := body.intersection(Rect2(box))
+		var mid := (hit if hit.has_area() else body).get_center()
+		blasts.impact(mid - Vector2(280, 51), damage >= 2, _soft(a))
 	a.hit_count += 1 if damage >= 2 else -1
 	if a.hp != 0xFF:
 		if a.hp < damage:
@@ -1428,6 +1434,15 @@ func _lettered(frame: int, item: int) -> Dictionary:
 
 func draw_actor(a: Actor) -> void:
 	a.update_box()
+	# v2: the C64's explosion sprites hidden; Blasts draws the explosion instead
+	var boom := a.state >= 0xF4 and a.state <= 0xF7
+	var v2 := Smooth.enabled and blasts != null
+	var v2_boom := boom and v2 and not a.v2_body  # (people and sea life: faded, no fireball)
+	var v2_sparkle := v2 and a.state == 0x81     # arriving: Blasts' portal instead
+	var v2_fire: bool = v2 and a.state < 0xF0 and a.anim in FIREBALLS.get(level.name, [])
+	if a.state < 0xF0:
+		a.v2_blasted = false
+		a.v2_body = false
 	var pose := mem.word(a.anim + a.anim_i)
 	var mirror := a.facing & 1 == 1 and a.flags & 0x80 == 0
 	var width := mem.byte(pose)
@@ -1452,10 +1467,10 @@ func draw_actor(a: Actor) -> void:
 			if dx >= 0x80:
 				dx -= 256
 		var colour := attr & 0x0F
-		if a.hit_time > 0:
-			colour = 1
+		if a.hit_time > 0 and not v2:
+			colour = 1                       # (v2: it flares in its own colours instead)
 		var at := Vector2(a.x + dx - 280, ((a.y + dy) & 0xFF) - 51)
-		a.view.visible = not (a.v2_body and a.state >= 0xF4 and a.state <= 0xF7)
+		a.view.visible = not (boom and (a.v2_body or v2_boom)) and not v2_sparkle and not v2_fire
 		var tex := sprites.texture("a", frame, colour)
 		if a.state == 0xFC and a.anim_i == 0 and n == 0 and tex:
 			var item := a.item - 8 if a.item >= 8 else a.item
@@ -1469,6 +1484,27 @@ func draw_actor(a: Actor) -> void:
 		n += 1
 	a.hide_pieces(n * 2)
 	a.glide(clock, mirror)
+	if v2_fire:                               # a fireball: Blasts draws it burning
+		var fbox := a.pieces_box()
+		if fbox.size != Vector2.ZERO:
+			blasts.flame(a.get_instance_id(), fbox)
+	if v2_sparkle:
+		var pbox := a.pieces_box()
+		if pbox.size != Vector2.ZERO:
+			blasts.portal(a.get_instance_id(), pbox)
+	# v2: hit, it flares bright for its 3 frames; just arrived, it fades in from bright
+	var flare := 0.0
+	if v2 and a.hit_time > 0:
+		flare = [0.0, 0.35, 0.8, 1.3][mini(a.hit_time, 3)]
+	if v2 and a.v2_arrive > 0:
+		flare = maxf(flare, a.v2_arrive * 0.15)
+		a.v2_arrive -= 1
+	a.view.modulate = Color(1 + flare, 1 + flare * 0.92, 1 + flare * 0.8)
+	if v2_boom and not a.v2_body and not a.v2_blasted:
+		a.v2_blasted = true                  # once: the big ones' last small puff is part of it
+		var box := a.pieces_box()
+		if box.size != Vector2.ZERO:
+			blasts.start(box)
 	if a.hit_time > 0:
 		a.hit_time -= 1
 
@@ -1697,6 +1733,7 @@ func _armoured(base: Texture2D) -> Texture2D:
 ## v2: an enemy's death, from a picture of how it looked as it died. People (the soldier
 ## routine, $9566) fall over and their explosion isn't shown; everything else breaks up.
 var debris: Debris
+var blasts: Blasts                  # v2: explosions (set by Game)
 
 
 func _v2_death(a: Actor) -> void:
@@ -1705,12 +1742,40 @@ func _v2_death(a: Actor) -> void:
 	var shot := a.picture()
 	if shot.is_empty():
 		return
-	var human := level.level1_routine(a.ai_routine) == 0x9566
-	if human:
-		return                           # people die as on the C64
+	if _soft(a):
+		# people and sea life: no shards, no fireball; Blasts fades them out (the C64's
+		# white explosion hidden: v2_body), sea life in a stream of bubbles
+		if blasts:
+			var mid: Vector2 = shot[1] + Vector2((shot[0] as Image).get_size()) / 2
+			blasts.dissolve(shot[0], shot[1], _sea_life(a) and blasts.underwater.call(mid))
+			a.v2_body = true
+		return
 	debris.body(shot[0], shot[1], false, 0)
 	var size: Vector2 = (shot[0] as Image).get_size()
 	debris.stain(shot[1] + size / 2, clampf(size.x / 5.0, 3.0, 8.0))    # and leaves a stain
+
+
+## v2: fireballs (by their animation): Blasts draws a burning ball instead of the sprite.
+const FIREBALLS := {"level4": [0x7BB9, 0x7BBF]}
+
+
+## v2: creatures (level 2's seabed, level 3's caves and pools), by their animation (their
+## routines are shared with machines): they die as people do, not in a fireball; in
+## bubbles when it is under water.
+const SEA_LIFE := {"level2": [0x72EA, 0x730E, 0x731A, 0x7323, 0x732F, 0x72AE],
+	"level3": [0x7834, 0x784C, 0x7864, 0x787C, 0x7888, 0x7894]}
+## v2: people whose routine is not the soldier's, by their animation (level 2's diver and
+## the man in white, level 3's man on the rope).
+const PEOPLE := {"level2": [0x728D, 0x7296], "level3": [0x77BF]}
+
+
+func _sea_life(a: Actor) -> bool:
+	return a.anim in SEA_LIFE.get(level.name, [])
+
+
+## v2: people and creatures: no fireball, no shards, no sparks.
+func _soft(a: Actor) -> bool:
+	return level.level1_routine(a.ai_routine) == 0x9566 or _sea_life(a) 		or a.anim in PEOPLE.get(level.name, [])
 
 
 ## One actor: the C64's per-actor table entries as fields.
@@ -1776,6 +1841,8 @@ class Actor:
 	var _pivot := 0.0                    # screen x of the actor's middle
 	var _turn_t := 99                    # frames into a turn (past TURN: none)
 	var v2_body := false                 # v2: died as a person; the body falls instead
+	var v2_blasted := false              # v2: its explosion has been started (Blasts)
+	var v2_arrive := 0                   # v2: frames left of fading in after arriving
 	var v2_travel := 0.0                 # v2 vehicles: how far it has rolled (its tracks)
 	var v2_last_x := NAN
 
@@ -2035,6 +2102,18 @@ class Actor:
 		view.position = Vector2(roundf(_off.x + _pivot * (1.0 - s)), roundf(_off.y))
 
 	## v2: what the actor looks like now, as [image, its top left on screen], or [].
+	## Where its shown pieces are, on the screen (their whole sprites).
+	func pieces_box() -> Rect2:
+		var box := Rect2()
+		var any := false
+		for p in _pieces:
+			if not p.visible or p.texture == null:
+				continue
+			var r := Rect2(p.global_position, p.texture.get_size())
+			box = r if not any else box.merge(r)
+			any = true
+		return box
+
 	func picture() -> Array:
 		var box := Rect2()
 		var parts := []

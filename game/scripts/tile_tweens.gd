@@ -25,6 +25,14 @@ var _screen := -1
 var _clock := 0
 var _palette := 0
 var _shown := {}                    # cell -> the in-between showing (index), for redraws
+## Each in-between with only what moves in it: pixels the same in the tile before and the
+## tile after are left out, so what Shade made of them (blended stripes) shows through
+## (level 3 screen 1: the C64's raw stripes flashed up over the cells, a block glitching).
+var _moving := {}                   # [in-between, from, to, tile set] -> Texture2D
+var _cell_tiles := {}               # cell -> [from, to] of the in-between showing
+var _tween_image: Image
+var _atlas_images := {}             # tile set -> its atlas Image
+var _map: TileMapLayer
 
 
 func setup(level: LevelData) -> void:
@@ -58,6 +66,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		_screen = -1
 		return
 	position = map.position
+	_map = map
 	if screen != _screen:
 		_screen = screen
 		_cells.clear()
@@ -77,7 +86,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 				var b := _id(at)
 				tweens = _index.get("%d:%d>%d" % [_palette, a, b], [])
 				span = clampi(_delays.get([screen, cell, a, b], 4) / 2, 1, MAX_TWEEN)
-			was = [at, _clock, tweens, span]
+			was = [at, _clock, tweens, span, was[0] if not was.is_empty() else at]
 			_cells[cell] = was
 		var show := -1
 		var age: int = _clock - int(was[1])
@@ -86,9 +95,37 @@ func tick(map: TileMapLayer, screen: int) -> void:
 			show = int(was[2][clampi(roundi(t * 4.0) - 1, 0, 2)])
 		if _shown.get(cell, -1) != show:
 			_shown[cell] = show
+			if show >= 0:
+				_cell_tiles[cell] = [was[4], at]
 			changed = true
 	if changed:
 		queue_redraw()
+
+
+## In-between `i` (from tile `from` to tile `to`) with the pixels that stay the same cut out.
+func _moving_part(i: int, from: Vector2i, to: Vector2i) -> Texture2D:
+	var key := [i, from, to, _map.tile_set]
+	if _moving.has(key):
+		return _moving[key]
+	if _tween_image == null:
+		_tween_image = _tweens.get_image()
+		_tween_image.convert(Image.FORMAT_RGBA8)
+	var ts := _map.tile_set
+	if not _atlas_images.has(ts):
+		var img := (ts.get_source(0) as TileSetAtlasSource).texture.get_image()
+		img.convert(Image.FORMAT_RGBA8)
+		_atlas_images[ts] = img
+	var atlas: Image = _atlas_images[ts]
+	var out := _tween_image.get_region(Rect2i(Vector2i(i % 16, i / 16) * TILE, Vector2i(TILE, TILE)))
+	for y in TILE:
+		for x in TILE:
+			var a := atlas.get_pixel(from.x * TILE + x, from.y * TILE + y)
+			var b := atlas.get_pixel(to.x * TILE + x, to.y * TILE + y)
+			if a.is_equal_approx(b) and out.get_pixel(x, y).is_equal_approx(a):
+				out.set_pixel(x, y, Color.TRANSPARENT)
+	var tex := ImageTexture.create_from_image(out)
+	_moving[key] = tex
+	return tex
 
 
 func _id(at: Vector2i) -> int:
@@ -100,5 +137,9 @@ func _draw() -> void:
 		var i: int = _shown[cell]
 		if i < 0:
 			continue
-		draw_texture_rect_region(_tweens, Rect2(cell * TILE, Vector2(TILE, TILE)),
-			Rect2(Vector2(i % 16, i / 16) * TILE, Vector2(TILE, TILE)))
+		var ft: Array = _cell_tiles.get(cell, [])
+		if ft.is_empty() or _map == null:
+			draw_texture_rect_region(_tweens, Rect2(cell * TILE, Vector2(TILE, TILE)),
+				Rect2(Vector2(i % 16, i / 16) * TILE, Vector2(TILE, TILE)))
+		else:
+			draw_texture(_moving_part(i, ft[0], ft[1]), Vector2(cell * TILE))

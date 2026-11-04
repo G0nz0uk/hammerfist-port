@@ -49,6 +49,41 @@ off gives the same trace frame for frame).
   (Actor.TURN), about the middle of their hit box: a stand-in for drawn turn frames.
 - Next: hand-drawn in-betweens (PNG overrides per pose pair) for what can't be mixed.
 
+**Effects in place of the C64's white sprites (scripts/blasts.gd, Blasts; added 2026-11-04,
+all off with F6 / Y).** Display only: the C64's own sequences still run (timing, pickups).
+Drawn over the sprites (z 1, after Debris); its glow on an additive child.
+- Enemies exploding: the explosion sprites (Actors states $F4-$F7) are hidden; a white
+  flash, a shock ring, a ragged dithered fireball (1-5 lobes by size) white -> yellow ->
+  orange -> red, embers, sparks (Debris.sparks), smoke rising (Blasts.start).
+- Machinery smashed (Debris.burst, broken area >= WRECK_SIZE 16 px each way, not mostly
+  glass): a big blast and 1-4 smaller ones across it over ~0.5 s (Blasts.wreck).
+- The shot's sparkle sequences (Player.show_effect): 1 (a burst) -> Blasts.pop, a small
+  fireball; 7 (a panel used) -> Blasts.glint, blue-white; 0x0A / 0x0E (hit, not broken
+  yet) -> Blasts.impact. The effect sprite is hidden (shot_view.visible false).
+- Hit flash: no white sprite (colour 1); the actor's view is modulated bright in its own
+  colours for its 3 hit frames, and a hot star (and sparks) where the blow lands.
+- Robots arriving (state $81, the C64's sparkle): Blasts.portal, blue-white energy
+  spiralling in, then a pop; the robot fades in from bright (Actor.v2_arrive, 8 frames).
+- People and creatures don't explode (Actors._soft: the soldier's routine, PEOPLE and
+  SEA_LIFE by animation, since their routines are shared with machines): Blasts.dissolve,
+  flickering, blurring and fading at full size (owner: not smaller) with specks of their
+  colours rising; a sea creature in deep water (Water.in_sea) comes apart into ~80 small
+  bubbles from its own pixels instead. SEA_LIFE level2 72EA 730E 731A 7323 732F 72AE,
+  level3 7834 784C 7864 787C 7888 7894; PEOPLE level2 728D 7296, level3 77BF.
+- Fireballs (Actors.FIREBALLS by animation: level 4 $7BB9 screen 3, $7BBF screen 2; a scan
+  of all 32 screens found no others): the sprite hidden, Blasts.flame draws a dithered
+  pixel fireball trailing flames, in the explosions' colours.
+- Test helpers: `--kill-at=N`, `--hurt-at=N` (every enemy takes a blow every N frames);
+  the trace's actors carry "ai" and "anim".
+
+**Fire smoke** (Debris._draw_smoke, 2026-11-04): soft round puffs at fractional positions
+(smooth), on their own layer whose shader (SMOKE_SHADER) fades them out over the sea seen
+through windows and its frames (Water.mask, 3 px round each sea pixel): smoke stays in the room.
+
+**Animated tiles' in-betweens** (TileTweens, fixed 2026-11-04): only the pixels that
+differ between the two tiles are drawn, so Shade's blending shows through the rest (level 3
+screen 1: the raw C64 stripes flashed up over cells 11-13, a block glitching).
+
 **CRT TV (scripts/crt.gd, autoload Crt; F4 / pad X toggles, `--crt=1` in tests).**
 Added 2026-11-04. A CanvasLayer (layer 100) over everything, title included: a ColorRect
 with a screen-texture shader. The game's 320x200 bulges like a tube's glass (BULGE)
