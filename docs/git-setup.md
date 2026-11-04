@@ -222,11 +222,12 @@ git push origin main
 
 ### v2 (example: v2.1)
 
-Usually bring the v1 fixes in first, then the same steps in the v2 folder:
+The same steps in the v2 folder. (To bring a v1 fix into v2, copy the changed files
+with `git checkout v1-dev -- <file>` rather than merging. See "If something goes
+wrong" below.)
 
 ```
 cd /c/c64-port-v2
-git merge v1-dev                 # optional: v1 fixes into v2
 git status
 sh tools/export.sh               # builds build/Hammerfist-v2.exe and .x86_64
 git push origin v2
@@ -347,6 +348,19 @@ git restore .                               # every file (careful: no undo)
 
 - **`rejected ... (fetch first)` when pushing:** GitHub has commits you don't have
   (pushed from somewhere else). Run `git pull`, then `git push`.
+- **Copying one file from v1 into v2 (e.g. this document):** don't merge, because
+  v1-dev and v2 now both have their own export, splash and title changes, and
+  `git merge v1-dev` conflicts on them (2026-11-04: Godot then showed v2 as "Missing
+  Project", because `project.godot` had conflict markers in it). Copy just the file:
+
+  ```
+  cd C:\c64-port-v2
+  git checkout v1-dev -- docs/git-setup.md
+  git commit -m "docs/git-setup.md from v1-dev"
+  git push origin v2
+  ```
+
+  If a merge has already gone wrong, `git merge --abort` puts everything back.
 - **A merge conflict:** Git lists the files. Open each one, choose between the
   `<<<<<<<` / `=======` / `>>>>>>>` sections, delete the markers, then
   `git add <file>` and `git commit`. To give up instead: `git merge --abort`.
