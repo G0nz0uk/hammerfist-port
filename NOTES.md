@@ -49,6 +49,15 @@ off gives the same trace frame for frame).
   (Actor.TURN), about the middle of their hit box: a stand-in for drawn turn frames.
 - Next: hand-drawn in-betweens (PNG overrides per pose pair) for what can't be mixed.
 
+**CRT TV (scripts/crt.gd, autoload Crt; F4 / pad View toggles, `--crt=1` in tests).**
+Added 2026-11-04. A CanvasLayer (layer 100) over everything, title included: a ColorRect
+with a screen-texture shader. The game's 320x200 bulges like a tube's glass (BULGE)
+inside a black set with rounded corners (INSET, CORNER) and a faint rim; one scanline per
+C64 line, an RGB shadow mask on the window's pixels, horizontal blur and colour bleed, a
+little bloom, darker corners. The tube follows the game's rect, so on a window wider than
+16:10 (stretch expand) it sits left with the game. Off by default; the choice is kept in
+user://settings.cfg ([video] crt). Checked at 1280x800 and 1920x1080.
+
 **Scenery (also display only, also off with F6).**
 - Pillars in front (scripts/foreground.gd, v2/foreground.json): listed tiles have strips
   drawn again above the sprites. Level 1 tiles 318/263, level 2 79/169/224/194 (the white
@@ -422,6 +431,8 @@ back to this v2 list.
   F1 = sound (music / effects / off, like the C64), F2 = collision lines,
   Esc = title. Dev keys: F9 = unlimited energy and ammo, Page Up / Page Down =
   previous / next screen, Home = complete this screen's goal (as if all smashed).
+- v2 only: F6 = new graphics on / off, F4 = CRT filter on / off. On a joypad / the
+  Steam Deck: Y = F6, View (JOY_BUTTON_BACK) = F4, L1 + R1 together = F9, B = Esc.
 - Level 1's first goal: with the gun, shoot upwards (fire + up) under each of
   the three capsules on screen 0; the right-hand door then opens.
 - Viewer: Left/Right or left click = screen, Up/Down or right click = level,
@@ -736,6 +747,10 @@ Screen numbers are the overlay's (1-based).
      wrecked (Arcs dark) counts as out; smashed computer screens (Displays.broken())
      too. Checked by forcing every lamp out (level 1 screens 1, 3); not yet seen with a
      lamp really broken in play.
+   - REMOVED 2026-11-04 (v2.1): the dark pools round lights gone out, wrecked machinery
+     and smashed screens. On the Steam Deck they showed odd effects, especially round
+     the electricity on level 1's first screen and the monitors. Gloom now draws only
+     the night tint.
 8. Done 2026-11-02 (owner to judge), level 4 screen 8 (the last boss):
    - the eyes as the status bar's face has them: a 5x2 slit in its green (6bc156), the
      upper row's middle pair bright (95ff79), in a dark socket; the bright pair leans
