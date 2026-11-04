@@ -236,6 +236,35 @@ git push origin v2.1
 gh release create v2.1 build/Hammerfist-v2.exe build/Hammerfist-v2.x86_64 --title "Hammerfist v2.1" --notes "What changed"
 ```
 
+### All in one go: commit, build, push, release (example: v2.1)
+
+When there are changes that aren't committed yet, this does everything from start to
+finish. Run in **Git Bash**. Change the files, message, version and notes each time:
+
+```
+cd /c/c64-port-v2
+git status                       # see what has changed
+git add game/scripts/lights.gd game/scripts/game.gd game/project.godot
+git commit -m "v2: what changed"
+sh tools/export.sh               # builds build/Hammerfist-v2.exe and .x86_64
+git push origin v2
+git tag v2.1
+git push origin v2.1
+gh release create v2.1 build/Hammerfist-v2.exe build/Hammerfist-v2.x86_64 --title "Hammerfist v2.1" --notes "What changed"
+gh release list                  # v2.1 should be at the top, marked Latest
+```
+
+1. `git add` names the files to save (`git add .` takes every changed file; check
+   `git status` first so nothing unwanted goes in). If Godot has only reordered a few
+   lines in `project.godot`, it's harmless and can go in too.
+2. `git commit` saves them in Git on your PC.
+3. `export.sh` builds the Windows and Steam Deck files from that commit.
+4. Push the branch, then tag the commit and push the tag.
+5. `gh release create` makes the release page and uploads both files (a minute or so).
+
+For v1 it's the same in `/c/c64-port`, with `v1-dev`, `v1.x` and the
+`Hammerfist-v1` files, then move `main` up (see the v1 section above).
+
 ### Check it worked
 
 ```
