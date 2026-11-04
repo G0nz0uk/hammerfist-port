@@ -68,7 +68,8 @@ Drawn over the sprites (z 1, after Debris); its glow on an additive child.
   SEA_LIFE by animation, since their routines are shared with machines): Blasts.dissolve,
   flickering, blurring and fading at full size (owner: not smaller) with specks of their
   colours rising; a sea creature in deep water (Water.in_sea) comes apart into ~80 small
-  bubbles from its own pixels instead. SEA_LIFE level2 72EA 730E 731A 7323 732F 72AE,
+  bubbles from its own pixels instead, after a burst (a pale pop and ring, bubbles shot out of
+  its middle that slow and float up). SEA_LIFE level2 72EA 730E 731A 7323 732F 72AE,
   level3 7834 784C 7864 787C 7888 7894; PEOPLE level2 728D 7296, level3 77BF.
 - Fireballs (Actors.FIREBALLS by animation: level 4 $7BB9 screen 3, $7BBF screen 2; a scan
   of all 32 screens found no others): the sprite hidden, Blasts.flame draws a dithered

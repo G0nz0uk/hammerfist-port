@@ -119,8 +119,18 @@ func dissolve(img: Image, at: Vector2, sea := false) -> void:
 	_ghosts.append([ImageTexture.create_from_image(img), at, 0, size, sea])
 	var used := img.get_used_rect()
 	if sea:
-		# a sea creature comes apart into small bubbles: each starts on one of its own
-		# pixels, in its colour, and goes pale as it rises; the body fades under them
+		# first a burst: a soft pop and a ring, bubbles shooting out of its middle that
+		# slow in the water and float up
+		var mid := at + Vector2(used.get_center())
+		var big := clampf(maxf(used.size.x, used.size.y) * 0.5, 5.0, 14.0)
+		_flashes.append([mid, big * 0.5, 1, Color(0.7, 0.88, 1.0)])
+		_rings.append([mid, big * 0.7, 0, Color(0.8, 0.93, 1.0)])
+		for k in int(14 + big):
+			var v := Vector2.from_angle(randf() * TAU) * randf_range(0.8, 2.4) * (0.6 + big / 14.0)
+			_bubbles.append([mid + v, v, -randi_range(0, 2), randi_range(28, 48), randf_range(0.5, 1.3),
+				randf() * TAU, Color(0.85, 0.95, 1.0), true])
+		# then it comes apart into small bubbles: each starts on one of its own pixels, in
+		# its colour, and goes pale as it rises; the body fades under them
 		var made := 0
 		for k in 400:
 			if made >= 80:
@@ -131,7 +141,7 @@ func dissolve(img: Image, at: Vector2, sea := false) -> void:
 				continue
 			made += 1
 			_bubbles.append([at + Vector2(q) + Vector2(0.5, 0.5), Vector2(randf_range(-0.05, 0.05), randf_range(-0.45, -0.15)),
-				-randi_range(0, 16), randi_range(30, 60), randf_range(0.35, 0.85), randf() * TAU, c])
+				-randi_range(3, 19), randi_range(30, 60), randf_range(0.35, 0.85), randf() * TAU, c])
 		return
 	for k in 40:
 		var q := Vector2i(used.position.x + randi() % maxi(1, used.size.x), used.position.y + randi() % maxi(1, used.size.y))
@@ -244,7 +254,11 @@ func tick() -> void:
 		b[2] += 1
 		if b[2] > 0:
 			b[0] += b[1] + Vector2(sin(b[2] * 0.25 + b[5]) * 0.25, 0)
-			b[1].y *= 1.01                    # speeding up as they rise
+			if b.size() > 7:                  # burst: the water slows it, then it floats up
+				b[1] *= 0.86
+				b[1].y -= 0.045
+			else:
+				b[1].y *= 1.01                # speeding up as they rise
 	_bubbles = _bubbles.filter(func(b): return b[2] < b[3])
 	for m in _motes:
 		m[3] += 1
