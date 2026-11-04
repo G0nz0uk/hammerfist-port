@@ -130,7 +130,6 @@ func _ready() -> void:
 	lights.setup(level, player, actors)
 	add_child(lights.gloom)
 	lights.sky_mask = func() -> Texture2D: return sky.mask
-	lights.broken_screens = displays.broken
 	# glass: the computer screens, and the windows on the ocean
 	debris.glass = func(p: Vector2) -> bool: return displays.is_glass(p) or water.is_window(p)
 	debris.map = map
@@ -728,12 +727,22 @@ var _look := 1
 
 
 ## A small corner note while a dev option is on.
+## The pad's two shoulder buttons together (L1 + R1): unlimited energy, as F9.
+func _both_shoulders(event: InputEventJoypadButton) -> bool:
+	match event.button_index:
+		JOY_BUTTON_LEFT_SHOULDER:
+			return Input.is_joy_button_pressed(event.device, JOY_BUTTON_RIGHT_SHOULDER)
+		JOY_BUTTON_RIGHT_SHOULDER:
+			return Input.is_joy_button_pressed(event.device, JOY_BUTTON_LEFT_SHOULDER)
+	return false
+
+
 func _show_dev_flags() -> void:
 	var flags := []
 	if Player.unlimited_energy:
-		flags.append("UNLIMITED ENERGY AND AMMO")
+		flags.append("UNLIMITED ENERGY AND AMMO - F9 / L1+R1")
 	if not Smooth.enabled:
-		flags.append("C64 LOOK - F6 FOR V2")              # all of v2's look is off
+		flags.append("C64 LOOK - F6 / Y FOR V2")              # all of v2's look is off
 	elif _look != 1:
 		flags.append(LOOKS[_look][2] + " - O")
 	dev_label.text = "  ".join(flags)
@@ -811,8 +820,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F2:
 		debug_lines = not debug_lines
 		lines.queue_redraw()
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_F6:
-		Smooth.enabled = not Smooth.enabled    # v2: its whole look on / off
+	elif (event is InputEventKey and event.pressed and event.keycode == KEY_F6) \
+			or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y):
+		Smooth.enabled = not Smooth.enabled    # v2: its whole look on / off (F6, or the pad's Y)
 		_show_dev_flags()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_O:
 		# v2: the ocean and the scenery's shading in 6, 32 or 64 colours, to compare
@@ -820,7 +830,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		Water.shades = LOOKS[_look][0]
 		Shade.shades = LOOKS[_look][1]
 		_show_dev_flags()
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_F9:
+	elif (event is InputEventKey and event.pressed and event.keycode == KEY_F9) \
+			or (event is InputEventJoypadButton and event.pressed and _both_shoulders(event)):
 		Player.unlimited_energy = not Player.unlimited_energy
 		if Player.unlimited_energy:
 			player.ammo = 99
