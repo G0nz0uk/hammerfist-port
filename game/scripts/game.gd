@@ -151,6 +151,8 @@ func _ready() -> void:
 	actors.blasts = blasts
 	var v2_screens: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	debris.organic = v2_screens.get("organic", []).map(func(v): return int(v))
+	debris.monsters = v2_screens.get("hires", []).map(func(v): return int(v))
+	debris.level_name = level.name
 	var grime: Dictionary = v2_screens.get("grime", {})
 	for k in grime:                            # behind the monster: map cells
 		var b: Array = grime[k]

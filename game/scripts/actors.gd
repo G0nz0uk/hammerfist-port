@@ -1742,17 +1742,29 @@ func _v2_death(a: Actor) -> void:
 	var shot := a.picture()
 	if shot.is_empty():
 		return
+	if a.ai_routine in GOO_MONSTERS.get(level.name, []) and blasts:
+		# a monster that is an actor (level 3's big beetle): it bursts in its gunge
+		var img: Image = shot[0]
+		var box := Rect2(shot[1] + Vector2(img.get_used_rect().position), Vector2(img.get_used_rect().size))
+		blasts.goo(box, Debris.GOO[level.name])
+		blasts.goo(box.grow(-box.size.x * 0.25), Debris.GOO[level.name])
+		a.v2_body = true
+		return
 	if _soft(a):
 		# people and sea life: no shards, no fireball; Blasts fades them out (the C64's
 		# white explosion hidden: v2_body), sea life in a stream of bubbles
 		if blasts:
-			var mid: Vector2 = shot[1] + Vector2((shot[0] as Image).get_size()) / 2
-			blasts.dissolve(shot[0], shot[1], _sea_life(a) and blasts.underwater.call(mid))
+			blasts.dissolve(shot[0], shot[1], _sea_life(a))    # (sea life: always bubbles, owner)
 			a.v2_body = true
 		return
 	debris.body(shot[0], shot[1], false, 0)
 	var size: Vector2 = (shot[0] as Image).get_size()
 	debris.stain(shot[1] + size / 2, clampf(size.x / 5.0, 3.0, 8.0))    # and leaves a stain
+
+
+## v2: monsters that are actors (by their routine): smashed, they burst in goo
+## (Debris.GOO), not fire. Level 3's big beetle.
+const GOO_MONSTERS := {"level3": [0x8147]}
 
 
 ## v2: fireballs (by their animation): Blasts draws a burning ball instead of the sprite.
@@ -1762,15 +1774,23 @@ const FIREBALLS := {"level4": [0x7BB9, 0x7BBF]}
 ## v2: creatures (level 2's seabed, level 3's caves and pools), by their animation (their
 ## routines are shared with machines): they die as people do, not in a fireball; in
 ## bubbles when it is under water.
-const SEA_LIFE := {"level2": [0x72EA, 0x730E, 0x731A, 0x7323, 0x732F, 0x72AE],
-	"level3": [0x7834, 0x784C, 0x7864, 0x787C, 0x7888, 0x7894]}
+const SEA_LIFE := {"level2": [0x72EA, 0x7302, 0x730E, 0x731A, 0x7323, 0x732F, 0x72AE],
+	"level3": [0x7834, 0x784C, 0x7864, 0x787C, 0x7888, 0x7894, 0x78A0]}
+## And by routine where only creatures use it there (an animation missed above still
+## counts): [routines, screens (all if empty), animations that are machines].
+const SEA_ROUTINES := {"level2": [[0x753C, 0x7560, 0x7BAD], [4, 5, 6, 7], []],
+	"level3": [[0x7B21], [], [0x780D]]}
 ## v2: people whose routine is not the soldier's, by their animation (level 2's diver and
 ## the man in white, level 3's man on the rope).
 const PEOPLE := {"level2": [0x728D, 0x7296], "level3": [0x77BF]}
 
 
 func _sea_life(a: Actor) -> bool:
-	return a.anim in SEA_LIFE.get(level.name, [])
+	if a.anim in SEA_LIFE.get(level.name, []):
+		return true
+	var r: Array = SEA_ROUTINES.get(level.name, [])
+	return not r.is_empty() and a.ai_routine in r[0] and (r[1].is_empty() or screen in r[1]) \
+		and a.anim not in r[2]
 
 
 ## v2: people and creatures: no fireball, no shards, no sparks.

@@ -33,6 +33,16 @@ var _bodies := []           # people falling: [sprite, age, direction, width, fe
 var _spots := {}
 var screen := 0
 var organic: Array = []     # screens whose broken things bleed (v2/screens.json)
+var monsters: Array = []    # the monsters' screens (screens.json hires): smashed, they splatter goo
+var level_name := ""
+## The monsters' goo (owner): level 1's plant and level 2's sea monster green slime,
+## level 3's beetle green and brown gunge, level 4's last monster blood (and sparks).
+const GOO := {
+	"level1": [Color(0.36, 0.66, 0.12), Color(0.5, 0.78, 0.18), Color(0.24, 0.48, 0.08)],
+	"level2": [Color(0.36, 0.66, 0.12), Color(0.5, 0.78, 0.18), Color(0.24, 0.48, 0.08)],
+	"level3": [Color(0.36, 0.62, 0.12), Color(0.44, 0.29, 0.1), Color(0.3, 0.2, 0.07), Color(0.5, 0.72, 0.16)],
+	"level4": [Color(0.62, 0.05, 0.04), Color(0.45, 0.02, 0.02), Color(0.75, 0.1, 0.07)],
+}
 var map: TileMapLayer       # the scenery (set by Game): which pixels are bare wall
 const BLOOD := Color(0.42, 0.85, 0.22)
 const BLOOD_DARK := Color(0.16, 0.42, 0.08)
@@ -571,6 +581,18 @@ func burst(map: TileMapLayer, changes: Array) -> void:
 		return
 	_launch(blocks, middle / blocks.size())
 	_smoulder_some(blocks)
+	# v2: a monster's flesh splatters in its goo (Blasts.goo, GOO: the owner's colours per
+	# level); the last monster bleeds and crackles with electricity. Not its lamps and
+	# fittings (bright kit, glass): those break as anywhere.
+	if blasts and screen in monsters and GOO.has(level_name):
+		var kit := blocks.filter(func(b): return b.size() > 2 and b[2]).size()
+		var gbox := Rect2(blocks[0][0], Vector2(BLOCK, BLOCK))
+		for b in blocks:
+			gbox = gbox.expand(b[0] + Vector2(BLOCK, BLOCK))
+		# (a small bright thing is a lamp; anything big is the monster, bright or not)
+		if kit * 2 < blocks.size() or (gbox.size.x >= WRECK_SIZE and gbox.size.y >= WRECK_SIZE):
+			blasts.goo(gbox, GOO[level_name], level_name == "level4")
+		return                                       # (never a fireball on a monster's screen)
 	# v2: machinery goes up in a fireball (not glass, nor something small like a lamp)
 	if blasts:
 		var box := Rect2(blocks[0][0], Vector2(BLOCK, BLOCK))

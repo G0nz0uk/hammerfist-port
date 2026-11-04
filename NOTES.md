@@ -65,15 +65,22 @@ Drawn over the sprites (z 1, after Debris); its glow on an additive child.
 - Robots arriving (state $81, the C64's sparkle): Blasts.portal, blue-white energy
   spiralling in, then a pop; the robot fades in from bright (Actor.v2_arrive, 8 frames).
 - People and creatures don't explode (Actors._soft: the soldier's routine, PEOPLE and
-  SEA_LIFE by animation, since their routines are shared with machines): Blasts.dissolve,
-  flickering, blurring and fading at full size (owner: not smaller) with specks of their
-  colours rising; a sea creature in deep water (Water.in_sea) comes apart into ~80 small
-  bubbles from its own pixels instead, after a burst (a pale pop and ring, bubbles shot out of
+  SEA_LIFE by animation, and SEA_ROUTINES: level 2's 753C/7560/7BAD on the seabed screens
+  4-7, level 3's 7B21 but its machine 780D): Blasts.dissolve, people flickering, blurring
+  and fading at full size (owner: not smaller) with specks of their colours rising; a sea
+  creature always (owner) comes apart into ~80 small bubbles from its own pixels, drawn
+  in whole pixels (a dot, a hollow plus, a pixel ring with a glint), after a burst (a pale pop and ring, bubbles shot out of
   its middle that slow and float up). SEA_LIFE level2 72EA 730E 731A 7323 732F 72AE,
   level3 7834 784C 7864 787C 7888 7894; PEOPLE level2 728D 7296, level3 77BF.
 - Fireballs (Actors.FIREBALLS by animation: level 4 $7BB9 screen 3, $7BBF screen 2; a scan
   of all 32 screens found no others): the sprite hidden, Blasts.flame draws a dithered
   pixel fireball trailing flames, in the explosions' colours.
+- Monsters (Debris.monsters: screens.json hires screens) don't burn: smashed, their flesh
+  splatters in goo (Blasts.goo: a lumpy dithered splash, globs that fly, stick to the wall
+  and drip, or splat into puddles that lie ~5-10 s), in Debris.GOO's colours (owner):
+  level 1's plant and level 2's sea monster green slime, level 3's beetle green and brown,
+  level 4's last monster blood with electricity crackling and sparks. Their small bright
+  kit (lamps) and glass break as anywhere; nothing on those screens goes up in a fireball.
 - Test helpers: `--kill-at=N`, `--hurt-at=N` (every enemy takes a blow every N frames),
   `--wreck-all` (every group on the screen smashed at frame 30: fires, a blaze);
   the trace's actors carry "ai" and "anim".

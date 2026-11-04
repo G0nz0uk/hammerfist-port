@@ -10,7 +10,8 @@ extends Node2D
 ## a hot star and sparks, in place of the C64's sprite going white) and robots arriving
 ## (portal: energy spiralling in and popping, in place of the C64's white sparkle), and
 ## people dying (dissolve: sinking, blurring, fading, in place of the white explosion),
-## and fireballs flying (flame: a burning ball trailing flames, in place of the sprite).
+## fireballs flying (flame: a burning ball trailing flames, in place of the sprite), and
+## the monsters smashed (goo: splashes, flying globs, drips, puddles; no fire).
 
 var debris: Debris                  # sparks that bounce on the floors (set by Game)
 var underwater := func(_p: Vector2) -> bool: return true   # in the sea there? (set by Game)
@@ -28,6 +29,10 @@ var _ghosts := []                   # people dying: [texture, top left, age, siz
 var _specks := []                   # specks off them: [position, velocity, age, life, colour]
 var _fires := {}                    # a fireball's key -> [centre, last centre, radius, age, still there]
 var _flames := []                   # off fireballs: [position, velocity, age, life, size, its key]
+var _splashes := []                 # goo bursting: [centre, size, age, seed, colour]
+var _globs := []                    # goo flying, stuck, dripping or lying: see goo()
+var _zaps := []                     # electricity crackling out of a wound: [centre, size, age, life]
+const SPLASH_LIFE := 16
 var _bubbles := []                  # off sea creatures: [position, velocity, age, life, size, wobble]
 const GHOST_LIFE := 34
 
@@ -152,6 +157,33 @@ func dissolve(img: Image, at: Vector2, sea := false) -> void:
 			-randi_range(0, 18), randi_range(18, 34), c])
 
 
+## A monster's flesh smashed (`box`, screen pixels; `tint` its colour): no fire, thick
+## messy goo. A lumpy splash bursts out of it, globs fly and fall, some sticking to the
+## wall and dripping down it, the rest splatting on the floor into puddles that lie
+## there a while. `electric`: and it crackles with electricity, sparks flying.
+## A glob: [position, velocity, radius, state (0 flying, 1 stuck, 2 lying), age, life,
+## colour, where it stuck (y)].
+func goo(box: Rect2, tints: Array, electric := false) -> void:
+	var c := box.get_center()
+	var s := clampf(maxf(box.size.x, box.size.y) * 0.4, 6.0, 18.0)
+	_splashes.append([c, s, 0, randi() % 1000, tints[0]])
+	if tints.size() > 1:
+		_splashes.append([c + Vector2(randf_range(-4, 4), randf_range(-3, 3)), s * 0.7, 2, randi() % 1000, tints[1]])
+	for k in int(18 + s * 1.5):
+		var at := c + Vector2(randf_range(-0.4, 0.4) * box.size.x, randf_range(-0.4, 0.4) * box.size.y)
+		var v := Vector2.from_angle(randf_range(-PI * 0.95, -PI * 0.05)) * randf_range(0.8, 3.0)
+		if randf() < 0.3:
+			v.y = absf(v.y) * 0.5                     # some thrown down and out
+		var r := randf_range(0.6, 2.2) if randf() < 0.8 else randf_range(2.2, 3.4)
+		var tint: Color = tints.pick_random()
+		_globs.append([at, v, r, 0, 0, randi_range(260, 520), tint.lerp(Color.BLACK, randf_range(0.0, 0.25)), 0.0])
+	if electric:
+		_zaps.append([c, s, 0, randi_range(50, 80)])
+		_flashes.append([c, s * 0.5, 1, ENERGY[0]])
+		if debris:
+			debris.sparks(c, int(10 + s))
+
+
 ## A fireball flying (`box`: where its sprite is): called every frame while it flies.
 func flame(key: int, box: Rect2) -> void:
 	var c := box.get_center()
@@ -177,6 +209,9 @@ func portal(key: int, box: Rect2) -> void:
 
 
 func clear() -> void:
+	_splashes.clear()
+	_globs.clear()
+	_zaps.clear()
 	_fires.clear()
 	_flames.clear()
 	_bubbles.clear()
@@ -220,6 +255,37 @@ func tick() -> void:
 		for k in 2:                           # motes start out wide and spiral in
 			_motes.append([p[0], randf() * TAU, randf_range(10.0, 16.0), 0, randi_range(10, 16),
 				ENERGY.pick_random()])
+	for sp in _splashes:
+		sp[2] += 1
+	_splashes = _splashes.filter(func(sp): return sp[2] < SPLASH_LIFE)
+	for z in _zaps:
+		z[2] += 1
+		if debris and randf() < 0.12:
+			debris.sparks(z[0] + Vector2(randf_range(-z[1], z[1]), randf_range(-z[1], z[1])) * 0.5, 3)
+	_zaps = _zaps.filter(func(z): return z[2] < z[3])
+	for g in _globs:
+		g[4] += 1
+		match g[3]:
+			0:                                    # flying: heavy, falling
+				var before: Vector2 = g[0]
+				g[1].y += 0.16
+				g[1] *= 0.985
+				g[0] += g[1]
+				var land: float = debris._floor_between(before, g[0]) if debris else -1.0
+				if land >= 0.0:
+					g[0].y = land - 1.0
+					g[3] = 2                      # splat
+					g[2] = g[2] * 1.6
+				elif g[4] > 6 and randf() < 0.035:
+					g[3] = 1                      # it sticks to the wall
+					g[7] = g[0].y
+			1:                                    # stuck: oozing slowly down, now and then letting go
+				g[0].y += 0.04 + 0.03 * g[2]
+				if g[0].y - g[7] > 6.0 + g[2] * 4.0 and randf() < 0.02:
+					g[3] = 0
+					g[1] = Vector2.ZERO
+					g[2] *= 0.7                   # a drop falls off; a smear stays
+	_globs = _globs.filter(func(g): return g[4] < g[5])
 	for key in _fires.keys():
 		var f: Array = _fires[key]
 		if not f[4]:
@@ -404,7 +470,7 @@ func _draw() -> void:
 			continue
 		var life: float = float(sp[2]) / sp[3]
 		draw_rect(Rect2(sp[0], Vector2.ONE), Color(sp[4], 0.85 * (1.0 - life)))
-	for b in _bubbles:                         # a pale rim, a glint at the top left
+	for b in _bubbles:                         # in whole pixels: a rim and a glint
 		if b[2] < 0:
 			continue
 		var life: float = float(b[2]) / b[3]
@@ -413,11 +479,83 @@ func _draw() -> void:
 		var rim := Color(0.75, 0.9, 1.0)
 		if b.size() > 6:                                # off a creature: its colour at first
 			rim = (b[6] as Color).lerp(rim, minf(1.0, float(b[2]) / 12.0))
-		if r < 0.7:
-			draw_circle(b[0], r, Color(rim, 0.75 * fade))
-		else:
-			draw_arc(b[0], r, 0.0, TAU, 10, Color(rim, 0.7 * fade), 0.5)
-			draw_rect(Rect2(b[0] - Vector2(r * 0.5, r * 0.6), Vector2(0.5, 0.5)), Color(1, 1, 1, 0.8 * fade))
+		var p := Vector2i((b[0] as Vector2).floor())
+		var col := Color(rim, 0.8 * fade)
+		if r < 0.9:                                     # the smallest: one pixel
+			draw_rect(Rect2(p, Vector2.ONE), col)
+		elif r < 1.6:                                   # small: a plus, hollow
+			for o in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+				draw_rect(Rect2(p + o, Vector2.ONE), col)
+		else:                                           # bigger: a pixel ring, a glint
+			var ri := int(r + 0.5)
+			for y in range(-ri, ri + 1):
+				for x in range(-ri, ri + 1):
+					var d := sqrt(float(x * x + y * y))
+					if absf(d - r) < 0.55:
+						draw_rect(Rect2(p + Vector2i(x, y), Vector2.ONE), col)
+			draw_rect(Rect2(p + Vector2i(-ri / 2, -ri / 2), Vector2.ONE), Color(1, 1, 1, 0.9 * fade))
+	# goo: puddles and smears, the flying globs, then the splash over it all
+	for g in _globs:
+		var fade: float = clampf(float(g[5] - g[4]) / 60.0, 0.0, 1.0)     # (lying goo dries away)
+		var c: Color = g[6]
+		var dark := c.lerp(Color.BLACK, 0.5)
+		var shine := c.lerp(Color.WHITE, 0.45)
+		var p: Vector2 = (g[0] as Vector2).floor()
+		var r: float = g[2]
+		if g[3] == 2:                                   # a puddle: flat, lumpy, wet on top
+			var w := int(r * 2.0) + 1
+			draw_rect(Rect2(p.x - w, p.y, w * 2 + 1, 1), Color(dark, fade))
+			draw_rect(Rect2(p.x - w + 1, p.y - 1, w * 2 - 1, 1), Color(c, fade))
+			if r > 2.0:
+				draw_rect(Rect2(p.x - 1, p.y - 2, 3, 1), Color(c, fade))
+			draw_rect(Rect2(p.x - w / 2, p.y - 1, 1, 1), Color(shine, fade))
+			continue
+		if g[3] == 1:                                   # stuck: a smear trailing up the wall
+			var top := floorf(g[7])
+			if p.y > top:
+				draw_rect(Rect2(p.x, top, 1, p.y - top), Color(dark, 0.8 * fade))
+		var ri := int(r + 0.5)
+		for y in range(-ri, ri + 1):
+			for x in range(-ri, ri + 1):
+				if x * x + y * y > r * r + 0.5:
+					continue
+				var col := c
+				if y > 0 or x * x + y * y > (r - 1.0) * (r - 1.0):
+					col = dark                              # its underside and rim darker
+				draw_rect(Rect2(p.x + x, p.y + y, 1, 1), Color(col, fade))
+		draw_rect(Rect2(p.x - (1 if ri > 1 else 0), p.y - (1 if ri > 0 else 0), 1, 1), Color(shine, fade))
+	for sp in _splashes:                                 # the burst: a lumpy dithered blob
+		var t: float = float(sp[2]) / SPLASH_LIFE
+		var r: float = sp[1] * (0.4 + 0.8 * (1.0 - exp(-sp[2] / 3.0)))
+		var c: Color = sp[4]
+		var dark := c.lerp(Color.BLACK, 0.5)
+		var shine := c.lerp(Color.WHITE, 0.5)
+		var mid: Vector2 = sp[0]
+		for y in range(int(-r) - 1, int(r) + 2):
+			for x in range(int(-r) - 1, int(r) + 2):
+				var n := _noise(x + sp[3], y + (sp[2] >> 2))
+				var d := Vector2(x, y).length() / (r * (0.6 + 0.6 * n))
+				if d > 1.0:
+					continue
+				var px := int(mid.x) + x
+				var py := int(mid.y) + y
+				var thick := (1.0 - t) * (1.1 - d * 0.5) + 0.15 * n
+				if thick < 0.15 + _bayer4(px, py) * 0.3:
+					continue                                # it tears into holes as it thins
+				var col := c if d < 0.7 else dark
+				if n > 0.85 and d < 0.6:
+					col = shine                             # wet glints
+				draw_rect(Rect2(px, py, 1, 1), col)
+	for z in _zaps:                                      # electricity arcing out of the wound
+		if randf() < 0.45:
+			continue
+		for k in 2:
+			var a: Vector2 = z[0]
+			var dir := Vector2.from_angle(randf() * TAU)
+			for j in 4:
+				var b := a + dir * randf_range(2.0, z[1] * 0.35) + Vector2(randf_range(-2, 2), randf_range(-2, 2))
+				draw_line(a.floor(), b.floor(), Color(0.8, 0.92, 1.0, 0.9), 1.0)
+				a = b
 	# fireballs, in whole pixels as the explosions are: one field of heat (the ball, and
 	# the flames streaming off it, cooling as they go), dithered into the same colours
 	for key in _fires:

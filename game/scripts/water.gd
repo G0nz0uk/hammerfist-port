@@ -412,10 +412,22 @@ func _build(map: TileMapLayer, screen: int) -> void:
 ## water.json of kind deep: the sea, a cave's pool), dark far water included? Blasts:
 ## creatures dying there go in bubbles.
 func in_sea(p: Vector2) -> bool:
-	if not visible:
+	if not visible or _mask_image == null:
 		return false
 	var q := Vector2i((p - position).floor())
-	return _here.any(func(b): return b[3] == "deep" and (b[0] as Rect2i).has_point(q))
+	for b in _here:
+		if b[3] != "deep" or not (b[0] as Rect2i).has_point(q):
+			continue
+		# water round it: open water (MARK) or the water's colour in the scenery (the far
+		# water in lines), not a box that only holds dry cave
+		for dy in range(-20, 21, 4):
+			for dx in range(-20, 21, 4):
+				var r := q + Vector2i(dx, dy)
+				if Rect2i(Vector2i.ZERO, SIZE).has_point(r):
+					var c := _mask_image.get_pixelv(r)
+					if c == MARK or c.is_equal_approx(b[2]):
+						return true
+	return false
 
 
 ## The sea seen through this screen's windows (water pixels Color(1, 0, 1)), or null
