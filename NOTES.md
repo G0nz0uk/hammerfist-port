@@ -373,6 +373,10 @@ back to this v2 list.
   the people list (named "the man in white") and in the sea-life routines on screens 4-7:
   v2.10 takes it off both, it blows up there too. (Checked by sprite data: levels 3 and 4
   have no copy of it.)
+- People (not sea life) no longer fade: they burst into pixel blood and flesh
+  (Blasts.gore: a red splash, the body torn into 3 px chunks of its own pixels soaked red
+  via Debris.body, and blood thrown out by goo() with drops half a monster's size that
+  stick to walls, drip and pool). Sea life still goes in bubbles.
 - Dev skips on the pad (Steam Deck): hold Select (View) + D-pad right / left for the
   next / previous screen (as Page Down / Page Up); Select + Start (or End) ends the level.
 - Level 3 screens 6-7's balls dropping from the ceiling ($9E5F, anims 7819 7825 783D) are

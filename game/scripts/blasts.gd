@@ -164,13 +164,38 @@ func dissolve(img: Image, at: Vector2, sea := false) -> void:
 			-randi_range(0, 18), randi_range(18, 34), c])
 
 
+## v2 (mock-up for the owner): a person dying bursts into pixel blood and flesh in place
+## of fading: a red burst, the body torn into little chunks of its own pixels soaked red
+## (Debris.body, 3 px), and blood sprayed out that sticks to the walls, drips and pools.
+const GORE := [Color(0.62, 0.04, 0.04), Color(0.45, 0.02, 0.02), Color(0.78, 0.1, 0.08), Color(0.32, 0.01, 0.02)]
+
+
+func gore(img: Image, at: Vector2) -> void:
+	var used := img.get_used_rect()
+	var box := Rect2(at + Vector2(used.position), Vector2(used.size))
+	var mid := box.get_center()
+	var flesh := img.duplicate() as Image
+	flesh.convert(Image.FORMAT_RGBA8)
+	for y in flesh.get_height():
+		for x in flesh.get_width():
+			var c := flesh.get_pixel(x, y)
+			if c.a > 0.5:
+				var red: Color = GORE[(x * 7 + y * 3) % GORE.size()]
+				flesh.set_pixel(x, y, c.lerp(red, randf_range(0.35, 0.8)))
+	if debris:
+		debris.body(flesh, at, false, 0, 3, 1.15)
+	_splashes.append([mid, clampf(box.size.y * 0.35, 6.0, 12.0), 0, randi() % 1000, GORE[0]])
+	goo(box, GORE, false, 0.5)                # (smaller drops than a monster's goo, owner)
+	goo(box.grow(-box.size.x * 0.2), GORE, false, 0.5)
+
+
 ## A monster's flesh smashed (`box`, screen pixels; `tint` its colour): no fire, thick
 ## messy goo. A lumpy splash bursts out of it, globs fly and fall, some sticking to the
 ## wall and dripping down it, the rest splatting on the floor into puddles that lie
 ## there a while. `electric`: and it crackles with electricity, sparks flying.
 ## A glob: [position, velocity, radius, state (0 flying, 1 stuck, 2 lying), age, life,
 ## colour, where it stuck (y)].
-func goo(box: Rect2, tints: Array, electric := false) -> void:
+func goo(box: Rect2, tints: Array, electric := false, drop := 1.0) -> void:
 	var c := box.get_center()
 	var s := clampf(maxf(box.size.x, box.size.y) * 0.4, 6.0, 18.0)
 	_splashes.append([c, s, 0, randi() % 1000, tints[0]])
@@ -181,7 +206,7 @@ func goo(box: Rect2, tints: Array, electric := false) -> void:
 		var v := Vector2.from_angle(randf_range(-PI * 0.95, -PI * 0.05)) * randf_range(0.8, 3.0)
 		if randf() < 0.3:
 			v.y = absf(v.y) * 0.5                     # some thrown down and out
-		var r := randf_range(0.6, 2.2) if randf() < 0.8 else randf_range(2.2, 3.4)
+		var r := (randf_range(0.6, 2.2) if randf() < 0.8 else randf_range(2.2, 3.4)) * drop
 		var tint: Color = tints.pick_random()
 		_globs.append([at, v, r, 0, 0, randi_range(260, 520), tint.lerp(Color.BLACK, randf_range(0.0, 0.25)), 0.0])
 	if electric:

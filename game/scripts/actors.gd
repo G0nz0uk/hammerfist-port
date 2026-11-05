@@ -1767,7 +1767,10 @@ func _v2_death(a: Actor) -> void:
 		# people and sea life: no shards, no fireball; Blasts fades them out (the C64's
 		# white explosion hidden: v2_body), sea life in a stream of bubbles
 		if blasts:
-			blasts.dissolve(shot[0], shot[1], _sea_life(a))    # (sea life: always bubbles, owner)
+			if _sea_life(a):
+				blasts.dissolve(shot[0], shot[1], true)    # (sea life: always bubbles, owner)
+			else:
+				blasts.gore(shot[0], shot[1])              # people: blood and flesh (mock-up)
 			a.v2_body = true
 		return
 	debris.body(shot[0], shot[1], false, 0)

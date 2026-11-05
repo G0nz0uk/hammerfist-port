@@ -636,7 +636,7 @@ func _launch(blocks: Array, middle: Vector2) -> void:
 
 ## v2: an enemy's death. A robot breaks into 6x6 chunks that fly apart spinning; a
 ## person falls over away from the player (`away`), lies there a while and flickers out.
-func body(img: Image, at: Vector2, human: bool, away: int) -> void:
+func body(img: Image, at: Vector2, human: bool, away: int, chunk := 6, force := 1.0) -> void:
 	var tex := ImageTexture.create_from_image(img)
 	if human:
 		var s := Sprite2D.new()
@@ -648,20 +648,20 @@ func body(img: Image, at: Vector2, human: bool, away: int) -> void:
 		_bodies.append([s, 0, away, img.get_width(), s.position.y])
 		return
 	var middle := at + Vector2(img.get_size()) / 2
-	for y in range(0, img.get_height(), 6):
-		for x in range(0, img.get_width(), 6):
-			var part := img.get_region(Rect2i(x, y, 6, 6))
+	for y in range(0, img.get_height(), chunk):
+		for x in range(0, img.get_width(), chunk):
+			var part := img.get_region(Rect2i(x, y, chunk, chunk))
 			if part.is_invisible():
 				continue
 			var piece := AtlasTexture.new()
 			piece.atlas = tex
-			piece.region = Rect2(x, y, 6, 6)
+			piece.region = Rect2(x, y, chunk, chunk)
 			var s := Sprite2D.new()
 			s.texture = piece
-			s.position = at + Vector2(x + 3, y + 3)
+			s.position = at + Vector2(x + chunk / 2.0, y + chunk / 2.0)
 			add_child(s)
 			var out := (s.position - middle).normalized()
-			var vel := out * randf_range(1.0, 2.6) + Vector2(randf_range(-0.5, 0.5), -randf_range(1.0, 2.5))
+			var vel := (out * randf_range(1.0, 2.6) + Vector2(randf_range(-0.5, 0.5), -randf_range(1.0, 2.5))) * force
 			_chunks.append([s, vel, randf_range(-0.35, 0.35), 0, false])
 
 
