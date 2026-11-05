@@ -428,6 +428,19 @@ back to this v2 list.
   thin, going brown-red; 30% of the bubbles off its pixels tinged red. All by size (k =
   sqrt(its pixels) / 14, 0.35-1.6; a diver at least 1.6): the number of puffs, their size
   and how long the cloud hangs (~2-4 s).
+- The player vanished on level 4 screen 3 (owner's count; index 2) by the left entrance
+  (v2.15): there the C64 puts him behind the cage (a sprite box, $9925: z 0), and v2's walls
+  redrawn (rust, panels; on Debris.back, which Game puts over everything for cracks on glass)
+  covered him whole, not just the cage's bars. Now the walls (panels, grime, rust, and the
+  tread on those screens) are on Debris.walls, just under the sprites (Game._place_walls),
+  with on those screens (Debris.has_walls) Ground.grass (the C64's metal drawn in front)
+  under them too, a full copy of LevelState's foreground (fg_under) under them, and the
+  foreground over the sprites clipped to the sprites' own pixels (LevelState._draw_fg_clip:
+  their textures, mirrored with a transform; a negative-size rect landed beside them, a
+  ghost of the wall next to robots). Other screens are drawn as before. Checked: all 32
+  screens against v2.14 differ only by run-to-run noise and the player's own pixels.
+  Not from this: state.tick costs 2-3 ms a frame on level 4 index 2 and level 1 index 3
+  (17 frames over 8 ms in 400 there), the same in v2.14; worth a look.
 
 ### Owner's fixes, 2026-11-01 (owner to check)
 - Owner's screen numbers here are 1-based: "level 4 screen 6" = index 5 (white machines),

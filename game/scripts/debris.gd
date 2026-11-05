@@ -56,6 +56,12 @@ var _art := Node2D.new()
 ## The props (v2/props: level 4's crates, level 3's bricks) are scenery redrawn: on `under`,
 ## which Game puts over the tiles but under the lifts, monitors, lights and sprites.
 var under := Node2D.new()
+## The walls redrawn (level 4's panels, the grime, the rust, the floors' tread): on `walls`,
+## under the sprites (Game). On `back`, over everything, they hid a sprite standing behind
+## the scenery in one of the screen's boxes (level 4 screen 2's cage: the player vanished),
+## where only the C64's foreground pixels (LevelState's copy) should cover it.
+var walls := Node2D.new()
+var _wall_art := Node2D.new()
 var _smoke_art := Node2D.new()
 ## The sea seen through windows (Water.mask, set by Game each frame): smoke stops there,
 ## and over the window frames in it (a few pixels round each sea pixel count as sea).
@@ -110,6 +116,10 @@ func _ready() -> void:
 	back.draw.connect(func(): back.draw_rect(field, Color.WHITE))
 	back.add_child(_art)
 	_art.draw.connect(_draw_spots)
+	walls.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	walls.draw.connect(func(): walls.draw_rect(field, Color.WHITE))
+	walls.add_child(_wall_art)
+	_wall_art.draw.connect(_draw_walls)
 	var sm := ShaderMaterial.new()
 	sm.shader = Shader.new()
 	sm.shader.code = SMOKE_SHADER
@@ -817,6 +827,9 @@ func _tick_spots() -> void:
 	back.visible = Smooth.enabled
 	back.queue_redraw()
 	_art.queue_redraw()
+	walls.visible = Smooth.enabled
+	walls.queue_redraw()
+	_wall_art.queue_redraw()
 	var sea: Texture2D = sea_mask.call()
 	var sm := _smoke_art.material as ShaderMaterial
 	sm.set_shader_parameter("has_sea", sea != null)
@@ -1211,7 +1224,7 @@ var _prop_cells := {}
 
 
 func _draw_rust() -> void:
-	_draw_baked(rust[screen], _rust_cells, _art, true)
+	_draw_baked(rust[screen], _rust_cells, _wall_art, true)
 
 
 var _prop_images := {}
@@ -1308,7 +1321,7 @@ const TREAD_TALLEST := 12      # map pixels: green any deeper is something else
 const TREAD_TALLEST_RED := 14  # level 4's red floors are 13 deep in front of its dark rooms
 
 
-func _draw_tread() -> void:
+func _draw_tread(to: CanvasItem) -> void:
 	var now := PackedInt32Array()
 	for cy in 5:
 		for cx in 10:
@@ -1321,7 +1334,7 @@ func _draw_tread() -> void:
 	if t[1] == null:
 		return
 	if t[0] == now:
-		_art.draw_texture_rect(t[1], Rect2(map.position, field.size), false)
+		to.draw_texture_rect(t[1], Rect2(map.position, field.size), false)
 		return
 	var s := float(TREAD_SUB)
 	for i in now.size():
@@ -1332,7 +1345,7 @@ func _draw_tread() -> void:
 				t[3][key] = _tread_keeps(cell, t[0][i], now[i], t[2])
 			if not t[3][key]:
 				continue
-		_art.draw_texture_rect_region(t[1], Rect2(map.position + Vector2(cell * 32), Vector2(32, 32)),
+		to.draw_texture_rect_region(t[1], Rect2(map.position + Vector2(cell * 32), Vector2(32, 32)),
 			Rect2(Vector2(cell * 32) * s, Vector2(32, 32) * s))
 
 
@@ -1469,19 +1482,30 @@ func _tread_texture() -> Variant:
 	return ImageTexture.create_from_image(img)
 
 
-func _draw_spots() -> void:
+## Does screen `s` have walls redrawn (panels, grime, rust: on `walls`, under the sprites)?
+## The floors' tread goes there too on those screens, else on `back` as it always was.
+func has_walls(s: int) -> bool:
+	return s in panels or monster.has(s) or rust.has(s)
+
+
+func _draw_walls() -> void:
 	if screen in panels and Smooth.enabled and map != null:
 		if not _panel_art.has(screen):
 			_panel_art[screen] = _panel_texture()
-		_art.draw_texture(_panel_art[screen], map.position)
+		_wall_art.draw_texture(_panel_art[screen], map.position)
 	if monster.has(screen) and Smooth.enabled and map != null:
 		if not _grime.has(screen):
 			_grime[screen] = _grime_texture()
-		_art.draw_texture(_grime[screen], map.position)
+		_wall_art.draw_texture(_grime[screen], map.position)
 	if rust.has(screen) and Smooth.enabled and map != null:
 		_draw_rust()                                     # stains and flaking over the wall
-	if screen in green_floors and Smooth.enabled and map != null:
-		_draw_tread()
+	if screen in green_floors and Smooth.enabled and map != null and has_walls(screen):
+		_draw_tread(_wall_art)
+
+
+func _draw_spots() -> void:
+	if screen in green_floors and Smooth.enabled and map != null and not has_walls(screen):
+		_draw_tread(_art)
 	_draw_stains()
 	_draw_dents()
 	_draw_cracks()

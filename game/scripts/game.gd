@@ -81,6 +81,7 @@ func _ready() -> void:
 	ground.recoloured = state.recoloured
 	state.v2_hires = hires.covers
 	state.v2_plain = shade.fills
+	state.v2_walls = debris.has_walls
 	state.v2_plained = shade.plained_at
 	state.v2_prop = debris.prop_at
 	foreground.atlas = shade.plain_texture
@@ -122,6 +123,8 @@ func _ready() -> void:
 	add_child(debris.under)                    # props: over the tiles, under the lifts and
 	# sprites (LevelState's copy of the foreground takes their colours: Debris.prop_at)
 	move_child(debris.under, lifts.get_index())
+	add_child(debris.walls)                    # the walls redrawn (placed under the sprites below)
+	add_child(state.fg_under)
 	move_child(debris.back, lights.shadows.get_index() + 1)
 	add_child(lights)
 	move_child(lights, debris.get_index() + 1)
@@ -238,6 +241,7 @@ func _ready() -> void:
 		# (and the wall's cracks, stains and soot over the windows and screens: glass cracks)
 		for n in [sky, ground.grass, water, water.frame, displays, arcs, debris.back, lair.front, lights.gloom]:
 			n.get_parent().move_child(n, -1)
+		_place_walls()
 		# and the collision lines (F2) and the labels over all of it
 		for n in [lines, $DevLabel, $Label]:
 			n.get_parent().move_child(n, -1)).call_deferred()
@@ -502,6 +506,22 @@ func _physics_process(_delta: float) -> void:
 	label.visible = debug_lines
 
 
+## v2: the walls redrawn (Debris.walls: rust, panels, grime, tread) go just under the
+## sprites: over the scenery, but under a sprite behind the scenery in one of the screen's
+## boxes, which only LevelState's copy of the C64's foreground covers (on top, they hid the
+## player in level 4 screen 2's cage). On those screens Ground's grass layer (the C64's
+## foreground colours drawn in front of the sprites: there, its metal) goes under the walls
+## too, or it covers them; on the others it stays over the sprites.
+func _place_walls() -> void:
+	move_child(debris.walls, player.get_index())
+	move_child(state.fg_under, debris.walls.get_index())     # (shown on those screens only)
+	if debris.has_walls(screen):
+		move_child(ground.grass, debris.walls.get_index())
+	else:
+		move_child(ground.grass, -1)
+		move_child(ground.grass, sky.get_index() + 1)
+
+
 ## Current input as a $DC00 joystick byte (bits clear while pressed).
 func _joystick() -> int:
 	var j := 0xFF
@@ -540,6 +560,8 @@ func _enter_screen(n: int) -> void:
 	debris.clear()
 	blasts.clear()
 	debris.screen = n
+	if debris.walls.is_inside_tree():
+		_place_walls()
 	state.enter_screen(n)
 	player.screen = level.screen(n)
 	actors.enter_screen(n)

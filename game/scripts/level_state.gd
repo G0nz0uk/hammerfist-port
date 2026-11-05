@@ -34,6 +34,14 @@ var _fg := Sprite2D.new()
 var _fg_image := Image.create_empty(320, 160, false, Image.FORMAT_RGBA8)
 var _fg_dirty := {}             # char cells to redraw in it
 var _fg_fine := ShaderMaterial.new()
+## v2: on screens whose walls are redrawn (Debris.walls: rust, panels, grime, tread, under
+## the sprites), _fg is drawn only over the sprites' own pixels (the C64's sprite priority:
+## its foreground pixels cover a sprite's pixels), or it covers v2's walls with the C64's
+## picture. Elsewhere it is drawn over all of its boxes, as it always was.
+var _fg_clip := Node2D.new()
+## ...and a full copy of it under the redrawn walls (Game places it), so away from the
+## sprites the screen is drawn as before: the walls over the C64's foreground.
+var fg_under := Sprite2D.new()
 var _door_clock := 0
 var ending := 0                 # $13DC: the level's closing explosions so far (0: not ending)
 var level_over := false         # $13DB / $3E: on to the next level
@@ -59,7 +67,12 @@ func setup(level_data: LevelData, memory: Memory, the_player: Player, the_actors
 	_fg_fine.shader = Shader.new()               # v2: in the game's own pixels, like the rest
 	_fg_fine.shader.code = Shade.FOREGROUND
 	_fg.position = Vector2(0, 40)
-	map.get_parent().add_child.call_deferred(_fg)     # after the player and the actors
+	_fg_clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	_fg_clip.draw.connect(_draw_fg_clip)
+	_fg_clip.add_child(_fg)
+	fg_under.centered = false
+	fg_under.position = _fg.position
+	map.get_parent().add_child.call_deferred(_fg_clip)     # after the player and the actors
 	_find_tables()
 	_level_init()
 
@@ -288,9 +301,38 @@ func _put_tile(at: Vector2i, tile: int) -> void:
 			_fg_dirty[cell + r * 40 + c] = true
 
 
+## The shape _fg shows through (v2, walls redrawn): every sprite of the player and the
+## actors, drawn as they are this frame (worked out when drawn, after everything has
+## moved). Otherwise (and in the C64 look): all of it.
+func _draw_fg_clip() -> void:
+	if not Smooth.enabled or not v2_walls.call(screen):
+		_fg_clip.draw_rect(Rect2(0, 0, 320, 200), Color.WHITE)
+		return
+	var to_local := _fg_clip.get_global_transform().affine_inverse()
+	var todo: Array[Node] = [player, actors]
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		if n is CanvasItem and not (n as CanvasItem).is_visible_in_tree():
+			continue
+		var sp := n as Sprite2D
+		if sp != null and sp.texture != null:
+			var r := sp.get_rect()
+			var src := sp.region_rect if sp.region_enabled else Rect2(Vector2.ZERO, sp.texture.get_size())
+			# mirrored in place, as Sprite2D does (a negative-size rect lands beside it)
+			var flip := Transform2D(Vector2(-1 if sp.flip_h else 1, 0), Vector2(0, -1 if sp.flip_v else 1),
+				Vector2(r.position.x * 2 + r.size.x if sp.flip_h else 0.0, r.position.y * 2 + r.size.y if sp.flip_v else 0.0))
+			_fg_clip.draw_set_transform_matrix(to_local * sp.get_global_transform() * flip)
+			_fg_clip.draw_texture_rect_region(sp.texture, r, src)
+		todo.append_array(n.get_children())
+	_fg_clip.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
 func _fg_update() -> void:
 	_fg.material = _fg_fine if Smooth.enabled and Shade.shades > 6 else null
 	_fg.visible = not level.screen(screen).boxes.is_empty()
+	_fg_clip.queue_redraw()
+	fg_under.material = _fg.material
+	fg_under.visible = _fg.visible and Smooth.enabled and v2_walls.call(screen)
 	if not _fg.visible or _fg_dirty.is_empty():
 		return
 	var s := level.screen(screen)
@@ -342,6 +384,7 @@ func _fg_update() -> void:
 		(_fg.texture as ImageTexture).update(_fg_image)
 	else:
 		_fg.texture = ImageTexture.create_from_image(_fg_image)
+		fg_under.texture = _fg.texture
 
 
 ## The screen routines (on_enter / on_update in level.json).
@@ -741,6 +784,9 @@ var v2_hires := func(_s: int, _c: Vector2i) -> bool: return false
 ## v2: whether Shade makes this screen's spotty walls plain (screen) -> bool: the
 ## foreground isn't drawn then, its spots are in it.
 var v2_plain := func(_s: int) -> bool: return false
+## v2: does the screen have its walls redrawn (Debris.has_walls)? There _fg shows only over
+## the sprites (_draw_fg_clip).
+var v2_walls := func(_s: int) -> bool: return false
 var v2_plained := func(_m: TileMapLayer, _p: Vector2i) -> bool: return false   # Shade.plained_at
 ## v2: a prop's colour at a map pixel (Debris.prop_at; clear where there is none), so a
 ## sprite behind the scenery goes behind the redrawn crates and bricks, not the C64's
