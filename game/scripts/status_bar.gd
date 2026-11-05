@@ -314,6 +314,23 @@ func _face_image(x: int) -> Image:
 					c = c.lerp(n, 0.5)
 			var d := (Vector2(xx, y) - mid) / Vector2(20, 17)
 			var backdrop := src.get_pixel(xx, y) in [C64Sprites.PALETTE[6], C64Sprites.PALETTE[5]]
+			if backdrop:
+				# the backdrop shaded as the bar's green glass is (BRASS_SHADER): light along
+				# its top, darker to its foot, so the blue one blends as the green does (owner)
+				var base := src.get_pixel(xx, y)
+				var u := 0
+				var dn := 0
+				for k in range(1, 5):
+					if u == k - 1 and y - k >= 0 and src.get_pixel(xx, y - k) == base:
+						u += 1
+					if dn == k - 1 and y + k < r.size.y and src.get_pixel(xx, y + k) == base:
+						dn += 1
+				var t := (u + 0.5) / (u + dn + 1.0)
+				var g := Color(base.r * 1.5, base.g * 1.5, base.b * 1.5).lerp(base * 0.45, t)
+				if u == 0:
+					g = g.lerp(Color(0.9, 1.0, 0.9) if base == C64Sprites.PALETTE[5] else Color(0.85, 0.85, 1.0), 0.5)
+				img.set_pixel(xx, y, Color(clampf(g.r, 0, 1), clampf(g.g, 0, 1), clampf(g.b, 0, 1)))
+				continue
 			if d.length() < 1.2 and not backdrop:
 				var light := clampf(0.22 * (-d.x - d.y) * 0.7 + 0.12 * (1.0 - d.length()), -0.25, 0.3)
 				c = c.lightened(light) if light > 0 else c.darkened(-light)

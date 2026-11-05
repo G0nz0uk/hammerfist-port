@@ -1768,7 +1768,18 @@ func _v2_death(a: Actor) -> void:
 		# white explosion hidden: v2_body), sea life in a stream of bubbles
 		if blasts:
 			if _sea_life(a):
-				blasts.dissolve(shot[0], shot[1], true)    # (sea life: always bubbles, owner)
+				var size := Vector2((shot[0] as Image).get_size())
+				var wet := false              # (its middle, or just over it: one on the seabed)
+				for o in [Vector2(0.5, 0.5), Vector2(0.5, 0.0), Vector2(0.5, -0.6), Vector2(0.0, -0.3), Vector2(1.0, -0.3)]:
+					wet = wet or blasts.underwater.call(shot[1] + size * o)
+				if wet:
+					blasts.dissolve(shot[0], shot[1], true)    # in the water: bubbles
+				else:
+					# out of the water (level 3's dry caves): the insects and creatures
+					# splat in small spats of green gunge (owner)
+					var img: Image = shot[0]
+					var used := img.get_used_rect()
+					blasts.goo(Rect2(shot[1] + Vector2(used.position), Vector2(used.size)), INSECT_GOO, false, 0.5)
 			else:
 				blasts.gore(shot[0], shot[1])              # people: blood and flesh (mock-up)
 			a.v2_body = true
@@ -1797,6 +1808,10 @@ const SEA_LIFE := {"level2": [0x72EA, 0x7302, 0x730E, 0x731A, 0x7323, 0x732F, 0x
 ## counts): [routines, screens (all if empty), animations that are machines].
 const SEA_ROUTINES := {"level2": [[0x753C, 0x7560, 0x7BAD], [4, 5, 6, 7], [0x7296, 0x734D]],
 	"level3": [[0x7B21], [], [0x780D]]}
+## v2: what creatures out of the water splat in: green gunge.
+const INSECT_GOO := [Color(0.36, 0.62, 0.12), Color(0.5, 0.74, 0.16), Color(0.26, 0.46, 0.08), Color(0.6, 0.82, 0.24)]
+
+
 ## v2: people whose routine is not the soldier's, by their animation (level 2's diver,
 ## level 3's man on the rope).
 ## (Level 2's 7296 / 734D are the little white floor robot, the same sprites as level 1's

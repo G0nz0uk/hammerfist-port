@@ -377,6 +377,11 @@ back to this v2 list.
   (Blasts.gore: a red splash, the body torn into 3 px chunks of its own pixels soaked red
   via Debris.body, and blood thrown out by goo() with drops half a monster's size that
   stick to walls, drip and pool). Sea life still goes in bubbles.
+- Sea life only goes in bubbles where it is in the water (Water.in_sea at its middle or
+  just above it); out of the water (level 3's dry caves) the insects and creatures splat
+  in small spats of green gunge (Actors.INSECT_GOO, drops at half size).
+- The status bar's portraits: the blue backdrop behind the right face is shaded as the
+  green glass is (a light top edge, darker to its foot), the green inside the face too.
 - Dev skips on the pad (Steam Deck): hold Select (View) + D-pad right / left for the
   next / previous screen (as Page Down / Page Up); Select + Start (or End) ends the level.
 - Level 3 screens 6-7's balls dropping from the ceiling ($9E5F, anims 7819 7825 783D) are
