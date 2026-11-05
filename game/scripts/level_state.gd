@@ -42,6 +42,13 @@ var _fg_clip := Node2D.new()
 ## ...and a full copy of it under the redrawn walls (Game places it), so away from the
 ## sprites the screen is drawn as before: the walls over the C64's foreground.
 var fg_under := Sprite2D.new()
+## ...and over a sprite behind the scenery, where the foreground covers it, v2's walls again
+## (and on Ground.slots screens its metal), so it goes behind the same wall as is drawn
+## round it, not the C64's (an enemy in a doorway showed as a C64-coloured silhouette).
+var _fg_cover := Node2D.new()
+var fg_grass := Node2D.new()             # (Game gives it Ground's grass material)
+var v2_walls_draw := func(_ci: CanvasItem) -> void: pass
+var v2_grass_draw := func(_ci: CanvasItem) -> bool: return false
 var _door_clock := 0
 var ending := 0                 # $13DC: the level's closing explosions so far (0: not ending)
 var level_over := false         # $13DB / $3E: on to the next level
@@ -70,6 +77,12 @@ func setup(level_data: LevelData, memory: Memory, the_player: Player, the_actors
 	_fg_clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
 	_fg_clip.draw.connect(_draw_fg_clip)
 	_fg_clip.add_child(_fg)
+	_fg_cover.position = -_fg.position
+	_fg_cover.draw.connect(func(): v2_walls_draw.call(_fg_cover))
+	_fg.add_child(_fg_cover)
+	fg_grass.position = -_fg.position
+	fg_grass.draw.connect(func(): v2_grass_draw.call(fg_grass))
+	_fg.add_child(fg_grass)
 	fg_under.centered = false
 	fg_under.position = _fg.position
 	map.get_parent().add_child.call_deferred(_fg_clip)     # after the player and the actors
@@ -331,6 +344,12 @@ func _fg_update() -> void:
 	_fg.material = _fg_fine if Smooth.enabled and Shade.shades > 6 else null
 	_fg.visible = not level.screen(screen).boxes.is_empty()
 	_fg_clip.queue_redraw()
+	var cover: bool = Smooth.enabled and v2_walls.call(screen)
+	_fg.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW if cover else CanvasItem.CLIP_CHILDREN_DISABLED
+	_fg_cover.visible = cover
+	fg_grass.visible = cover
+	_fg_cover.queue_redraw()
+	fg_grass.queue_redraw()
 	fg_under.material = _fg.material
 	fg_under.visible = _fg.visible and Smooth.enabled and v2_walls.call(screen)
 	if not _fg.visible or _fg_dirty.is_empty():

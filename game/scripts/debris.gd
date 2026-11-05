@@ -1223,8 +1223,8 @@ var props := {}
 var _prop_cells := {}
 
 
-func _draw_rust() -> void:
-	_draw_baked(rust[screen], _rust_cells, _wall_art, true)
+func _draw_rust(to: CanvasItem) -> void:
+	_draw_baked(rust[screen], _rust_cells, to, true)
 
 
 var _prop_images := {}
@@ -1489,18 +1489,24 @@ func has_walls(s: int) -> bool:
 
 
 func _draw_walls() -> void:
+	draw_walls_on(_wall_art)
+
+
+## The walls redrawn, drawn on `to` (in this node's coordinates): on `walls`, and again over
+## sprites behind the scenery where the C64's foreground covers them (LevelState).
+func draw_walls_on(to: CanvasItem) -> void:
 	if screen in panels and Smooth.enabled and map != null:
 		if not _panel_art.has(screen):
 			_panel_art[screen] = _panel_texture()
-		_wall_art.draw_texture(_panel_art[screen], map.position)
+		to.draw_texture(_panel_art[screen], map.position)
 	if monster.has(screen) and Smooth.enabled and map != null:
 		if not _grime.has(screen):
 			_grime[screen] = _grime_texture()
-		_wall_art.draw_texture(_grime[screen], map.position)
+		to.draw_texture(_grime[screen], map.position)
 	if rust.has(screen) and Smooth.enabled and map != null:
-		_draw_rust()                                     # stains and flaking over the wall
+		_draw_rust(to)                                   # stains and flaking over the wall
 	if screen in green_floors and Smooth.enabled and map != null and has_walls(screen):
-		_draw_tread(_wall_art)
+		_draw_tread(to)
 
 
 func _draw_spots() -> void:

@@ -17,6 +17,11 @@ const ROCK := [8, 9]            # and rock
 
 var _boxes := {}                # screen -> [Rect2i, ...]
 var _metal := {}                # screen -> [Rect2i, ...]: boxes of machinery (ground.json "metal")
+## Screens (v2/screens.json "slots") whose panels' slots, the C64's metal, are drawn over the
+## walls redrawn there (Debris.walls: rust): the grass layer draws all of its metal, not only
+## the C64's foreground colours, and Game puts it over the walls (owner, 2026-11-05: level 4
+## screens 3-4, 1-based).
+var slots: Array = []
 var _caves := []                # screens whose black is a cave going on back (screens.json)
 var _sea_blue := []             # screens whose plant monster's light blue is shaded (Hires')
 const METAL := [1, 3, 5, 8, 11, 12, 13, 15]   # the colours shaded as metal in those
@@ -44,6 +49,7 @@ const SHADER := """
 shader_type canvas_item;
 uniform float time;
 uniform int part = 0;       // 0: the bare ground; 1: the grass and its blades (Ground.grass)
+uniform bool all_metal = false;  // part 1 draws all the metal, not only the front (Ground.slots)
 
 float bayer(vec2 p) {
 	int x = int(mod(p.x, 4.0)), y = int(mod(p.y, 4.0));
@@ -199,7 +205,7 @@ void fragment() {
 		col = e.rgb * (1.0 + v * 0.9);
 		if (down < 1.5 && hash(vec2(floor(p.x / 3.0), p.y)) > 0.6)
 			col = mix(col, vec3(1.0), 0.35);           // the shine on its top edge
-		a = front(e) == (part == 1) ? 1.0 : 0.0;
+		a = (front(e) || (all_metal && part == 1)) == (part == 1) ? 1.0 : 0.0;
 		// shading the C64 drew in lines or checks (two colours changing often up and down)
 		// is left to Shade, which blends it
 		int flips = 0;
@@ -322,6 +328,7 @@ func setup(level: LevelData) -> void:
 	gm.shader = m.shader
 	gm.set_shader_parameter("part", 1)
 	grass.material = gm
+	slots = settings.get("slots", []).map(func(v): return int(v))
 	grass.draw.connect(func(): grass.draw_texture(_mask, Vector2.ZERO))
 
 
@@ -408,7 +415,8 @@ func _build_cell(cell: Vector2i, at: Vector2i, covered: bool) -> void:
 func _classified(at: Vector2i, kind := "") -> Image:
 	var colours: Array = _level.data.screens[_screen].colours
 	var cave := kind == "" and _screen in _caves
-	var key := [_tiles_of, at, colours, kind, cave]
+	var slotted := kind == "metal" and _screen in slots
+	var key := [_tiles_of, at, colours, kind, cave, slotted]
 	if _tile_cache.has(key):
 		return _tile_cache[key]
 	var pal := C64Sprites.PALETTE
@@ -445,9 +453,60 @@ func _classified(at: Vector2i, kind := "") -> Image:
 				img.set_pixel(x, y, Color(c, (4 + fg) / 16.0))
 			elif earth.any(func(g): return c.is_equal_approx(g)):
 				img.set_pixel(x, y, Color(c, (2 + fg) / 16.0))
+	if slotted:
+		_slot_edges(at, img)
 	_tile_cache[key] = img
 	return img
 
 
+## v2 (Ground.slots screens): the panels' squares without the C64's lighter right edge (level
+## 4 screen 2's, by the cages and left of the grille: olive only) get it, so their slots show
+## over the rust as on the rest of the wall: a run of olive (C64 9) 5-8 pixels wide ending in
+## black has its last fat pixel orange (C64 8), as metal in front (as the C64's own edges).
+func _slot_edges(at: Vector2i, img: Image) -> void:
+	var pal := C64Sprites.PALETTE
+	var olive: Color = pal[9]
+	var edge := Color(pal[8], 7 / 16.0)
+	var added := {}
+	for y in TILE:
+		var run := 0
+		for x in TILE:
+			var c := _atlas.get_pixelv(at * TILE + Vector2i(x, y))
+			if c.is_equal_approx(olive):
+				run += 1
+				continue
+			if run >= 5 and run <= 8 and c.a > 0.5 and c.get_luminance() < 0.02 and x >= 2:
+				for k in [x - 2, x - 1]:
+					added[Vector2i(k, y)] = true
+			run = 0
+	# and through the rows of the slot (its black splits the run there; not the black between
+	# the squares, where the C64's own edges break too): a strip broken every few rows reads
+	# as shading to the metal shader, which leaves it out. Only between edges added here: the
+	# C64's own are left as they are.
+	var fill: Array[Vector2i] = []
+	for q: Vector2i in added.keys():
+		for d in range(1, 3):
+			var g := q + Vector2i(0, d)
+			if g.y >= TILE or added.has(g):
+				break
+			if not _atlas.get_pixelv(at * TILE + g).is_equal_approx(olive):
+				break
+			for e in range(1, 3):
+				if added.has(g + Vector2i(0, e)):
+					for f in range(1, d + 1):
+						fill.append(q + Vector2i(0, f))
+					break
+	for q in fill:
+		added[q] = true
+	for q: Vector2i in added.keys():
+		img.set_pixelv(q, edge)
+
+
 func _draw() -> void:
 	draw_texture(_mask, Vector2.ZERO)
+
+
+## The mask Ground and its grass draw (LevelState draws the grass again over sprites behind
+## the scenery on Ground.slots screens).
+func mask_texture() -> Texture2D:
+	return _mask

@@ -441,6 +441,25 @@ back to this v2 list.
   screens against v2.14 differ only by run-to-run noise and the player's own pixels.
   Not from this: state.tick costs 2-3 ms a frame on level 4 index 2 and level 1 index 3
   (17 frames over 8 ms in 400 there), the same in v2.14; worth a look.
+- Level 4 screens 3-4 (owner's count; index 2-3), v2.16. The owner loved screen 3's walls as
+  v2.15 drew them after coming in from another screen: the panels' slots (the C64's orange
+  right edge of each olive square, as Ground's shaded metal with its shine) over the rust.
+  That was a bug: Game._place_walls moved each layer to the player's index without taking it
+  out first, so on the second screen change walls and grass slid over the player (the cage
+  hid him again) and grass over the walls. Now placed the same every time (each moved to the
+  end first). screens.json "slots" (level 4: [2, 3]) keeps the look on purpose: there grass
+  goes over the walls, under the sprites, and draws all of its metal (shader all_metal, not
+  only the C64's foreground colours). The squares without the orange edge (screen 2 left of
+  the grille and beside the cage, screen 3 beside its cage; tiles 268 270 266 160, 52 233
+  231 157) get one (Ground._slot_edges: a run of olive 5-8 px ending in black gets an orange
+  last fat pixel, carried through the slot's rows; the black rows between squares stay gaps,
+  as in the C64's own edges, or the strips read as planks). Other wall screens keep grass
+  under the walls (v2.14's look).
+  Over a sprite behind the scenery on wall screens, the C64's foreground showed as a
+  C64-coloured silhouette (an enemy in a doorway): LevelState now draws v2's walls again
+  (Debris.draw_walls_on) and on slots screens the grass, clipped to the foreground's pixels
+  inside the sprites' shape (_fg_cover, fg_grass under _fg, CLIP_CHILDREN_AND_DRAW).
+  Test switch: `--goto=entrance@frame` (a screen change mid-run, as walking through an exit).
 
 ### Owner's fixes, 2026-11-01 (owner to check)
 - Owner's screen numbers here are 1-based: "level 4 screen 6" = index 5 (white machines),

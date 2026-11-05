@@ -76,12 +76,20 @@ func _ready() -> void:
 	add_child(ground)
 	move_child(ground, shade.get_index() + 1)
 	ground.setup(level)
+	state.fg_grass.material = ground.grass.material
 	shade.setup(level)
 	ground.covers = hires.covers
 	ground.recoloured = state.recoloured
 	state.v2_hires = hires.covers
 	state.v2_plain = shade.fills
 	state.v2_walls = debris.has_walls
+	state.v2_walls_draw = debris.draw_walls_on
+	state.v2_grass_draw = func(ci: CanvasItem) -> bool:
+		if screen not in ground.slots:
+			return false
+		ci.draw_set_transform(ci.get_global_transform().affine_inverse() * ground.grass.global_position)
+		ci.draw_texture(ground.mask_texture(), Vector2.ZERO)
+		return true
 	state.v2_plained = shade.plained_at
 	state.v2_prop = debris.prop_at
 	foreground.atlas = shade.plain_texture
@@ -261,6 +269,7 @@ var _frame := 0
 var _kill_at := -1                     # test: every actor dies every this many frames
 var _hurt_at := -1                     # test: every actor takes a blow every this many frames
 var _wreck_all := false                # test: smash everything on the screen at frame 30
+var _goto := []                        # test: [entrance, frame] - go there then (a screen change)
 var _profile := false                  # test: time each part of the frame, print it at the end
 var _prof := {}                        # name -> [total usec, worst usec]
 var _prof_t := 0
@@ -372,6 +381,8 @@ func _parse_test_args() -> void:
 				_hurt_at = int(kv[1])
 			"wreck-all":
 				_wreck_all = true
+			"goto":
+				_goto = Array(kv[1].split("@")).map(func(v): return int(v))
 			"profile":
 				_profile = true
 			"poke":
@@ -479,6 +490,10 @@ func _physics_process(_delta: float) -> void:
 	_mark("lights.tick")
 	if not _destroy.is_empty() and _frame == _destroy[1]:
 		state.destroy_group(_destroy[0])
+	if not _goto.is_empty() and _frame == _goto[1]:
+		player.action = Player.Act.NONE
+		player.riding = false
+		_go_to_entrance(_goto[0])
 	if _frame == 30 and _wreck_all:            # test: every group on the screen smashed
 		for g in 8:
 			state.destroy_group(g)
@@ -510,14 +525,23 @@ func _physics_process(_delta: float) -> void:
 ## sprites: over the scenery, but under a sprite behind the scenery in one of the screen's
 ## boxes, which only LevelState's copy of the C64's foreground covers (on top, they hid the
 ## player in level 4 screen 2's cage). On those screens Ground's grass layer (the C64's
-## foreground colours drawn in front of the sprites: there, its metal) goes under the walls
-## too, or it covers them; on the others it stays over the sprites.
+## foreground colours drawn in front of the sprites) and a full copy of the foreground go
+## under the walls, as they were under them before (order: grass, fg_under, walls, player);
+## on Ground.slots screens the grass goes over the walls instead, all its metal (the panels'
+## slots over the rust: owner). Elsewhere grass stays over the sprites.
 func _place_walls() -> void:
-	move_child(debris.walls, player.get_index())
-	move_child(state.fg_under, debris.walls.get_index())     # (shown on those screens only)
-	if debris.has_walls(screen):
-		move_child(ground.grass, debris.walls.get_index())
-	else:
+	var walls := debris.has_walls(screen)
+	var slots := walls and screen in ground.slots
+	(ground.grass.material as ShaderMaterial).set_shader_parameter("all_metal", slots)
+	# (each taken out first: move_child counts the index after taking it out, so moving
+	# one already just under the player put it over the player on the next screen)
+	var order: Array = [state.fg_under, debris.walls]
+	if walls:
+		order = [state.fg_under, debris.walls, ground.grass] if slots else [ground.grass, state.fg_under, debris.walls]
+	for n in order:
+		move_child(n, -1)
+		move_child(n, player.get_index())
+	if not walls:
 		move_child(ground.grass, -1)
 		move_child(ground.grass, sky.get_index() + 1)
 
