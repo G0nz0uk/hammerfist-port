@@ -325,7 +325,7 @@ func _parse_test_args() -> void:
 
 
 func _actor_trace(a: Actors.Actor) -> Variant:
-	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp, "face": a.facing, "ai": "%04X" % a.ai_routine, "anim": "%04X" % a.anim, "init": "%04X" % a.init_routine, "rec": "%04X" % a.rec, "pose": "%04X" % a.mem.word(a.anim + a.anim_i)}
+	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp, "face": a.facing, "ai": "%04X" % a.ai_routine, "anim": "%04X" % a.anim, "init": "%04X" % a.init_routine, "rec": "%04X" % a.rec, "pose": "%04X" % a.mem.word(a.anim + a.anim_i), "fr": a.mem.byte(a.mem.word(a.anim + a.anim_i) + 1)}
 
 
 func _scripted_joystick() -> int:

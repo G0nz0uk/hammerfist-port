@@ -369,6 +369,10 @@ back to this v2 list.
 - Level 1's little white floor robots (routine $7DBD, anim 7BC3) blow up in fire and
   shards. (v2.8 wrongly took $9566 on level 1 out of the people: that is the man in
   white, who exploded; v2.9 puts it back, he fades again.)
+- The same robot on level 2 (anims 7296 / 734D, same sprites as level 1's 7BC3) was on
+  the people list (named "the man in white") and in the sea-life routines on screens 4-7:
+  v2.10 takes it off both, it blows up there too. (Checked by sprite data: levels 3 and 4
+  have no copy of it.)
 - Dev skips on the pad (Steam Deck): hold Select (View) + D-pad right / left for the
   next / previous screen (as Page Down / Page Up); Select + Start (or End) ends the level.
 - Level 3 screens 6-7's balls dropping from the ceiling ($9E5F, anims 7819 7825 783D) are

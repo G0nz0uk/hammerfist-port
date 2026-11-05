@@ -1792,11 +1792,13 @@ const SEA_LIFE := {"level2": [0x72EA, 0x7302, 0x730E, 0x731A, 0x7323, 0x732F, 0x
 	"level3": [0x7834, 0x784C, 0x7864, 0x787C, 0x7888, 0x7894, 0x78A0]}
 ## And by routine where only creatures use it there (an animation missed above still
 ## counts): [routines, screens (all if empty), animations that are machines].
-const SEA_ROUTINES := {"level2": [[0x753C, 0x7560, 0x7BAD], [4, 5, 6, 7], []],
+const SEA_ROUTINES := {"level2": [[0x753C, 0x7560, 0x7BAD], [4, 5, 6, 7], [0x7296, 0x734D]],
 	"level3": [[0x7B21], [], [0x780D]]}
-## v2: people whose routine is not the soldier's, by their animation (level 2's diver and
-## the man in white, level 3's man on the rope).
-const PEOPLE := {"level2": [0x728D, 0x7296], "level3": [0x77BF]}
+## v2: people whose routine is not the soldier's, by their animation (level 2's diver,
+## level 3's man on the rope).
+## (Level 2's 7296 / 734D are the little white floor robot, the same sprites as level 1's
+## 7BC3: a machine, it blows up on every level, owner.)
+const PEOPLE := {"level2": [0x728D], "level3": [0x77BF]}
 
 
 func _sea_life(a: Actor) -> bool:
