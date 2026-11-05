@@ -39,8 +39,14 @@ func tick(map: TileMapLayer) -> void:
 		was = move_toward(was, y, SPEED)
 		_shown[l.x] = was
 		seen[l.x] = true
-		if l.ridden and visible:        # the player rides the drawn deck, not the C64's
-			player.view.position.y += roundf(was - y)
+		if l.ridden and visible:
+			# the player rides the drawn deck, not the C64's: feet locked to it. The lift
+			# moves the player after Player.tick placed its node (a frame late) and the
+			# player's own glide would trail behind, so the height comes from the game's
+			# y now, the deck's glide alone.
+			var feet := float(player.y - 51) + roundf(was - y)
+			player.view.position.y = feet - player.position.y
+			player.ride_drawn(feet)
 	for k in _shown.keys():
 		if not seen.has(k):
 			_shown.erase(k)

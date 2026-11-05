@@ -171,7 +171,7 @@ func _arcs_of(ts: TileSet, id: int) -> Array:
 	var key := [ts, id]
 	if _found.has(key):
 		return _found[key]
-	var img := (ts.get_source(0) as TileSetAtlasSource).texture.get_image()
+	var img := LevelData.atlas_image(ts)
 	var a := Vector2i(id % _columns, id / _columns) * TILE
 	var plain: int = _plain[LevelData.tile_key(id, _level.gfx_set_of(ts))]
 	var p := Vector2i(plain % _columns, plain / _columns) * TILE
@@ -393,7 +393,7 @@ func _rub_pulses(map: TileMapLayer, cells: Array) -> void:
 	_rub.clear()
 	if map.tile_set == null or not _pipes.has(_screen):
 		return
-	var img := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+	var img := LevelData.atlas_image(map.tile_set)
 	for i in range(0, cells.size(), 2):
 		var cell: Vector2i = cells[i]
 		var id: int = cells[i + 1]

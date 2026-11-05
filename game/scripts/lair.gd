@@ -125,7 +125,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 # --- the hall ---
 
 func _make_hall(map: TileMapLayer) -> void:
-	var atlas := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+	var atlas := LevelData.atlas_image(map.tile_set)
 	var w := SIZE.x
 	var h := SIZE.y
 	# how far each black pixel is from anything that is not black (8 = far enough)

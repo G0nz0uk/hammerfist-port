@@ -228,7 +228,7 @@ func _find_lamps(map: TileMapLayer, screen: int) -> void:
 		f[1] = false
 	if map.tile_set == null:
 		return
-	var img := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+	var img := LevelData.atlas_image(map.tile_set)
 	var boxes := []
 	for e in _listed.get(screen, []):
 		var box: Rect2i = e[0]
@@ -324,7 +324,7 @@ func _lamps_in(ts: TileSet, at: Vector2i) -> Array:
 	if not_lamp.call(ts, at):
 		_found[key] = []
 		return []
-	var img := (ts.get_source(0) as TileSetAtlasSource).texture.get_image()
+	var img := LevelData.atlas_image(ts)
 	var o := at * TILE
 	var lit := {}
 	for y in TILE:

@@ -1627,7 +1627,7 @@ func _v2_vehicle(a: Actor) -> void:
 		if s == null or not s.visible or s.texture == null:
 			continue
 		var base: Texture2D = _tread_base.get(s.texture, s.texture)
-		var used := Rect2(base.get_image().get_used_rect())
+		var used := _used_rect(base)
 		if used.size == Vector2.ZERO:
 			continue
 		var r := Rect2(s.global_position + used.position, used.size)
@@ -1656,6 +1656,17 @@ func _v2_vehicle(a: Actor) -> void:
 	if moving and clock % 3 == 0:
 		debris.puff(Vector2(randf_range(box.position.x + 4, box.end.x - 4), bottom - 1),
 			Vector2(randf_range(-0.3, 0.3), -0.15), Color(0.45, 0.42, 0.34, 0.6), 22)
+
+
+## A frame's used rect, kept: get_image() reads the texture back from the GPU, and doing
+## that for every piece every frame ran level 4 screen 1 at ~30 fps (14 ms a frame).
+var _used_rects := {}
+func _used_rect(tex: Texture2D) -> Rect2:
+	if not _used_rects.has(tex):
+		if _used_rects.size() > 512:
+			_used_rects.clear()
+		_used_rects[tex] = Rect2(tex.get_image().get_used_rect())
+	return _used_rects[tex]
 
 
 ## Rows y0..y1 of a frame shifted along by `phase` within their own pixels: the track rolls.
@@ -1750,6 +1761,8 @@ func _v2_death(a: Actor) -> void:
 		blasts.goo(box.grow(-box.size.x * 0.25), Debris.GOO[level.name])
 		a.v2_body = true
 		return
+	if a.anim in FIREBALLS.get(level.name, []):
+		return                              # a fireball bursts in its explosion: no shards
 	if _soft(a):
 		# people and sea life: no shards, no fireball; Blasts fades them out (the C64's
 		# white explosion hidden: v2_body), sea life in a stream of bubbles
@@ -1768,7 +1781,8 @@ const GOO_MONSTERS := {"level3": [0x8147]}
 
 
 ## v2: fireballs (by their animation): Blasts draws a burning ball instead of the sprite.
-const FIREBALLS := {"level4": [0x7BB9, 0x7BBF]}
+## Level 3 screen 7's (and 6's) balls dropping from the ceiling ($9E5F) too.
+const FIREBALLS := {"level4": [0x7BB9, 0x7BBF], "level3": [0x7819, 0x7825, 0x783D]}
 
 
 ## v2: creatures (level 2's seabed, level 3's caves and pools), by their animation (their
@@ -1794,8 +1808,11 @@ func _sea_life(a: Actor) -> bool:
 
 
 ## v2: people and creatures: no fireball, no shards, no sparks.
+## Level 1's little white floor robots walk with the soldier's routine but are machines
+## (owner): they blow up.
 func _soft(a: Actor) -> bool:
-	return level.level1_routine(a.ai_routine) == 0x9566 or _sea_life(a) 		or a.anim in PEOPLE.get(level.name, [])
+	var walker: bool = level.level1_routine(a.ai_routine) == 0x9566 and level.name != "level1"
+	return walker or _sea_life(a) or a.anim in PEOPLE.get(level.name, [])
 
 
 ## One actor: the C64's per-actor table entries as fields.

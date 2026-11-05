@@ -549,13 +549,19 @@ func _colour(cell: int, colour: int) -> void:
 		_draw_cell(cell)
 
 
+var _char_images := {}           # key -> the Image of _textures[key]
+
+
 func _draw_cell(i: int) -> void:
 	var key := screen[i] | (colours[i] & 15) << 8
 	if not _textures.has(key):
-		_textures[key] = ImageTexture.create_from_image(_char_image(screen[i], colours[i] & 15))
+		_char_images[key] = _char_image(screen[i], colours[i] & 15)
+		_textures[key] = ImageTexture.create_from_image(_char_images[key])
 	_cells[i].texture = _textures[key]
 	if _bar_img:                                 # v2: the brass picture follows the bar
-		_bar_img.blit_rect((_textures[key] as ImageTexture).get_image(), Rect2i(0, 0, 8, 8),
+		# (the kept Image: get_image() read it back from the GPU, every cell the colour
+		# cycles changed, ~5 ms a frame)
+		_bar_img.blit_rect(_char_images[key], Rect2i(0, 0, 8, 8),
 			Vector2i((i % COLS) * 8, (i / COLS) * 8))
 		_bar_dirty = true
 

@@ -213,6 +213,13 @@ func _present() -> void:
 	view.tween_t = float(since) / maxf(1.0, Smooth.tween_frames(delay))
 
 
+## v2 (Lifts): riding a lift, the sprite is drawn at height `y` (screen pixels); the
+## glide carries on from there, so stepping off doesn't jump.
+func ride_drawn(y: float) -> void:
+	_drawn.y = y
+	_glide_from.y = y
+
+
 func _update(input: int) -> void:
 	# standing still reacts to a direction at once, everything else waits for the delay
 	var quick := not hold and standing and morph == 0 and not turning and not falling \

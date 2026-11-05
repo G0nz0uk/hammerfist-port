@@ -126,26 +126,33 @@ func dissolve(img: Image, at: Vector2, sea := false) -> void:
 	if sea:
 		# first a burst: a soft pop and a ring, bubbles shooting out of its middle that
 		# slow in the water and float up
+		# (owner: was a small puff; now a proper blast of bubbles)
 		var mid := at + Vector2(used.get_center())
 		var big := clampf(maxf(used.size.x, used.size.y) * 0.5, 5.0, 14.0)
-		_flashes.append([mid, big * 0.5, 1, Color(0.7, 0.88, 1.0)])
-		_rings.append([mid, big * 0.7, 0, Color(0.8, 0.93, 1.0)])
-		for k in int(14 + big):
-			var v := Vector2.from_angle(randf() * TAU) * randf_range(0.8, 2.4) * (0.6 + big / 14.0)
-			_bubbles.append([mid + v, v, -randi_range(0, 2), randi_range(28, 48), randf_range(0.5, 1.3),
+		_flashes.append([mid, big * 0.9, 0, Color(0.7, 0.88, 1.0)])
+		_rings.append([mid, big * 0.9, 0, Color(0.8, 0.93, 1.0)])
+		_rings.append([mid, big * 1.5, -3, Color(0.6, 0.82, 1.0)])     # a second, wider shock
+		for k in int(45 + big * 3.0):                  # a spray thrown out hard all round
+			var v := Vector2.from_angle(randf() * TAU) * randf_range(1.2, 4.2) * (0.7 + big / 14.0)
+			_bubbles.append([mid + v * 0.5, v, -randi_range(0, 3), randi_range(34, 64), randf_range(0.4, 1.4),
+				randf() * TAU, Color(0.85, 0.95, 1.0), true])
+		for k in int(6 + big * 0.6):                   # and big bubbles, slower, wobbling up
+			var v := Vector2.from_angle(randf() * TAU) * randf_range(0.6, 2.0)
+			_bubbles.append([mid + v, v, -randi_range(0, 6), randi_range(50, 80), randf_range(1.8, 3.2),
 				randf() * TAU, Color(0.85, 0.95, 1.0), true])
 		# then it comes apart into small bubbles: each starts on one of its own pixels, in
 		# its colour, and goes pale as it rises; the body fades under them
 		var made := 0
 		for k in 400:
-			if made >= 80:
+			if made >= 120:
 				break
 			var q := Vector2i(used.position.x + randi() % maxi(1, used.size.x), used.position.y + randi() % maxi(1, used.size.y))
 			var c := img.get_pixelv(q)
 			if c.a < 0.5:
 				continue
 			made += 1
-			_bubbles.append([at + Vector2(q) + Vector2(0.5, 0.5), Vector2(randf_range(-0.05, 0.05), randf_range(-0.45, -0.15)),
+			var out := (at + Vector2(q) - mid).normalized() * randf_range(0.2, 0.9)   # pushed out by the blast
+			_bubbles.append([at + Vector2(q) + Vector2(0.5, 0.5), out + Vector2(randf_range(-0.05, 0.05), randf_range(-0.45, -0.15)),
 				-randi_range(3, 19), randi_range(30, 60), randf_range(0.35, 0.85), randf() * TAU, c])
 		return
 	for k in 40:
@@ -408,6 +415,8 @@ func _draw() -> void:
 				draw_rect(Rect2(px, py, 1, 1), Color(g, g * 0.96, g * 0.93, 0.85))
 	# the shock ring: a thin bright ring racing out and fading
 	for r in _rings:
+		if r[2] < 0:
+			continue                                        # (still to come)
 		var t: float = float(r[2]) / RING_LIFE
 		var rad: float = r[1] * (0.6 + 1.4 * t)
 		draw_arc(r[0], rad, 0.0, TAU, int(8 + rad), Color(r[3], 0.55 * (1.0 - t)), 1.0)

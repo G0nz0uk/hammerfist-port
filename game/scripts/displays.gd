@@ -66,7 +66,7 @@ func _build(map: TileMapLayer) -> void:
 	_screens.clear()
 	if map.tile_set == null:
 		return
-	var img := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+	var img := LevelData.atlas_image(map.tile_set)
 	var g := _level.gfx_set_of(map.tile_set)
 	for i in range(1, _shown.size(), 2):
 		var cell: Vector2i = _shown[i]

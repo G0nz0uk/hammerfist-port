@@ -18,6 +18,8 @@ var mask: Texture2D:            # the open sky's pixels on this screen (Lights' 
 var _shown := []
 var plain := func(_ts: TileSet, at: Vector2i) -> Vector2i: return at   # arcs' tiles: the sky under them
 var _here := []
+var _cells_for = null            # the boxes _cells was made for
+var _cells := []                # the map cells under them
 var _clock := 0
 
 const SHADER := """
@@ -126,12 +128,31 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	if not visible:
 		return
 	position = map.position
+	# (only the cells under the sky boxes: _build reads no others. All of them every
+	# frame cost ~3 ms on level 4 screen 1)
+	if _cells_for != _here:
+		_cells_for = _here
+		var cells := {}
+		for b in _here:
+			var r: Rect2i = b[0]
+			for cy in range(r.position.y / TILE, (r.end.y - 1) / TILE + 1):
+				for cx in range(r.position.x / TILE, (r.end.x - 1) / TILE + 1):
+					cells[Vector2i(cx, cy)] = true
+		_cells = cells.keys()
 	var now := [map.tile_set, screen]
-	for cell in map.get_used_cells():
+	for cell in _cells:
 		now.append(plain.call(map.tile_set, map.get_cell_atlas_coords(cell)))
 	if now != _shown:
+		# the same screen: only the cells that changed are worked out again (a whole
+		# build is ~75 ms, and level 4 screen 1's missile, lightning and skyline change
+		# tiles every few frames)
+		var changed := []
+		if _shown.size() == now.size() and _shown[0] == now[0] and _shown[1] == now[1]:
+			for i in range(2, now.size()):
+				if now[i] != _shown[i]:
+					changed.append(_cells[i - 2])
 		_shown = now
-		_build(map)
+		_build(map, changed if not changed.is_empty() else null)
 	var m := material as ShaderMaterial
 	m.set_shader_parameter("time", _clock / 50.0)
 	var bottom := 0
@@ -144,41 +165,69 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	queue_redraw()
 
 
-func _build(map: TileMapLayer) -> void:
-	var img := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
-	var atlas := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
-	for b in _here:
-		var r: Rect2i = b[0]
-		for y in range(r.position.y, r.end.y):
-			for x in range(r.position.x, r.end.x):
-				var at: Vector2i = plain.call(map.tile_set, map.get_cell_atlas_coords(Vector2i(x, y) / TILE))
-				var c := Color.TRANSPARENT if at.x < 0 else atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
-				# see-through pixels show the black behind the tiles: sky too
-				# (a box's own colour, given in sky.json, is all sky, dithered or not)
-				if b[1] == null or c.a < 0.5 or c.is_equal_approx(b[1]):
-					img.set_pixel(x, y, Color(1, 1, 1, 1.0 if b[2] else 0.8))
+var _first := Image.new()           # the boxes' sky pixels (alpha 1, 0.8 dithered)
+var _open := Image.new()            # and those that are open sky: the mask
+
+
+## The mask, all of it (`cells` null) or only round those map cells.
+func _build(map: TileMapLayer, cells = null) -> void:
+	var atlas := LevelData.atlas_image(map.tile_set)
+	var areas: Array[Rect2i] = []
+	if cells == null or _first.is_empty():
+		_first = Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
+		_open = Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
+		areas.append(Rect2i(Vector2i.ZERO, SIZE))
+	else:
+		for c in cells:
+			areas.append(Rect2i(c * TILE, Vector2i(TILE, TILE)))
+	var whole := Rect2i(Vector2i.ZERO, SIZE)
+	for area in areas:
+		_first.fill_rect(area, Color.TRANSPARENT)
+		for b in _here:
+			var r: Rect2i = (b[0] as Rect2i).intersection(area)
+			if r.size.x <= 0 or r.size.y <= 0:
+				continue
+			var mark := Color(1, 1, 1, 1.0 if b[2] else 0.8)
+			for cy in range(r.position.y / TILE, (r.end.y - 1) / TILE + 1):
+				for cx in range(r.position.x / TILE, (r.end.x - 1) / TILE + 1):
+					var cr := r.intersection(Rect2i(cx * TILE, cy * TILE, TILE, TILE))
+					var at: Vector2i = plain.call(map.tile_set, map.get_cell_atlas_coords(Vector2i(cx, cy)))
+					var o := at * TILE - Vector2i(cx, cy) * TILE
+					for y in range(cr.position.y, cr.end.y):
+						for x in range(cr.position.x, cr.end.x):
+							var c := Color.TRANSPARENT if at.x < 0 else atlas.get_pixel(o.x + x, o.y + y)
+							# see-through pixels show the black behind the tiles: sky too
+							# (a box's own colour, given in sky.json, is all sky, dithered or not)
+							if b[1] == null or c.a < 0.5 or c.is_equal_approx(b[1]):
+								_first.set_pixel(x, y, mark)
 	# the sky's colour dithered with another (far mountains) isn't open sky: it stays
-	var open := img.duplicate() as Image
-	for y in SIZE.y:
-		for x in SIZE.x:
-			if img.get_pixel(x, y).a < 0.5:
-				continue
-			if img.get_pixel(x, y).a < 0.95:
-				open.set_pixel(x, y, Color.WHITE)
-				continue
-			# open sky has more of it beside and above or below: dither and lines don't
-			var across := 0
-			var down := 0
-			for d in [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				var q: Vector2i = Vector2i(x, y) + d
-				if q.x < 0 or q.y < 0 or q.x >= SIZE.x or q.y >= SIZE.y or img.get_pixelv(q).a > 0.5:
-					if d.y == 0:
-						across += 1
-					else:
-						down += 1
-			if across == 0 or down == 0:
-				open.set_pixel(x, y, Color.TRANSPARENT)
-	_mask.set_image(open)
+	for area in areas:
+		var g := area.grow_individual(2, 1, 2, 1).intersection(whole)   # (it looks 2 across, 1 down)
+		_open.blit_rect(_first, g, g.position)
+		for y in range(g.position.y, g.end.y):
+			for x in range(g.position.x, g.end.x):
+				var here := _first.get_pixel(x, y).a
+				if here < 0.5:
+					continue
+				if here < 0.95:
+					_open.set_pixel(x, y, Color.WHITE)
+					continue
+				# open sky has more of it beside and above or below: dither and lines don't
+				var across := 0
+				var down := 0
+				for d in [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var q: Vector2i = Vector2i(x, y) + d
+					if q.x < 0 or q.y < 0 or q.x >= SIZE.x or q.y >= SIZE.y or _first.get_pixelv(q).a > 0.5:
+						if d.y == 0:
+							across += 1
+						else:
+							down += 1
+				if across == 0 or down == 0:
+					_open.set_pixel(x, y, Color.TRANSPARENT)
+	if _mask.get_width() != SIZE.x:
+		_mask.set_image(_open)
+	else:
+		_mask.update(_open)
 
 
 func _draw() -> void:

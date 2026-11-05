@@ -17,6 +17,16 @@ var addresses := {}
 var _charsets := {}
 
 
+## A tile set's atlas as an Image, read back once and kept (get_image() copies it back
+## from the GPU: done on every tile change it cost tens of ms a time, level 4 screen 1's
+## animated tiles making it lag). Shared: don't change it.
+static var _atlas_images := {}
+static func atlas_image(ts: TileSet) -> Image:
+	if not _atlas_images.has(ts):
+		_atlas_images[ts] = (ts.get_source(0) as TileSetAtlasSource).texture.get_image()
+	return _atlas_images[ts]
+
+
 static func names() -> Array:
 	return JSON.parse_string(FileAccess.get_file_as_string(LEVELS_DIR + "index.json"))
 

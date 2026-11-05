@@ -328,7 +328,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 func _build(map: TileMapLayer, screen: int) -> void:
 	var img := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
 	var base := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
-	var atlas := (map.tile_set.get_source(0) as TileSetAtlasSource).texture.get_image()
+	var atlas := LevelData.atlas_image(map.tile_set)
 	for b in _here:
 		var r: Rect2i = b[0]
 		var colour: Color = b[2]

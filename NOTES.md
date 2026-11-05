@@ -363,6 +363,27 @@ back to this v2 list.
   flash and gone with it (see the pods item above). Shade them with a few steps up
   from black instead of flat black, so they read as shadow, not holes.
 
+### Owner's fixes, 2026-11-05 (owner to check)
+- Sea creatures dying: a much bigger burst (a stronger flash, two shock rings, 45+ bubbles
+  thrown out hard, a few big wobbling ones, 120 from its pixels pushed outwards; Blasts.dissolve).
+- Level 1's little white floor robots (the soldier routine $9566, anim 7B24 etc.) are
+  machines: they blow up (Actors._soft leaves out $9566 on level 1 only; level 4's green
+  soldiers on $955C still fade).
+- Level 3 screens 6-7's balls dropping from the ceiling ($9E5F, anims 7819 7825 783D) are
+  fireballs (Actors.FIREBALLS); a fireball landing bursts in its explosion only, no shards.
+- Lifts (all of them): the player's feet locked to the drawn deck. LevelState moves the
+  player after Player.tick placed its node (a frame late) and the player's glide trailed,
+  so on each lift step the player was drawn up to 4 px off the deck. Lifts.tick now sets
+  the height from the game's y now plus the deck's glide (Player.ride_drawn).
+- Slow-down (level 4 screen 1, and everywhere): texture get_image() reads back from the
+  GPU. The tank did it per piece every frame (14 ms; Actors._used_rect keeps them), Lights,
+  NightSky, Water, Arcs, Displays and Lair read the whole atlas on every tile change
+  (LevelData.atlas_image keeps one copy; never change it), the status bar per changed
+  character (6-8 ms a frame; _char_images). NightSky rebuilds only the cells that changed
+  (75 ms -> 1-4 ms; same mask, checked). Level 4 screen 1's tiles (missile, lightning,
+  skyline) change every few frames, so all of this ran constantly there: physics work per
+  frame ~30 ms -> ~1.5 ms there; level 1 screen 1 ~20 ms -> ~1 ms.
+
 ### Owner's fixes, 2026-11-01 (owner to check)
 - Owner's screen numbers here are 1-based: "level 4 screen 6" = index 5 (white machines),
   "screen 7" = the boss (index 7, the dome; asked, 2026-11-01).
