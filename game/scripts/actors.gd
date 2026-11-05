@@ -1763,6 +1763,14 @@ func _v2_death(a: Actor) -> void:
 		return
 	if a.anim in FIREBALLS.get(level.name, []):
 		return                              # a fireball bursts in its explosion: no shards
+	if a.ai_routine in SNAKES.get(level.name, []) and blasts:
+		# level 3's yellow snakes dropping from the cave ceiling: like the insects, a small
+		# spat of green gunge, no explosion (owner)
+		var img: Image = shot[0]
+		var used := img.get_used_rect()
+		blasts.goo(Rect2(shot[1] + Vector2(used.position), Vector2(used.size)), INSECT_GOO, false, 0.5)
+		a.v2_body = true
+		return
 	if _soft(a):
 		# people and sea life: no shards, no fireball; Blasts fades them out (the C64's
 		# white explosion hidden: v2_body), sea life in a stream of bubbles
@@ -1808,6 +1816,9 @@ const SEA_LIFE := {"level2": [0x72EA, 0x7302, 0x730E, 0x731A, 0x7323, 0x732F, 0x
 ## counts): [routines, screens (all if empty), animations that are machines].
 const SEA_ROUTINES := {"level2": [[0x753C, 0x7560, 0x7BAD], [4, 5, 6, 7], [0x7296, 0x734D]],
 	"level3": [[0x7B21], [], [0x780D]]}
+## v2: snakes, by their routine: level 3's yellow snakes dropping from the ceiling in the
+## caves ($9E4B, anim 7870; screens 2 and 5).
+const SNAKES := {"level3": [0x9E4B]}
 ## v2: what creatures out of the water splat in: green gunge.
 const INSECT_GOO := [Color(0.36, 0.62, 0.12), Color(0.5, 0.74, 0.16), Color(0.26, 0.46, 0.08), Color(0.6, 0.82, 0.24)]
 

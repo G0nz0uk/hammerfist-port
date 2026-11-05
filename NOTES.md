@@ -380,6 +380,9 @@ back to this v2 list.
 - Sea life only goes in bubbles where it is in the water (Water.in_sea at its middle or
   just above it); out of the water (level 3's dry caves) the insects and creatures splat
   in small spats of green gunge (Actors.INSECT_GOO, drops at half size).
+- Level 3's yellow snakes dropping from the cave ceiling ($9E4B, anim 7870; screens 2
+  and 5) splat in small green gunge like the insects instead of exploding (Actors.SNAKES).
+  Their fall is smooth already (the actor glide spreads each 4-frame step).
 - The status bar's portraits: the blue backdrop behind the right face is shaded as the
   green glass is (a light top edge, darker to its foot), the green inside the face too.
 - Dev skips on the pad (Steam Deck): hold Select (View) + D-pad right / left for the
