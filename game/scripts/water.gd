@@ -35,6 +35,15 @@ var _pending := []          # the cells as they are now, and since when (per cel
 var _settled_at: Array[int] = []
 const SETTLE := 8
 var _here := []             # the current screen's boxes
+var _built := {}            # this screen's cells' hash -> [cells, mask, wet, base] built for them
+const BUILT_MAX := 48
+var _job := -1              # the WorkerThreadPool task building one, or -1
+var _job_out := []          # what it made: [cells, mask, wet, base], or empty
+var _job_key := 0
+var _job_cells := []
+var _job_for := 0           # _job_gen when it started
+var _job_gen := 0           # goes up on each new screen: what was building is dropped
+var _want := []             # the next to build: [key, input], or empty
 ## The window frames and edges inside the boxes, drawn smooth over the water and what
 ## swims in it (Game puts it right after the Water node).
 var frame := Node2D.new()
@@ -229,9 +238,20 @@ void fragment() {
 
 
 var _rocky := []            # screens whose rock Ground textures
+var _level: LevelData
+
+## Weed on the seabed outside the windows (owner: "animate a little better"): cells showing
+## one of these tiles (per tile set, i.e. palette) are open water in the mask, and the weed
+## in them is drawn swaying by _draw_life instead. The C64 swaps its three weed tiles
+## (52-54, every 6-14 frames); here each clump bends with the current from its root, tips
+## the most, in whole pixels. Level 2 palette 0 (screens 0-2): 50 still, 52-54 animated.
+const WEED_TILES := {"level2": {0: [50, 52, 53, 54]}}
+const OPEN := Vector2i(-2, -2)      # a cell taken as all water
+var _sway := []                     # this screen's weed: [cell top left, [[pixel, height 0-1, tip]]]
 
 
 func setup(level: LevelData) -> void:
+	_level = level
 	var settings: Dictionary = JSON.parse_string(
 		FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
 	if settings.has("water"):
@@ -300,7 +320,7 @@ func tick(map: TileMapLayer, screen: int) -> void:
 		var r: Rect2i = b[0]
 		for cy in range(r.position.y / TILE, (r.end.y - 1) / TILE + 1):
 			for cx in range(r.position.x / TILE, (r.end.x - 1) / TILE + 1):
-				now.append(map.get_cell_atlas_coords(Vector2i(cx, cy)))
+				now.append(_cell_tile(map, Vector2i(cx, cy)))
 	# each cell settles on its own: one that animates all the time (level 2 screen 6's, every
 	# 2 frames) must not hold back a broken rock's new cell
 	if _pending.size() != now.size():
@@ -317,7 +337,25 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	var new_screen: bool = _shown.size() < 2 or _shown[0] != now[0] or _shown[1] != now[1]
 	if now != _shown and (new_screen or settled):
 		_shown = now
-		_build(map, screen)
+		if new_screen:
+			_built.clear()
+		# a state of the cells built before on this screen is taken from _built
+		var key := now.hash()
+		if _built.has(key) and _built[key][0] == now:
+			_apply(_built[key])
+		elif new_screen:
+			_job_gen += 1                   # (one still running is for the last screen)
+			var e := _compute(_job_input(map, now))
+			_keep(key, e)
+			_apply(e)
+		else:
+			# on the same screen, built on a worker thread (60-75 ms in a frame stuttered
+			# level 2's seabed, whose tiles animate all the time), shown when it is done
+			_want = [key, _job_input(map, now)]
+		if new_screen:
+			_populate(_mask_image, screen)
+			_find_weed(map)
+	_run_jobs()
 	(material as ShaderMaterial).set_shader_parameter("time", _clock / 50.0)
 	(material as ShaderMaterial).set_shader_parameter("shades", float(shades))
 	queue_redraw()
@@ -325,19 +363,105 @@ func tick(map: TileMapLayer, screen: int) -> void:
 	frame.queue_redraw()
 
 
-func _build(map: TileMapLayer, screen: int) -> void:
+## A cell's tile for the mask: OPEN for a weed tile (its weed is drawn swaying).
+func _cell_tile(map: TileMapLayer, cell: Vector2i) -> Vector2i:
+	var at := map.get_cell_atlas_coords(cell)
+	if at.x < 0 or _level == null:
+		return at
+	var weed: Array = WEED_TILES.get(_level.name, {}).get(_level.tile_sets.find(map.tile_set), [])
+	if not weed.is_empty() and at.y * 16 + at.x in weed:
+		return OPEN
+	return at
+
+
+## This screen's weed, from the tile each weed cell shows on coming in (one pose: the
+## sway is its animation): its pixels, how high up the plant each is, which are tips.
+func _find_weed(map: TileMapLayer) -> void:
+	_sway.clear()
+	var atlas := LevelData.atlas_image(map.tile_set)
+	for cell in map.get_used_cells():
+		if _cell_tile(map, cell) != OPEN:
+			continue
+		var at := map.get_cell_atlas_coords(cell)
+		var px := []
+		for y in TILE:
+			for x in TILE:
+				var c := atlas.get_pixel(at.x * TILE + x, at.y * TILE + y)
+				if c.a > 0.5 and not c.is_equal_approx(_colour):
+					var above := y > 0 and not atlas.get_pixel(at.x * TILE + x, at.y * TILE + y - 1).is_equal_approx(_colour)
+					px.append([Vector2i(x, y), (TILE - 1 - y) / float(TILE - 1), not above, c])
+		if not px.is_empty():
+			_sway.append([cell * TILE, px])
+
+
+func _exit_tree() -> void:
+	if _job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_job)
+
+
+## The worker thread: one build at a time; a newer state waits, then the latest is built.
+func _run_jobs() -> void:
+	if _job >= 0:
+		if not WorkerThreadPool.is_task_completed(_job):
+			return
+		WorkerThreadPool.wait_for_task_completion(_job)
+		_job = -1
+		if _job_for == _job_gen and not _job_out.is_empty():
+			_keep(_job_key, _job_out)
+			if _job_out[0] == _shown:
+				_apply(_job_out)
+		_job_out = []
+	if _want.is_empty():
+		return
+	var w := _want
+	_want = []
+	_job_key = w[0]
+	_job_for = _job_gen
+	var input: Dictionary = w[1]
+	_job = WorkerThreadPool.add_task(func(): _job_out = _compute(input))
+
+
+## What a build needs, read on the main thread: the boxes, the atlas, each cell's tile.
+func _job_input(map: TileMapLayer, now: Array) -> Dictionary:
+	var tiles := {}
+	for b in _here:
+		var r: Rect2i = b[0]
+		for cy in range(r.position.y / TILE, (r.end.y - 1) / TILE + 1):
+			for cx in range(r.position.x / TILE, (r.end.x - 1) / TILE + 1):
+				tiles[Vector2i(cx, cy)] = _cell_tile(map, Vector2i(cx, cy))
+	return {"now": now, "here": _here.duplicate(), "atlas": LevelData.atlas_image(map.tile_set), "tiles": tiles}
+
+
+func _keep(key: int, e: Array) -> void:
+	if _built.size() >= BUILT_MAX:
+		_built.clear()
+	_built[key] = e
+
+
+func _apply(e: Array) -> void:
+	_mask_image = e[1]
+	_mask.set_image(e[1])
+	_wet.set_image(e[2])
+	_base.set_image(e[3])
+
+
+## Builds the mask, the wet edge and the base colours for one state of the screen's cells
+## (`input` from _job_input). Touches no nodes: it runs on a worker thread too.
+func _compute(input: Dictionary) -> Array:
+	var here: Array = input["here"]
+	var tiles: Dictionary = input["tiles"]
 	var img := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
 	var base := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
-	var atlas := LevelData.atlas_image(map.tile_set)
-	for b in _here:
+	var atlas: Image = input["atlas"]
+	for b in here:
 		var r: Rect2i = b[0]
 		var colour: Color = b[2]
 		var wet := {}
 		for y in range(r.position.y, r.end.y):
 			for x in range(r.position.x, r.end.x):
-				var at := map.get_cell_atlas_coords(Vector2i(x, y) / TILE)
-				if at.x >= 0:
-					var c := atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
+				var at: Vector2i = tiles.get(Vector2i(x, y) / TILE, Vector2i(-1, -1))
+				if at.x >= 0 or at == OPEN:
+					var c := colour if at == OPEN else atlas.get_pixelv(at * TILE + Vector2i(x, y) % TILE)
 					img.set_pixel(x, y, c)
 					if c.is_equal_approx(colour) and not (b[4] as Array).any(func(d): return d.has_point(Vector2i(x, y))):
 						wet[Vector2i(x, y)] = true
@@ -394,8 +518,6 @@ func _build(map: TileMapLayer, screen: int) -> void:
 						if y + d < SIZE.y and img.get_pixel(x, y + d) == MARK:
 							img.set_pixel(x, y, HIDE)
 							break
-	_mask.set_image(img)
-	_mask_image = img
 	# and a fat pixel round them, where the water's smoothed edge reaches (the frames,
 	# drawn over it, cover the fish there)
 	var wet := Image.create(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
@@ -403,9 +525,7 @@ func _build(map: TileMapLayer, screen: int) -> void:
 		for x in SIZE.x:
 			if img.get_pixel(x, y) == MARK:
 				wet.fill_rect(Rect2i(x - 2, y - 1, 5, 3).intersection(Rect2i(Vector2i.ZERO, SIZE)), MARK)
-	_wet.set_image(wet)
-	_base.set_image(base)
-	_populate(img, screen)
+	return [input["now"], img, wet, base]
 
 
 ## Is a point (in the parent's coordinates) inside this screen's deep water (a box of
@@ -513,6 +633,21 @@ func _draw_life() -> void:
 			if k % 4 == 1 and f > 0.2:                  # leaves
 				var side := 1.0 if k % 8 == 1 else -1.0
 				_life.draw_rect(Rect2(p.floor() + Vector2(side, 0), Vector2.ONE), c)
+	for w in _sway:                                 # the seabed weed outside, swaying
+		var top: Vector2i = w[0]
+		for e in w[1]:
+			var q: Vector2i = e[0]
+			var h: float = e[1]
+			var gx := top.x + q.x
+			var clump := float(gx / 5)                  # a clump every few pixels: its own beat
+			var bend := sin(t * 1.15 + clump * 1.7 - h * 1.4) * 2.4 + sin(t * 0.43 + clump * 0.6) * 1.1
+			var dx := roundf(bend * pow(h, 1.5) * 1.6)
+			var c: Color = e[3]
+			if e[2]:                                    # tips catch a little green
+				c = Color(0.1, 0.24, 0.12)
+			elif h > 0.25 and (q.x + q.y) % 3 == 0:
+				c = Color(0.04, 0.11, 0.06)
+			_life.draw_rect(Rect2(Vector2(gx + dx, top.y + q.y), Vector2.ONE), c)
 	for f in _fish:
 		var kind: String = f[3]
 		var shape: Array = FISH[kind]

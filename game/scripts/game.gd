@@ -257,6 +257,55 @@ var _frame := 0
 var _kill_at := -1                     # test: every actor dies every this many frames
 var _hurt_at := -1                     # test: every actor takes a blow every this many frames
 var _wreck_all := false                # test: smash everything on the screen at frame 30
+var _profile := false                  # test: time each part of the frame, print it at the end
+var _prof := {}                        # name -> [total usec, worst usec]
+var _prof_t := 0
+var _prof_frame := 0
+
+
+## --profile: the time since the last mark goes to `name` ("" just starts the clock).
+func _mark(name: String) -> void:
+	if not _profile or _frame < 50:      # (not the first second: loading, the first screen)
+		return
+	var t := Time.get_ticks_usec()
+	if name != "":
+		var e: Array = _prof.get(name, [0, 0, 0])
+		e[0] += t - _prof_t
+		e[1] = maxi(e[1], t - _prof_t)
+		if t - _prof_t > 8000:
+			e[2] += 1                   # frames over 8 ms
+		_prof[name] = e
+	_prof_t = t
+	if name == "":                     # once a frame: the real time between frames, the render
+		if _prof_frame > 0:
+			var e0: Array = _prof.get("(wall)", [0, 0, 0])
+			e0[0] += t - _prof_frame
+			e0[1] = maxi(e0[1], t - _prof_frame)
+			if t - _prof_frame > 25000:
+				e0[2] += 1              # frames late
+			_prof["(wall)"] = e0
+		_prof_frame = t
+		var rid := get_viewport().get_viewport_rid()
+		RenderingServer.viewport_set_measure_render_time(rid, true)
+		for k in [["(render cpu)", RenderingServer.viewport_get_measured_render_time_cpu(rid) * 1000.0],
+				["(render gpu)", RenderingServer.viewport_get_measured_render_time_gpu(rid) * 1000.0]]:
+			var e: Array = _prof.get(k[0], [0, 0, 0])
+			e[0] += int(k[1])
+			e[1] = maxi(e[1], int(k[1]))
+			_prof[k[0]] = e
+
+
+func _print_profile() -> void:
+	var names := _prof.keys()
+	names.sort_custom(func(a, b): return _prof[a][0] > _prof[b][0])
+	var n := maxi(1, _frame - 50)
+	print("profile over %d frames (ms per frame: mean, worst, frames over 8 ms / wall over 25):" % n)
+	for k in names:
+		print("  %-16s %6.2f %6.2f %4d" % [k, _prof[k][0] / 1000.0 / n, _prof[k][1] / 1000.0, _prof[k][2]])
+	print("  draw: %d objects, %d primitives, %d draw calls (last frame)" % [
+		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
 
 
 func _parse_test_args() -> void:
@@ -319,6 +368,8 @@ func _parse_test_args() -> void:
 				_hurt_at = int(kv[1])
 			"wreck-all":
 				_wreck_all = true
+			"profile":
+				_profile = true
 			"poke":
 				var av: PackedStringArray = kv[1].split(",")
 				actors.mem.put(av[0].hex_to_int(), av[1].hex_to_int())
@@ -344,6 +395,8 @@ func _physics_process(_delta: float) -> void:
 		if j < 0:
 			if _trace_path:
 				FileAccess.open(_trace_path, FileAccess.WRITE).store_string(JSON.stringify(_trace))
+			if _profile:
+				_print_profile()
 			get_tree().quit()
 			return
 	if not _hs.is_empty():
@@ -378,29 +431,48 @@ func _physics_process(_delta: float) -> void:
 		for a in actors.actors:
 			if a and a.state & 0x80 == 0 and a.hp != 0xFF:
 				actors._hurt(a, 1, Rect2i(a.left, a.top + 4, 6, 6))
+	_mark("")
 	player.tick(j)
+	_mark("player.tick")
 	actors.tick()
+	_mark("actors.tick")
 	state.tick()
+	_mark("state.tick")
 	status.tick()
+	_mark("status.tick")
 	foreground.sync(map)
+	_mark("foreground.sync")
 	debris.floors = level.screen(screen).walls.floors   # live: doors and lifts move them
 	debris.field = Rect2(map.position, Vector2(320, 160))
 	debris.sea_origin = water.global_position
 	debris.tick()
+	_mark("debris.tick")
 	blasts.tick()
+	_mark("blasts.tick")
 	shade.tick(map, screen)
+	_mark("shade.tick")
 	lifts.tick(map)
+	_mark("lifts.tick")
 	ground.tick(map, screen)
+	_mark("ground.tick")
 	sky.tick(map, screen)
+	_mark("sky.tick")
 	hires.tick(map, screen)
+	_mark("hires.tick")
 	tile_tweens.tick(map, screen)
+	_mark("tile_tweens.tick")
 	water.tick(map, screen)
+	_mark("water.tick")
 	displays.floors = debris.floors
 	displays.tick(map)
+	_mark("displays.tick")
 	lair.tick(map, screen)
+	_mark("lair.tick")
 	arcs.tick(map, screen)
+	_mark("arcs.tick")
 	lights.floors = debris.floors
 	lights.tick(map, screen)
+	_mark("lights.tick")
 	if not _destroy.is_empty() and _frame == _destroy[1]:
 		state.destroy_group(_destroy[0])
 	if _frame == 30 and _wreck_all:            # test: every group on the screen smashed

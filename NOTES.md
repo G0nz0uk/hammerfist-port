@@ -401,6 +401,33 @@ back to this v2 list.
   (75 ms -> 1-4 ms; same mask, checked). Level 4 screen 1's tiles (missile, lightning,
   skyline) change every few frames, so all of this ran constantly there: physics work per
   frame ~30 ms -> ~1.5 ms there; level 1 screen 1 ~20 ms -> ~1 ms.
+- Lag on level 2 screens 4-8 (owner's count; index 3-7), v2.14. Found with the new
+  `--profile` test switch (ms per frame per tick, mean / worst / frames over 8 ms, printed
+  at the end of a scripted run). Water rebuilt its mask (60-75 ms, GDScript per pixel) each
+  time an animated tile anywhere on the screen settled: level 2's boxes are the whole screen
+  and its tiles animate all over, up to 125 rebuilds in 30 s (screens 0, 2, 7 too). Now: a
+  state of the cells built before on the screen is reused (Water._built), and on the same
+  screen the build runs on a WorkerThreadPool thread (_compute touches no nodes; _job_input
+  reads the cells first) and is swapped in when done; a new screen still builds at once.
+  Worst water.tick 60-75 ms -> under 3 ms. Also: an enemy dying spent 8-10 ms in Debris.stain
+  (get_image() of a texture it had just made: _stain_image now) and ~15 ms on in-betweens
+  for the C64 explosion frames v2 hides (no tweens while the view is hidden); actor
+  textures keep their image (C64Sprites.texture_of / image_of: picture() reads no GPU).
+  Level 2 screen 4's self-destructing thing ($9882) did this ~23 times in 30 s.
+- Seabed weed outside the windows (level 2 screens 1-3; owner: "animate a little better"):
+  the C64 swaps tiles 52/53/54 every 6-14 frames (50 is the same weed, still). Their cells are
+  open water in the mask (Water.WEED_TILES, OPEN) and _draw_life draws the weed from the tile
+  shown on coming in, each pixel bent with the current by how high up the plant it is (tips
+  the most, ~3 px), a clump every 5 px on its own beat, green on the tips; whole pixels.
+- The yellow diver (level 2, $753C anim 730E, seabed screen index 3; on SEA_LIFE before):
+  Actors.DIVERS, found by his picture (728D in PEOPLE is someone else; no copies of his
+  frames on other levels). In the sea he goes in bubbles as sea life does, plus air gushing
+  from his tank in pulses (34 big bubbles) and a heavy blood cloud.
+- Sea life dying in the water: the bubbles now come with blood (Blasts._bleed): dark threads
+  first, then dithered pixel puffs (Blasts._puff, ordered 4x4) that spread, drift up and
+  thin, going brown-red; 30% of the bubbles off its pixels tinged red. All by size (k =
+  sqrt(its pixels) / 14, 0.35-1.6; a diver at least 1.6): the number of puffs, their size
+  and how long the cloud hangs (~2-4 s).
 
 ### Owner's fixes, 2026-11-01 (owner to check)
 - Owner's screen numbers here are 1-based: "level 4 screen 6" = index 5 (white machines),

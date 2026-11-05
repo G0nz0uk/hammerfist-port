@@ -1307,7 +1307,7 @@ func _v2_bubble(a: Actor) -> void:
 	var k := (clock / 3 + a.rec) % BUBBLE_FRAMES if pop < 0 else BUBBLE_FRAMES + pop
 	var key := [item, colour, k]
 	if not _bubbles.has(key):
-		_bubbles[key] = ImageTexture.create_from_image(_bubble_image(item, colour, k))
+		_bubbles[key] = C64Sprites.texture_of(_bubble_image(item, colour, k))
 	var z := 0 if state and state.behind((a.x + dx - 256) >> 1, (a.y + dy) & 0xFF) else 1
 	a.show_piece(0, _bubbles[key], middle - Vector2(BUBBLE_SIZE) / 2, false, z, -1, 0)
 	a.hide_pieces(1)
@@ -1478,9 +1478,11 @@ func draw_actor(a: Actor) -> void:
 		# $9925: in one of the screen's boxes the piece goes behind the scenery
 		var z := 0 if state and state.behind((a.x + dx - 256) >> 1, (a.y + dy) & 0xFF) else 1
 		var lettered := a.state == 0xFC and a.anim_i == 0 and n == 0
-		a.show_piece(n * 2, tex, at, mirror, z, -1 if lettered else frame, colour)
+		# (hidden, v2 drawing its own explosion: no in-betweens, 15 ms each the first time)
+		var blend := not lettered and a.view.visible
+		a.show_piece(n * 2, tex, at, mirror, z, frame if blend else -1, colour)
 		a.show_piece(n * 2 + 1, sprites.texture("a", below, colour) if below >= 0 else null,
-			at + Vector2(0, 21), mirror, z, below, colour)
+			at + Vector2(0, 21), mirror, z, below if a.view.visible else -1, colour)
 		n += 1
 	a.hide_pieces(n * 2)
 	a.glide(clock, mirror)
@@ -1530,7 +1532,7 @@ func _v2_shade(a: Actor) -> void:
 func _shade_frame(base: Texture2D) -> Texture2D:
 	if _shaded.has(base):
 		return _shaded[base]
-	var img := base.get_image()
+	var img := C64Sprites.image_of(base)
 	img.convert(Image.FORMAT_RGBA8)
 	var out := img.duplicate() as Image
 	var h := img.get_height()
@@ -1593,7 +1595,7 @@ func _shade_frame(base: Texture2D) -> Texture2D:
 		var g := img.get_pixel(best.x, best.y + 1)
 		if g.a > 0.5:
 			out.set_pixel(best.x, best.y + 1, g.lightened(0.55))
-	var tex := ImageTexture.create_from_image(out)
+	var tex := C64Sprites.texture_of(out)
 	_shaded[base] = tex
 	_shaded[tex] = tex
 	return tex
@@ -1665,7 +1667,7 @@ func _used_rect(tex: Texture2D) -> Rect2:
 	if not _used_rects.has(tex):
 		if _used_rects.size() > 512:
 			_used_rects.clear()
-		_used_rects[tex] = Rect2(tex.get_image().get_used_rect())
+		_used_rects[tex] = Rect2(C64Sprites.image_of(tex).get_used_rect())
 	return _used_rects[tex]
 
 
@@ -1674,7 +1676,7 @@ func _tread(base: Texture2D, phase: int, y0: int, y1: int, mirrored: bool) -> Te
 	var key := [base, phase, y0, y1, mirrored]
 	if _treads.has(key):
 		return _treads[key]
-	var img := base.get_image()
+	var img := C64Sprites.image_of(base)
 	img.convert(Image.FORMAT_RGBA8)
 	var out := img.duplicate() as Image
 	var shift := -phase if mirrored else phase
@@ -1691,7 +1693,7 @@ func _tread(base: Texture2D, phase: int, y0: int, y1: int, mirrored: bool) -> Te
 		var n := r - l + 1
 		for x in range(l, r + 1):
 			out.set_pixel(x, y, img.get_pixel(l + posmod(x - l - shift, n), y))
-	var tex := ImageTexture.create_from_image(out)
+	var tex := C64Sprites.texture_of(out)
 	_treads[key] = tex
 	_tread_base[tex] = _tread_base.get(base, base)
 	return tex
@@ -1703,7 +1705,7 @@ func _tread(base: Texture2D, phase: int, y0: int, y1: int, mirrored: bool) -> Te
 func _armoured(base: Texture2D) -> Texture2D:
 	if _armour.has(base):
 		return _armour[base]
-	var img := base.get_image()
+	var img := C64Sprites.image_of(base)
 	img.convert(Image.FORMAT_RGBA8)
 	var out := img.duplicate() as Image
 	var w := img.get_width()
@@ -1734,7 +1736,7 @@ func _armoured(base: Texture2D) -> Texture2D:
 				o = c.darkened(0.35)                        # a pit
 			o.a = c.a
 			out.set_pixel(x, y, o)
-	var tex := ImageTexture.create_from_image(out)
+	var tex := C64Sprites.texture_of(out)
 	_armour[base] = tex
 	_armour[tex] = tex
 	_tread_base[tex] = base
@@ -1773,14 +1775,12 @@ func _v2_death(a: Actor) -> void:
 		return
 	if _soft(a):
 		# people and sea life: no shards, no fireball; Blasts fades them out (the C64's
-		# white explosion hidden: v2_body), sea life in a stream of bubbles
+		# white explosion hidden: v2_body), sea life (and the diver) in bubbles and blood
 		if blasts:
-			if _sea_life(a):
-				var size := Vector2((shot[0] as Image).get_size())
-				var wet := false              # (its middle, or just over it: one on the seabed)
-				for o in [Vector2(0.5, 0.5), Vector2(0.5, 0.0), Vector2(0.5, -0.6), Vector2(0.0, -0.3), Vector2(1.0, -0.3)]:
-					wet = wet or blasts.underwater.call(shot[1] + size * o)
-				if wet:
+			if a.anim in DIVERS.get(level.name, []) and _wet(shot):
+				blasts.dissolve(shot[0], shot[1], true, true)  # a diver: bubbles, his air, blood
+			elif _sea_life(a):
+				if _wet(shot):
 					blasts.dissolve(shot[0], shot[1], true)    # in the water: bubbles
 				else:
 					# out of the water (level 3's dry caves): the insects and creatures
@@ -1795,6 +1795,15 @@ func _v2_death(a: Actor) -> void:
 	debris.body(shot[0], shot[1], false, 0)
 	var size: Vector2 = (shot[0] as Image).get_size()
 	debris.stain(shot[1] + size / 2, clampf(size.x / 5.0, 3.0, 8.0))    # and leaves a stain
+
+
+## v2: is a picture of an actor in the sea (its middle, or just over it: one on the seabed)?
+func _wet(shot: Array) -> bool:
+	var size := Vector2((shot[0] as Image).get_size())
+	for o in [Vector2(0.5, 0.5), Vector2(0.5, 0.0), Vector2(0.5, -0.6), Vector2(0.0, -0.3), Vector2(1.0, -0.3)]:
+		if blasts.underwater.call(shot[1] + size * o):
+			return true
+	return false
 
 
 ## v2: monsters that are actors (by their routine): smashed, they burst in goo
@@ -1828,6 +1837,9 @@ const INSECT_GOO := [Color(0.36, 0.62, 0.12), Color(0.5, 0.74, 0.16), Color(0.26
 ## (Level 2's 7296 / 734D are the little white floor robot, the same sprites as level 1's
 ## 7BC3: a machine, it blows up on every level, owner.)
 const PEOPLE := {"level2": [0x728D], "level3": [0x77BF]}
+## v2: people who swim (level 2's yellow diver, $753C anim 730E on the seabed, screen 3:
+## found by his picture; he was on SEA_LIFE): in the sea, bubbles, his air and blood.
+const DIVERS := {"level2": [0x730E]}
 
 
 func _sea_life(a: Actor) -> bool:
@@ -2108,7 +2120,7 @@ class Actor:
 			return
 		_front = Sprite2D.new()
 		_front.centered = false
-		_front.texture = ImageTexture.create_from_image(_facing_out(shot[0]))
+		_front.texture = C64Sprites.texture_of(_facing_out(shot[0]))
 		_front.position = view.to_local(shot[1])
 		_front.visible = false
 		view.add_child(_front)
@@ -2193,7 +2205,7 @@ class Actor:
 			return []
 		var img := Image.create_empty(int(box.size.x), int(box.size.y), false, Image.FORMAT_RGBA8)
 		for e in parts:
-			var piece: Image = (e[0] as Sprite2D).texture.get_image()
+			var piece: Image = C64Sprites.image_of((e[0] as Sprite2D).texture)
 			piece.convert(Image.FORMAT_RGBA8)
 			if (e[0] as Sprite2D).flip_h:
 				piece.flip_x()

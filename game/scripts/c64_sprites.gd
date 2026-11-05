@@ -40,7 +40,7 @@ func texture(table: String, n: int, colour: int) -> Texture2D:
 			_cache[key] = null
 		else:
 			var img := _render(frame, colour)
-			_cache[key] = ImageTexture.create_from_image(fine_pixels(img) if fine and frame.multi else img)
+			_cache[key] = C64Sprites.texture_of(fine_pixels(img) if fine and frame.multi else img)
 	return _cache[key]
 
 
@@ -51,7 +51,7 @@ func texture_from(frame: Dictionary, colour: int, key: String) -> Texture2D:
 	key = "%s_%d%s" % [key, colour, "f" if fine else ""]
 	if not _cache.has(key):
 		var img := _render(frame, colour)
-		_cache[key] = ImageTexture.create_from_image(fine_pixels(img) if fine else img)
+		_cache[key] = C64Sprites.texture_of(fine_pixels(img) if fine else img)
 	return _cache[key]
 
 
@@ -59,6 +59,21 @@ func texture_from(frame: Dictionary, colour: int, key: String) -> Texture2D:
 ## each double-wide pixel's two halves take the colour its shape runs into (Scale3x, then
 ## the colour most of each half has), so outlines step by half as much; no new colours.
 ## The same as Hires' shader.
+## A texture that keeps its image (image_of): reading one back with get_image() waits
+## on the GPU (a turning or dying enemy's picture: 10-40 ms on level 2's seabed).
+static func texture_of(img: Image) -> ImageTexture:
+	var t := ImageTexture.create_from_image(img)
+	t.set_meta("image", img)
+	return t
+
+
+## A copy of a texture's image: the kept one if it has it, else read back.
+static func image_of(t: Texture2D) -> Image:
+	if t.has_meta("image"):
+		return (t.get_meta("image") as Image).duplicate()
+	return t.get_image()
+
+
 static func fine_pixels(img: Image) -> Image:
 	var w := img.get_width() / 2
 	var h := img.get_height()
@@ -168,7 +183,7 @@ func tweens(a: int, b: int, colour: int, n: int) -> Array:
 								c = colours[j]
 					for q in step:
 						img.set_pixel(x * step + q, y, c)
-			out.append(ImageTexture.create_from_image(fine_pixels(img) if multi and Smooth.enabled else img))
+			out.append(C64Sprites.texture_of(fine_pixels(img) if multi and Smooth.enabled else img))
 	_cache[key] = out
 	return out
 
@@ -217,7 +232,7 @@ func pose_morph(pa: Dictionary, pb: Dictionary, outline: int, n: int) -> Array:
 							best = v
 							c = colours[j]
 				img.set_pixel(i % w, i / w, c)
-			out.append([ImageTexture.create_from_image(img), Vector2(x0, y0)])
+			out.append([C64Sprites.texture_of(img), Vector2(x0, y0)])
 	_cache[key] = out
 	return out
 

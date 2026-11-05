@@ -34,6 +34,11 @@ var _globs := []                    # goo flying, stuck, dripping or lying: see 
 var _zaps := []                     # electricity crackling out of a wound: [centre, size, age, life]
 const SPLASH_LIFE := 16
 var _bubbles := []                  # off sea creatures: [position, velocity, age, life, size, wobble]
+var _mist := []                     # blood in the water: [position, velocity, age, life, radius, colour, alpha]
+var _puffs: Array[ImageTexture] = []  # a dithered round puff per radius (_puff)
+## Blood in the sea: darker than on land, going brown-red as it thins.
+const BLOOD := [Color(0.55, 0.03, 0.06), Color(0.42, 0.02, 0.05), Color(0.68, 0.08, 0.09), Color(0.5, 0.06, 0.08)]
+const MIST_MAX := 9                 # the biggest puff's radius
 const GHOST_LIFE := 34
 
 const BALL_LIFE := 28               # frames a fireball burns
@@ -119,11 +124,15 @@ func glint(at: Vector2) -> void:
 ## A person dying (`img` the last picture of them, its top left at `at`): instead of the
 ## C64's white explosion the body flickers, blurring and fading where it stands (full
 ## size), while specks of its own colours drift up off it.
-func dissolve(img: Image, at: Vector2, sea := false) -> void:
+## `sea`: in the water it comes apart in bubbles instead, with its blood clouding the
+## water among them; how many, how big and how long the cloud hangs go by its size.
+## `diver`: a person (level 2's diver): air gushing out of his tank, and more blood.
+func dissolve(img: Image, at: Vector2, sea := false, diver := false) -> void:
 	var size := Vector2(img.get_size())
 	_ghosts.append([ImageTexture.create_from_image(img), at, 0, size, sea])
 	var used := img.get_used_rect()
 	if sea:
+		_bleed(img, at, used, diver)
 		# first a burst: a soft pop and a ring, bubbles shooting out of its middle that
 		# slow in the water and float up
 		# (owner: was a small puff; now a proper blast of bubbles)
@@ -152,6 +161,8 @@ func dissolve(img: Image, at: Vector2, sea := false) -> void:
 				continue
 			made += 1
 			var out := (at + Vector2(q) - mid).normalized() * randf_range(0.2, 0.9)   # pushed out by the blast
+			if randf() < 0.3:                          # some come out tinged with its blood
+				c = c.lerp(BLOOD.pick_random(), 0.75)
 			_bubbles.append([at + Vector2(q) + Vector2(0.5, 0.5), out + Vector2(randf_range(-0.05, 0.05), randf_range(-0.45, -0.15)),
 				-randi_range(3, 19), randi_range(30, 60), randf_range(0.35, 0.85), randf() * TAU, c])
 		return
@@ -162,6 +173,60 @@ func dissolve(img: Image, at: Vector2, sea := false) -> void:
 			continue
 		_specks.append([at + Vector2(q), Vector2(randf_range(-0.15, 0.15), randf_range(-0.5, -0.15)),
 			-randi_range(0, 18), randi_range(18, 34), c])
+
+
+## Blood clouding the water round a creature dying in the sea, and a diver's air: a few
+## dark threads first, then puffs that spread, drift up and thin out. By its size (its
+## pixels): a little fish leaves a wisp, a big one a cloud that hangs for seconds.
+func _bleed(img: Image, at: Vector2, used: Rect2i, diver: bool) -> void:
+	var n := 0
+	var spots: Array[Vector2] = []
+	for y in range(used.position.y, used.end.y):
+		for x in range(used.position.x, used.end.x):
+			if img.get_pixel(x, y).a > 0.5:
+				n += 1
+				if randi() % 6 == 0:
+					spots.append(at + Vector2(x, y) + Vector2(0.5, 0.5))
+	if spots.is_empty():
+		return
+	var mid := at + Vector2(used.get_center())
+	var k := clampf(sqrt(float(n)) / 14.0, 0.35, 1.6)    # ~0.4 a little fish, 1 a big one
+	if diver:
+		k = maxf(k, 1.3) * 1.25
+	for i in int(5 + 22 * k):
+		var from: Vector2 = spots.pick_random()
+		var v := (from - mid).normalized() * randf_range(0.15, 0.9) * (0.6 + k * 0.5) \
+			+ Vector2(randf_range(-0.2, 0.2), randf_range(-0.25, 0.1))
+		_mist.append([from, v, -randi_range(0, 10), int(randf_range(80, 140) * (0.7 + k * 0.45)),
+			randf_range(1.0, 2.0 + 2.5 * k), BLOOD.pick_random(), randf_range(0.55, 0.85)])
+	for i in int(3 + 8 * k):                        # threads: small dark drops trailing out
+		var v := Vector2.from_angle(randf() * TAU) * randf_range(0.5, 1.6) * (0.7 + k * 0.4)
+		_mist.append([mid, v, -randi_range(0, 4), randi_range(40, 80), 0.6, BLOOD[1], 0.9])
+	if diver:
+		# his air: big bubbles gushing up out of the tank in pulses, wobbling as they go
+		var tank := Vector2(at.x + used.get_center().x, at.y + used.position.y + used.size.y * 0.3)
+		for i in 34:
+			var v := Vector2(randf_range(-0.5, 0.5), randf_range(-1.6, -0.5))
+			_bubbles.append([tank + Vector2(randf_range(-3, 3), randf_range(-2, 2)), v,
+				-(i / 6) * 7 - randi_range(0, 4), randi_range(55, 95), randf_range(1.6, 3.4), randf() * TAU,
+				Color(0.85, 0.95, 1.0), true])
+
+
+## A soft round puff in whole pixels for blood in the water: a disc dithered thinner
+## towards its edge (an ordered 4x4 pattern), radius `r` (1-MIST_MAX).
+func _puff(r: int) -> ImageTexture:
+	if _puffs.is_empty():
+		var bayer := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+		for rr in range(1, MIST_MAX + 1):
+			var img := Image.create_empty(rr * 2 + 1, rr * 2 + 1, false, Image.FORMAT_RGBA8)
+			for y in rr * 2 + 1:
+				for x in rr * 2 + 1:
+					var d := Vector2(x - rr, y - rr).length() / (rr + 0.5)
+					var dense := clampf(1.0 - d, 0.0, 1.0) * 1.3
+					if dense * 16.0 > bayer[(y % 4) * 4 + x % 4] + 0.5:
+						img.set_pixel(x, y, Color.WHITE)
+			_puffs.append(ImageTexture.create_from_image(img))
+	return _puffs[clampi(r, 1, MIST_MAX) - 1]
 
 
 ## v2 (mock-up for the owner): a person dying bursts into pixel blood and flesh in place
@@ -247,6 +312,7 @@ func clear() -> void:
 	_fires.clear()
 	_flames.clear()
 	_bubbles.clear()
+	_mist.clear()
 	_ghosts.clear()
 	_specks.clear()
 	_portals.clear()
@@ -358,6 +424,13 @@ func tick() -> void:
 			else:
 				b[1].y *= 1.01                # speeding up as they rise
 	_bubbles = _bubbles.filter(func(b): return b[2] < b[3])
+	for m in _mist:                                # blood: slowed by the water, rising, drifting
+		m[2] += 1
+		if m[2] > 0:
+			m[0] += m[1]
+			m[1] *= 0.93
+			m[1] += Vector2(sin(m[2] * 0.05 + m[4]) * 0.006, -0.004)
+	_mist = _mist.filter(func(m): return m[2] < m[3])
 	for m in _motes:
 		m[3] += 1
 		m[1] += 0.28
@@ -504,6 +577,18 @@ func _draw() -> void:
 			continue
 		var life: float = float(sp[2]) / sp[3]
 		draw_rect(Rect2(sp[0], Vector2.ONE), Color(sp[4], 0.85 * (1.0 - life)))
+	for m in _mist:                            # blood clouding the water, under the bubbles
+		if m[2] < 0:
+			continue
+		var life: float = float(m[2]) / m[3]
+		var r: float = m[4] * (1.0 + 1.6 * sqrt(life))                 # spreading as it thins
+		var a: float = m[6] * (1.0 - life) * minf(1.0, m[2] / 4.0)
+		if r < 1.0:
+			draw_rect(Rect2((m[0] as Vector2).floor(), Vector2.ONE), Color(m[5], a))
+			continue
+		var tex := _puff(int(r + 0.5))
+		var c: Color = (m[5] as Color).lerp(Color(0.32, 0.08, 0.12), life * 0.6)
+		draw_texture(tex, ((m[0] as Vector2) - tex.get_size() / 2.0).floor(), Color(c, a))
 	for b in _bubbles:                         # in whole pixels: a rim and a glint
 		if b[2] < 0:
 			continue

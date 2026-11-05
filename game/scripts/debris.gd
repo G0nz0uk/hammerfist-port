@@ -841,9 +841,9 @@ func stain(at: Vector2, size: float) -> void:
 		return
 	if not _stains.has(screen):
 		_stains[screen] = []
-	var tex := _stain_texture(randi() % 1000, size)
-	var corner := (at - Vector2(tex.get_size()) / 2).round()
-	var img := tex.get_image()                           # not on the plant, only behind it
+	var img := _stain_image(randi() % 1000, size)        # (an image: no reading back from the GPU)
+	var corner := (at - Vector2(img.get_size()) / 2).round()
+	# not on the plant, only behind it
 	for y in img.get_height():
 		for x in img.get_width():
 			var c := _scenery_at(corner + Vector2(x, y))
@@ -852,7 +852,7 @@ func stain(at: Vector2, size: float) -> void:
 	_stains[screen].append([corner, ImageTexture.create_from_image(img), 0])
 
 
-func _stain_texture(seed: int, size: float) -> Texture2D:
+func _stain_image(seed: int, size: float) -> Image:
 	var r := int(size)
 	var drips := int(size * 1.6)
 	var img := Image.create_empty(r * 4 + 1, r * 2 + drips + 1, false, Image.FORMAT_RGBA8)
@@ -891,7 +891,7 @@ func _stain_texture(seed: int, size: float) -> Texture2D:
 		var p := Vector2i(rng.randi_range(-r * 2, r * 2), rng.randi_range(-r, r))
 		if inside.call(p.x, p.y) > 1.2:
 			img.set_pixelv(p + Vector2i(r * 2, r), Color(STAIN_EDGE, 0.7))
-	return ImageTexture.create_from_image(img)
+	return img
 
 
 func _draw_stains() -> void:
