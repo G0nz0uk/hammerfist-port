@@ -1808,10 +1808,8 @@ func _sea_life(a: Actor) -> bool:
 
 
 ## v2: people and creatures: no fireball, no shards, no sparks.
-## Level 1's little white floor robots walk with the soldier's routine but are machines
-## (owner): they blow up.
 func _soft(a: Actor) -> bool:
-	var walker: bool = level.level1_routine(a.ai_routine) == 0x9566 and level.name != "level1"
+	var walker: bool = level.level1_routine(a.ai_routine) == 0x9566
 	return walker or _sea_life(a) or a.anim in PEOPLE.get(level.name, [])
 
 

@@ -366,9 +366,11 @@ back to this v2 list.
 ### Owner's fixes, 2026-11-05 (owner to check)
 - Sea creatures dying: a much bigger burst (a stronger flash, two shock rings, 45+ bubbles
   thrown out hard, a few big wobbling ones, 120 from its pixels pushed outwards; Blasts.dissolve).
-- Level 1's little white floor robots (the soldier routine $9566, anim 7B24 etc.) are
-  machines: they blow up (Actors._soft leaves out $9566 on level 1 only; level 4's green
-  soldiers on $955C still fade).
+- Level 1's little white floor robots (routine $7DBD, anim 7BC3) blow up in fire and
+  shards. (v2.8 wrongly took $9566 on level 1 out of the people: that is the man in
+  white, who exploded; v2.9 puts it back, he fades again.)
+- Dev skips on the pad (Steam Deck): hold Select (View) + D-pad right / left for the
+  next / previous screen (as Page Down / Page Up); Select + Start (or End) ends the level.
 - Level 3 screens 6-7's balls dropping from the ceiling ($9E5F, anims 7819 7825 783D) are
   fireballs (Actors.FIREBALLS); a fireball landing bursts in its explosion only, no shards.
 - Lifts (all of them): the player's feet locked to the drawn deck. LevelState moves the

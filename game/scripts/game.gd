@@ -325,7 +325,7 @@ func _parse_test_args() -> void:
 
 
 func _actor_trace(a: Actors.Actor) -> Variant:
-	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp, "face": a.facing, "ai": "%04X" % a.ai_routine, "anim": "%04X" % a.anim}
+	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp, "face": a.facing, "ai": "%04X" % a.ai_routine, "anim": "%04X" % a.anim, "init": "%04X" % a.init_routine, "rec": "%04X" % a.rec, "pose": "%04X" % a.mem.word(a.anim + a.anim_i)}
 
 
 func _scripted_joystick() -> int:
@@ -763,6 +763,11 @@ func _both_shoulders(event: InputEventJoypadButton) -> bool:
 	return false
 
 
+## Dev on the pad: Select held and `button` pressed.
+func _pad_skip(event: InputEvent, button: JoyButton) -> bool:
+	return event is InputEventJoypadButton and event.pressed and event.button_index == button 		and Input.is_joy_button_pressed(event.device, JOY_BUTTON_BACK)
+
+
 func _show_dev_flags() -> void:
 	var flags := []
 	if Player.unlimited_energy:
@@ -865,6 +870,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_show_dev_flags()
 	elif event is InputEventKey and event.pressed and event.keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
 		_skip_screen(1 if event.keycode == KEY_PAGEDOWN else -1)
+	elif _pad_skip(event, JOY_BUTTON_DPAD_RIGHT) or _pad_skip(event, JOY_BUTTON_DPAD_LEFT):
+		# the pad: hold Select (the Deck's View button) and press left / right on the
+		# D-pad: the previous / next screen, as Page Up / Page Down
+		_skip_screen(1 if event.button_index == JOY_BUTTON_DPAD_RIGHT else -1)
+	elif (event is InputEventKey and event.pressed and event.keycode == KEY_END) 			or _pad_skip(event, JOY_BUTTON_START):
+		_level_done()                          # dev: Select + Start (or End): the level is over
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		state.add_progress(0xFF)               # dev: as if everything here were smashed
 	elif event is InputEventKey and event.pressed:
