@@ -76,20 +76,12 @@ func _ready() -> void:
 	add_child(ground)
 	move_child(ground, shade.get_index() + 1)
 	ground.setup(level)
-	state.fg_grass.material = ground.grass.material
 	shade.setup(level)
 	ground.covers = hires.covers
 	ground.recoloured = state.recoloured
 	state.v2_hires = hires.covers
 	state.v2_plain = shade.fills
 	state.v2_walls = debris.has_walls
-	state.v2_walls_draw = debris.draw_walls_on
-	state.v2_grass_draw = func(ci: CanvasItem) -> bool:
-		if screen not in ground.slots:
-			return false
-		ci.draw_set_transform(ci.get_global_transform().affine_inverse() * ground.grass.global_position)
-		ci.draw_texture(ground.mask_texture(), Vector2.ZERO)
-		return true
 	state.v2_plained = shade.plained_at
 	state.v2_prop = debris.prop_at
 	foreground.atlas = shade.plain_texture
@@ -133,6 +125,7 @@ func _ready() -> void:
 	move_child(debris.under, lifts.get_index())
 	add_child(debris.walls)                    # the walls redrawn (placed under the sprites below)
 	add_child(state.fg_under)
+	add_child(state.fg_copy)                   # the screen copied for LevelState's foreground
 	move_child(debris.back, lights.shadows.get_index() + 1)
 	add_child(lights)
 	move_child(lights, debris.get_index() + 1)
@@ -535,9 +528,11 @@ func _place_walls() -> void:
 	(ground.grass.material as ShaderMaterial).set_shader_parameter("all_metal", slots)
 	# (each taken out first: move_child counts the index after taking it out, so moving
 	# one already just under the player put it over the player on the next screen)
-	var order: Array = [state.fg_under, debris.walls]
+	# (fg_copy last: the screen copied just before the sprites, everything else in it)
+	var order: Array = [state.fg_under, debris.walls, state.fg_copy]
 	if walls:
-		order = [state.fg_under, debris.walls, ground.grass] if slots else [ground.grass, state.fg_under, debris.walls]
+		order = [state.fg_under, debris.walls, ground.grass, state.fg_copy] if slots \
+			else [ground.grass, state.fg_under, debris.walls, state.fg_copy]
 	for n in order:
 		move_child(n, -1)
 		move_child(n, player.get_index())

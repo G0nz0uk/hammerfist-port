@@ -460,6 +460,23 @@ back to this v2 list.
   (Debris.draw_walls_on) and on slots screens the grass, clipped to the foreground's pixels
   inside the sprites' shape (_fg_cover, fg_grass under _fg, CLIP_CHILDREN_AND_DRAW).
   Test switch: `--goto=entrance@frame` (a screen change mid-run, as walking through an exit).
+- v2.17 (owner, 2026-11-06: "players disappear still" by the lifts on level 4 screens 3-4,
+  "the graphics texture looks very different, it seems like an overlay issue"). It was an
+  overlay: v2.16's cover (v2's walls and grass redrawn as children of LevelState's _fg,
+  CLIP_CHILDREN_AND_DRAW, inside _fg_clip's sprite-shaped canvas group) was clipped only to
+  the sprites' shape, not to the foreground's pixels (nested clipping doesn't), so wherever
+  the C64 puts the player behind the scenery ($9925 boxes: the cages and the wall beside
+  them) a whole player-shaped piece of wall was painted over him; only his feet showed on
+  the floor. Now on wall screens (Debris.has_walls) LevelState.fg_copy (a BackBufferCopy,
+  placed by Game._place_walls just under the player, over walls and grass) copies the screen
+  before the sprites, and _fg is drawn with Shade.foreground_cover(): the C64 foreground's
+  shape filled with that copy, so a hidden sprite pixel shows exactly the wall drawn round
+  it; _fg_clip no longer clips there. _fg_cover / fg_grass / Ground.mask_texture() gone.
+  Checked against the C64 look frame by frame walking out of both cages (entrances 5, 6, and
+  screen 3 from x 560), after a --goto screen change, and all 32 screens against v2.16.
+- Level 4 screen 4 (index 3): the lift table's entry $6CB5 points at $0800, past screen
+  memory: the C64 never shows it, but v2's Lifts drew its housing, a purple stub poking up
+  through the floor in front of the black doorway. LevelState.v2_lifts skips such entries.
 
 ### Owner's fixes, 2026-11-01 (owner to check)
 - Owner's screen numbers here are 1-based: "level 4 screen 6" = index 5 (white machines),

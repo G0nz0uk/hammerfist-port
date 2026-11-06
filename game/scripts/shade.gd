@@ -370,6 +370,14 @@ void fragment() {
 }
 """
 
+## v2: FOREGROUND's shape filled with the screen as it was just before the sprites
+## (LevelState.fg_copy, on screens whose walls are redrawn), so a sprite behind the
+## scenery goes behind the very wall drawn round it.
+static func foreground_cover() -> String:
+	return FOREGROUND.replace("COLOR = split(", "COLOR = vec4(texture(screen, SCREEN_UV).rgb, split(") \
+		.replace("160.0))));", "160.0)))).a);") \
+		.replace("void fragment() {", "uniform sampler2D screen : hint_screen_texture, filter_nearest;\nvoid fragment() {")
+
 const DESPOT := """
 shader_type canvas_item;
 

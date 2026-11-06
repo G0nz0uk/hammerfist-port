@@ -35,20 +35,17 @@ var _fg_image := Image.create_empty(320, 160, false, Image.FORMAT_RGBA8)
 var _fg_dirty := {}             # char cells to redraw in it
 var _fg_fine := ShaderMaterial.new()
 ## v2: on screens whose walls are redrawn (Debris.walls: rust, panels, grime, tread, under
-## the sprites), _fg is drawn only over the sprites' own pixels (the C64's sprite priority:
-## its foreground pixels cover a sprite's pixels), or it covers v2's walls with the C64's
-## picture. Elsewhere it is drawn over all of its boxes, as it always was.
+## the sprites), _fg (the C64's foreground pixels) is not drawn in the C64's colours but
+## with a copy of the screen made just before the sprites (fg_copy, which Game places):
+## where the C64 puts a sprite behind the scenery it shows the very wall drawn round it
+## (same texture, same light), and everywhere else it repaints what is already there.
+## Elsewhere it is drawn in the C64's colours over all of its boxes, as it always was.
 var _fg_clip := Node2D.new()
+var fg_copy := BackBufferCopy.new()
+var _fg_cover := ShaderMaterial.new()
 ## ...and a full copy of it under the redrawn walls (Game places it), so away from the
 ## sprites the screen is drawn as before: the walls over the C64's foreground.
 var fg_under := Sprite2D.new()
-## ...and over a sprite behind the scenery, where the foreground covers it, v2's walls again
-## (and on Ground.slots screens its metal), so it goes behind the same wall as is drawn
-## round it, not the C64's (an enemy in a doorway showed as a C64-coloured silhouette).
-var _fg_cover := Node2D.new()
-var fg_grass := Node2D.new()             # (Game gives it Ground's grass material)
-var v2_walls_draw := func(_ci: CanvasItem) -> void: pass
-var v2_grass_draw := func(_ci: CanvasItem) -> bool: return false
 var _door_clock := 0
 var ending := 0                 # $13DC: the level's closing explosions so far (0: not ending)
 var level_over := false         # $13DB / $3E: on to the next level
@@ -77,12 +74,9 @@ func setup(level_data: LevelData, memory: Memory, the_player: Player, the_actors
 	_fg_clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
 	_fg_clip.draw.connect(_draw_fg_clip)
 	_fg_clip.add_child(_fg)
-	_fg_cover.position = -_fg.position
-	_fg_cover.draw.connect(func(): v2_walls_draw.call(_fg_cover))
-	_fg.add_child(_fg_cover)
-	fg_grass.position = -_fg.position
-	fg_grass.draw.connect(func(): v2_grass_draw.call(fg_grass))
-	_fg.add_child(fg_grass)
+	_fg_cover.shader = Shader.new()
+	_fg_cover.shader.code = Shade.foreground_cover()
+	fg_copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
 	fg_under.centered = false
 	fg_under.position = _fg.position
 	map.get_parent().add_child.call_deferred(_fg_clip)     # after the player and the actors
@@ -314,43 +308,22 @@ func _put_tile(at: Vector2i, tile: int) -> void:
 			_fg_dirty[cell + r * 40 + c] = true
 
 
-## The shape _fg shows through (v2, walls redrawn): every sprite of the player and the
-## actors, drawn as they are this frame (worked out when drawn, after everything has
-## moved). Otherwise (and in the C64 look): all of it.
+## Without the v2 walls _fg_clip shows all of _fg (it only clips: CLIP_CHILDREN_ONLY).
 func _draw_fg_clip() -> void:
-	if not Smooth.enabled or not v2_walls.call(screen):
+	if not (Smooth.enabled and v2_walls.call(screen)):
 		_fg_clip.draw_rect(Rect2(0, 0, 320, 200), Color.WHITE)
-		return
-	var to_local := _fg_clip.get_global_transform().affine_inverse()
-	var todo: Array[Node] = [player, actors]
-	while not todo.is_empty():
-		var n: Node = todo.pop_back()
-		if n is CanvasItem and not (n as CanvasItem).is_visible_in_tree():
-			continue
-		var sp := n as Sprite2D
-		if sp != null and sp.texture != null:
-			var r := sp.get_rect()
-			var src := sp.region_rect if sp.region_enabled else Rect2(Vector2.ZERO, sp.texture.get_size())
-			# mirrored in place, as Sprite2D does (a negative-size rect lands beside it)
-			var flip := Transform2D(Vector2(-1 if sp.flip_h else 1, 0), Vector2(0, -1 if sp.flip_v else 1),
-				Vector2(r.position.x * 2 + r.size.x if sp.flip_h else 0.0, r.position.y * 2 + r.size.y if sp.flip_v else 0.0))
-			_fg_clip.draw_set_transform_matrix(to_local * sp.get_global_transform() * flip)
-			_fg_clip.draw_texture_rect_region(sp.texture, r, src)
-		todo.append_array(n.get_children())
-	_fg_clip.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 func _fg_update() -> void:
-	_fg.material = _fg_fine if Smooth.enabled and Shade.shades > 6 else null
-	_fg.visible = not level.screen(screen).boxes.is_empty()
-	_fg_clip.queue_redraw()
 	var cover: bool = Smooth.enabled and v2_walls.call(screen)
-	_fg.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW if cover else CanvasItem.CLIP_CHILDREN_DISABLED
-	_fg_cover.visible = cover
-	fg_grass.visible = cover
-	_fg_cover.queue_redraw()
-	fg_grass.queue_redraw()
-	fg_under.material = _fg.material
+	var fine: ShaderMaterial = _fg_fine if Smooth.enabled and Shade.shades > 6 else null
+	_fg.material = _fg_cover if cover else fine
+	_fg.visible = not level.screen(screen).boxes.is_empty()
+	# (a canvas group can't read the screen copy: on those screens _fg_clip only passes it on)
+	_fg_clip.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED if cover else CanvasItem.CLIP_CHILDREN_ONLY
+	_fg_clip.queue_redraw()
+	fg_copy.visible = cover
+	fg_under.material = fine
 	fg_under.visible = _fg.visible and Smooth.enabled and v2_walls.call(screen)
 	if not _fg.visible or _fg_dirty.is_empty():
 		return
@@ -865,6 +838,9 @@ func v2_lifts() -> Array:
 	var out := []
 	for e in _lifts():
 		var at := mem.word(e + 8) - 0x0400
+		if at < 0 or at >= 1000:
+			continue                    # off the screen's memory (level 4 screen 3's $6CB5, at
+			# $0800): the C64 never shows it; drawn, its housing poked up through the floor
 		var col := at % 40
 		var row := at / 40
 		var top_of := func(pos: int) -> int: return (row + (pos >> 1) - 5) * 8 + (pos & 1) * 4

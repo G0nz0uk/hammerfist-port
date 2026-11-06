@@ -505,8 +505,3 @@ func _slot_edges(at: Vector2i, img: Image) -> void:
 func _draw() -> void:
 	draw_texture(_mask, Vector2.ZERO)
 
-
-## The mask Ground and its grass draw (LevelState draws the grass again over sprites behind
-## the scenery on Ground.slots screens).
-func mask_texture() -> Texture2D:
-	return _mask
