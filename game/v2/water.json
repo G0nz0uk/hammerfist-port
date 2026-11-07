@@ -1,0 +1,22 @@
+{
+	"_about": "v2: open water seen through windows. level -> screen -> [[x, y, w, h, bed?], ...] in map pixels; inside each box the pixels of the water colour (v2/screens.json 'water') become the ocean: lighter near the top, dark at the bottom, light shafts, fish, drifting specks, bubbles. bed: true when the box's bottom edge is the seabed (weed grows there). Or [x, y, w, h, {'bed', 'colour': C64 colour number (default screens.json water), 'kind': 'deep' (default: under water, fish and all) or 'surface' (water seen from above ground: ripples and glints) or 'night' (surface water at night: near black, the odd ripple of light) or 'puddle' (still: near black, a star or two reflected), 'dry': [[x, y, w, h], ...] rects inside it that are scenery, not water, 'pool': true for a pool in a cave (deep): gentle white ripples along its top, the C64's spray above it gone}].",
+	"level1": {
+		"1": [[40, 34, 66, 23], [184, 0, 136, 96]],
+		"2": [[0, 0, 136, 101, {"dry": [[101, 58, 35, 14], [88, 72, 48, 29]]}]],
+		"3": [[224, 0, 96, 32, true], [224, 136, 96, 24, true], [300, 69, 20, 20]],
+		"4": [[0, 0, 192, 32, true], [0, 69, 202, 20], [0, 136, 192, 24, true]],
+		"7": [[0, 0, 256, 70]]
+	},
+	"level2": {
+		"0": [[0, 0, 320, 160]], "1": [[0, 0, 320, 160]], "2": [[0, 0, 320, 160]], "3": [[0, 0, 320, 160]],
+		"4": [[0, 0, 320, 160]], "5": [[0, 0, 320, 160]], "6": [[0, 0, 320, 160]], "7": [[0, 0, 320, 160]]
+	},
+	"level3": {
+		"0": [[0, 0, 320, 160]], "1": [[0, 0, 320, 160]], "2": [[0, 0, 320, 160, {"pool": true}]],
+		"3": [[0, 0, 320, 160]], "4": [[0, 0, 320, 160]]
+	},
+	"level4": {
+		"0": [[0, 96, 80, 64, {"colour": 6, "kind": "night"}], [160, 136, 160, 24, {"colour": 3, "kind": "puddle"}]],
+		"1": [[0, 140, 320, 20, {"colour": 3, "kind": "night"}]]
+	}
+}

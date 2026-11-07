@@ -8,6 +8,19 @@ extends Node2D
 
 signal exit_zone(entrance: int)
 signal out_of_energy
+## v2: an attack or a shot reached this box (game coordinates), whatever it hit. Only
+## the v2 scenery listens (things the C64 can't break, like level 1's engine).
+signal struck(box: Rect2i)
+## v2: where a shot is as it flies (game coordinates): crates it passes may catch fire.
+signal shot_at(box: Rect2i)
+## v2: the game line of solid scenery's underside over a shot's box rising to it, or -1
+## (level 1's engine hangs below the C64's ceiling line; set by game.gd).
+var underside := Callable()
+## v2: a blow landed on a wall or ceiling at this game point (for dents and cracks).
+signal wall_struck(at: Vector2i)
+## v2: fire + down facing the screen away from any terminal or panel: her head hit the
+## wall behind here (for cracks).
+signal wall_butted(at: Vector2i)
 
 enum { HAMMERFIST, METALISIS }
 enum { LEFT, RIGHT }
@@ -133,6 +146,7 @@ var shot_x := 0                # $7D/$7E
 var shot_y := 0                # $7F, 0 = nothing
 var shot_dir := 0              # $84: bit 0 right, bit 1 falling, 4/5 going up
 var shot_effect := 0           # $80: step of the sparkle sequence, 0 = a moving shot
+var blasts: Blasts             # v2: draws the sparkle sequences instead (set by Game)
 var _shot_time := 0            # $13B6
 var _crouch_taps := 0          # $13A8
 var facing_screen := 0         # $55: 1 just turned, 2 facing into the screen
@@ -148,8 +162,14 @@ var _clock := 0                # $3A
 var _last_update := 0          # $13B5
 var _probe := 0                # $72 / $73
 var _history: Array[Vector2i] = []   # flip positions for bouncing back off walls
+var _flip_drop := false              # the first hop is coming down over a drop
 var _wall_hit := false               # $A1: this move has struck a wall or an enemy
 var _last_wall: Array = []           # the wall entry the last move stopped at
+## v2 (Smooth): what is drawn between the C64's updates.
+var _drawn := Vector2.ZERO           # where the sprite was drawn last frame
+var _glide_from := Vector2.ZERO      # where it was drawn when the pose last changed
+var _shown_at := 0                   # _clock of the last _show
+var _prev_pose := -1                 # the pose before, for the in-between
 
 @onready var view := PlayerSprite.new()
 var shot_view := Sprite2D.new()
@@ -176,7 +196,28 @@ func tick(input: int) -> void:
 	position = Vector2(x - 280, y - 51)
 	# $BCE5: in one of the screen's boxes the player goes behind the scenery
 	z_index = 0 if state and state.behind((x - 256) >> 1, y) else 1
+	_present()
 	_check_exits()
+
+
+## v2: glide the sprite towards the player's position over the pose's delay, and show
+## the in-between for the first part of it. The game's own position is not touched.
+func _present() -> void:
+	var since := _clock - _shown_at
+	var at := position
+	if Smooth.enabled and delay > 0 and _glide_from.distance_to(position) <= Smooth.MAX_GLIDE:
+		at = _glide_from.lerp(position, minf(1.0, float(since + 1) / delay))
+	view.position = (at - position).round()
+	_drawn = at
+	view.tween_from = _prev_pose if Smooth.enabled and since < Smooth.tween_frames(delay) else -1
+	view.tween_t = float(since) / maxf(1.0, Smooth.tween_frames(delay))
+
+
+## v2 (Lifts): riding a lift, the sprite is drawn at height `y` (screen pixels); the
+## glide carries on from there, so stepping off doesn't jump.
+func ride_drawn(y: float) -> void:
+	_drawn.y = y
+	_glide_from.y = y
 
 
 func _update(input: int) -> void:
@@ -471,11 +512,13 @@ func _start(act: Act) -> void:
 	step = 0
 	hold = true
 	_wall_hit = false
+	_dented = false
 
 
 func _start_flip(first_step: int) -> void:
 	_start(Act.FLIP)
 	step = first_step
+	_flip_drop = false
 	_history = [Vector2i(x, y)]
 	if state:
 		state.lifts_flip_start()                 # $9A31
@@ -532,6 +575,9 @@ func _sequence() -> void:
 
 
 func _flip() -> void:
+	if _flip_drop:
+		_flip_down()
+		return
 	if step == 10 and joy & UP == 0:
 		edges &= ~UP
 		step = 18
@@ -554,6 +600,18 @@ func _flip() -> void:
 			x = ox
 	if not landed:
 		blocked = _move_to(target.x, target.y)
+	if step == 6 and _floor_below(y + _bottom(), y + _bottom() + 1) < 0:
+		# $9BDC / $9DD0: the first hop comes down over a drop: she goes down to what is
+		# below and lands on her hands there (pose $52, a thud and a spark), and the second
+		# hop starts from that height (level 4 screen 5: ledge, box, roof); nothing below,
+		# and she just falls. The C64 puts her down there at once; here she comes down
+		# FALL_STEP lines an update in the hop's pose first, so it reads as a fall.
+		if _floor_below(y + _bottom(), 255) < 0:
+			action = Act.NONE
+			return
+		_flip_drop = true
+		_flip_down()
+		return
 	var i := step + (1 if phase & 4 else 0)
 	_show(FLIP_POSES[i], FLIP_DELAYS[i])
 	# the handsprings' feet hurt what they land on, and she bounces off it ($A5C2)
@@ -577,6 +635,24 @@ func _flip() -> void:
 		action = Act.NONE
 
 
+## The first hop's way down over a drop (see step 6 in _flip): fall until the floor
+## is within reach, then the hand landing, and the second hop goes on from there.
+func _flip_down() -> void:
+	var dir := 1 if facing == RIGHT else -1
+	var floor_y := _floor_below(y + _bottom(), y + _bottom() + FALL_STEP)
+	if floor_y < 0:
+		y = mini(y + FALL_STEP, 255)
+		_show(FLIP_POSES[6 + (1 if phase & 4 else 0)], 2)
+		return
+	_flip_drop = false
+	y = floor_y - _bottom() - 1
+	_show(0x52, 5)
+	Sound.effect(Sound.THUD)
+	show_effect(0x0A, x + dir * 10, y + _bottom() - 8)
+	_history.append(Vector2i(x, y))
+	step += 2
+
+
 ## Attack boxes are tested on these steps of each move (probe, damage):
 ## kick $8D69 steps 4 and 6, punch $8DF5 steps 2 and 4, uppercut $8F02 step 2,
 ## low punch $8FB6 step 6.
@@ -596,6 +672,25 @@ const WALL_PROBES := {
 }
 
 
+var _dented := false           # v2: this blow has already marked a wall
+
+
+## v2: a blow that ends within a few pixels of the wall it faces looks as if it lands, so
+## the wall is marked too (the C64 counts it as a miss; nothing else changes).
+func _dent_near_wall(b: Rect2i) -> void:
+	const REACH := 12                                    # pixels (the box is in game x)
+	var list: Array = screen.walls.right if facing == RIGHT else screen.walls.left
+	for w in list:
+		if not _solid(w[3]) or b.end.y < w[1] or b.position.y >= w[2]:
+			continue
+		var wx: int = w[0] * 2 + 256
+		var gap: int = wx - b.end.x if facing == RIGHT else b.position.x - wx
+		if gap >= -1 and gap <= REACH:
+			_dented = true
+			wall_struck.emit(Vector2i(w[0] * 2 + 256, clampi(b.get_center().y, w[1], w[2])))
+			return
+
+
 func _attack_step() -> void:
 	if WALL_PROBES.has(action) and not _wall_hit:
 		var w: Array = WALL_PROBES[action]
@@ -609,7 +704,18 @@ func _attack_step() -> void:
 					elif state:
 						Sound.effect(Sound.THUD)                 # $8D96
 						state.hit_entry(entry[4], 0x44)      # $803F / $8043
+					_dented = true
+					var b := probe_box(probe)
+					if w[3]:                                     # a ceiling: [x0, y, x1]
+						wall_struck.emit(Vector2i(b.get_center().x, entry[1]))
+					else:                                        # a wall: [x, y0, y1]
+						wall_struck.emit(Vector2i(entry[0] * 2 + 256,
+							clampi(b.get_center().y, entry[1], entry[2])))
 					break
+	if ATTACKS.get(action, {}).has(step):
+		struck.emit(probe_box(ATTACKS[action][step][0]))
+		if not _wall_hit and not _dented:
+			_dent_near_wall(probe_box(ATTACKS[action][step][0]))
 	if _wall_hit or actors == null or not ATTACKS.get(action, {}).has(step):
 		return
 	var a: Array = ATTACKS[action][step]
@@ -682,6 +788,14 @@ func _shot_update() -> void:
 			ny += SHOT_DOWN[k]
 		nx += SHOT_ACROSS[k] if shot_dir & 1 else -SHOT_ACROSS[k]
 	var hit: Array = []
+	if shot_dir >= 4 and Smooth.enabled and underside.is_valid():
+		# v2: a shot going up stops at the engine's underside, not inside it
+		var under: int = underside.call(_shot_box(nx, ny))
+		if under >= 0:
+			ny = under - PROBE_TOP[0x0B]
+			struck.emit(_shot_box(nx, ny))
+			_shot_spark(nx, ny)
+			return
 	if ny != shot_y:
 		var line := _shot_line(nx, shot_y, ny)
 		if not line.is_empty():
@@ -691,6 +805,8 @@ func _shot_update() -> void:
 				hit = line
 	if hit.is_empty() and nx != shot_x:
 		hit = _shot_wall(nx, ny)
+	struck.emit(_shot_box(nx, ny))
+	shot_at.emit(_shot_box(nx, ny))
 	if not hit.is_empty():
 		if state and state.hit_entry(hit[4], 0x84):
 			return                               # $8047 took it: the sparkle follows
@@ -790,6 +906,20 @@ func show_effect(kind: int, ex: int, ey: int) -> void:
 	shot_x = ex
 	shot_y = ey
 	_shot_time = _clock
+	if _v2_effects():                      # v2: drawn by Blasts instead of the white sprites
+		var mid := Vector2(ex - 280, ey - 51) + Vector2(12, 10)
+		match kind:
+			1:
+				blasts.pop(mid)              # something bursts
+			7:
+				blasts.glint(mid)            # a panel used
+			_:
+				blasts.impact(mid, true)     # a blow lands, not broken yet
+
+
+## v2: the shot's sparkle sequences (hits, bursts) drawn by Blasts.
+func _v2_effects() -> bool:
+	return Smooth.enabled and blasts != null
 
 
 func _effect_update() -> void:
@@ -807,7 +937,7 @@ func _effect_update() -> void:
 	shot_view.texture = sprites.texture("a", frame, attr >> 4)
 	shot_view.flip_h = false
 	shot_view.position = Vector2(shot_x - 280, shot_y - 51)
-	shot_view.visible = true
+	shot_view.visible = not _v2_effects()
 
 
 ## The wall entry probe `probe` touches at the player's position: a wall in the facing
@@ -907,6 +1037,17 @@ func _check_energy() -> void:
 		return
 	morph = 6
 	hold = true
+
+
+## $8A57: both spent: the player stands still in the first walk pose to die.
+func stand_to_die() -> void:
+	action = Act.NONE
+	morph = 0
+	phase = 0
+	standing = true
+	falling = false
+	shot_view.visible = false
+	_show(WALK_POSES[character << 3], 0)
 
 
 ## $945F: stagger back (or forwards) a couple of steps with the hit poses.
@@ -1014,6 +1155,10 @@ func _leave_screen(dir: int) -> void:
 	in_doorway = 0
 
 
+var _butting := false          # v2: this use is against plain wall: it cracks
+const BUTT_STEP := 0           # the step her head meets it (a terminal thuds then too)
+
+
 ## $906A: fire + down facing the screen: a terminal opens its door (or shocks), a panel
 ## switches something over.
 func _use() -> void:
@@ -1042,6 +1187,11 @@ func _use() -> void:
 			show_effect(7, x, y - 4)
 			step = 6
 			return
+		_butting = z.is_empty() and not charging and Smooth.enabled
+	if step == BUTT_STEP and _butting:            # v2: her head meets the wall
+		_butting = false
+		wall_butted.emit(Vector2i(x + 12, y - 4))   # (just above it, so it shows)
+		Sound.effect(Sound.THUD)
 	if step == 2 and charging:
 		if joy & (UP | JLEFT | JRIGHT) != UP | JLEFT | JRIGHT:
 			edges &= ~UP
@@ -1169,6 +1319,8 @@ func current_probe() -> int:
 
 ## $14CF: the floor lines the player stands on (current probe).
 func floors_under() -> Array:
+	if not screen.has("walls"):
+		return []                      # no screen yet (straight in from the level viewer)
 	var b := _box(x, y)
 	var out := []
 	for f in screen.walls.floors:
@@ -1203,7 +1355,12 @@ func _show(pose: int, frames: int) -> void:
 		morph -= 1
 	view.outline_colour = 7 if flash >= 3 else 0
 	view.flash_fill = flash == 4 or flash == 5
-	view.facing_left = facing == LEFT
+	var left := facing == LEFT
+	_prev_pose = view.pose if pose != view.pose and left == view.facing_left else -1
+	_glide_from = _drawn
+	_shown_at = _clock
+	view.tween_from = -1
+	view.facing_left = left
 	view.pose = pose
 
 

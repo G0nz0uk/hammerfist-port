@@ -13,6 +13,9 @@ const STICK_DEAD_ZONE := 0.5
 ## Where the level viewer asked to start (Enter on a screen there).
 static var start_level := 0
 static var start_screen := -1
+## The name YCY in the high scores pokes BNE into $98C1: F3 then also goes on to the
+## next entrance (the game's own skip key). Kept until the game is closed.
+static var cheat_f3 := false
 
 var level: LevelData
 var screen := 0
@@ -26,6 +29,20 @@ var debug_lines := false
 @onready var dev_label: Label = $DevLabel
 @onready var label: Label = $Label
 @onready var lines: Node2D = $Lines
+var foreground := Foreground.new()     # v2: pillars in front of the sprites
+var debris := Debris.new()             # v2: shards of what gets smashed
+var blasts := Blasts.new()             # v2: explosions, in place of the C64's white puffs
+var displays := Displays.new()         # v2: computer screens that show something
+var water := Water.new()               # v2: the ocean outside the windows
+var sky := NightSky.new()                   # v2: night skies
+var shade := Shade.new()               # v2: the scenery's shading patterns blended (O key)
+var ground := Ground.new()             # v2: grass and bare ground outdoors
+var lifts := Lifts.new()               # v2: the lifts drawn anew, sliding smoothly
+var tile_tweens := TileTweens.new()     # v2: in-betweens for the other animated tiles
+var hires := Hires.new()               # v2: finer, smoother scenery (the plant monster)
+var lair := Lair.new()                 # v2: the boss's hall, eyes and glass dome
+var arcs := Arcs.new()                 # v2: electric arcs
+var lights := Lights.new()             # v2: shadows under the sprites, glows over them
 
 
 func _ready() -> void:
@@ -48,7 +65,159 @@ func _ready() -> void:
 	player.status = status
 	player.actors = actors
 	player.state = state
+	lifts.state = state
+	lifts.player = player
 	lines.draw.connect(_draw_lines)
+	add_child(foreground)
+	move_child(foreground, actors.get_index() + 1)
+	foreground.setup(level)
+	add_child(shade)
+	move_child(shade, map.get_index() + 1)
+	add_child(ground)
+	move_child(ground, shade.get_index() + 1)
+	ground.setup(level)
+	shade.setup(level)
+	ground.covers = hires.covers
+	ground.recoloured = state.recoloured
+	state.v2_hires = hires.covers
+	state.v2_plain = shade.fills
+	state.v2_walls = debris.has_walls
+	state.v2_plained = shade.plained_at
+	state.v2_prop = debris.prop_at
+	foreground.atlas = shade.plain_texture
+	add_child(ground.grass)
+	add_child(lifts)
+	move_child(lifts, ground.get_index() + 1)
+	add_child(sky)
+	move_child(sky, lifts.get_index() + 1)
+	sky.setup(level)
+	add_child(hires)
+	move_child(hires, sky.get_index() + 1)
+	hires.setup(level)
+	add_child(tile_tweens)                     # just over the tiles (and Shade)
+	move_child(tile_tweens, shade.get_index() + 1)
+	tile_tweens.hires = hires
+	tile_tweens.setup(level)
+	add_child(lair)
+	move_child(lair, ground.get_index() + 1)
+	add_child(lair.front)
+	move_child(lair.front, hires.get_index() + 1)
+	lair.setup(level)
+	lair.player = player
+	add_child(water)
+	move_child(water, hires.get_index() + 1)
+	add_child(water.frame)
+	move_child(water.frame, water.get_index() + 1)
+	water.setup(level)
+	add_child(displays)
+	move_child(displays, water.get_index() + 1)
+	displays.setup(level, actors.mem)
+	add_child(arcs)
+	move_child(arcs, displays.get_index() + 1)
+	arcs.setup(level)
+	add_child(lights.shadows)
+	move_child(lights.shadows, arcs.get_index() + 1)
+	add_child(debris)
+	move_child(debris, foreground.get_index() + 1)
+	add_child(debris.back)
+	add_child(debris.under)                    # props: over the tiles, under the lifts and
+	# sprites (LevelState's copy of the foreground takes their colours: Debris.prop_at)
+	move_child(debris.under, lifts.get_index())
+	add_child(debris.walls)                    # the walls redrawn (placed under the sprites below)
+	add_child(state.fg_under)
+	add_child(state.fg_copy)                   # the screen copied for LevelState's foreground
+	move_child(debris.back, lights.shadows.get_index() + 1)
+	add_child(lights)
+	move_child(lights, debris.get_index() + 1)
+	add_child(blasts)
+	move_child(blasts, debris.get_index() + 1)
+	blasts.debris = debris
+	debris.blasts = blasts
+	player.blasts = blasts
+	blasts.underwater = water.in_sea
+	# drawn over the sprites, which are at z 1 (z 0 behind the scenery)
+	for n in [foreground, debris, blasts, lights]:
+		n.z_index = 1
+	lights.setup(level, player, actors)
+	add_child(lights.gloom)
+	lights.sky_mask = func() -> Texture2D: return sky.mask
+	# glass: the computer screens, and the windows on the ocean
+	debris.glass = func(p: Vector2) -> bool: return displays.is_glass(p) or water.is_window(p)
+	debris.map = map
+	debris.open_sea = func(p: Vector2) -> bool: return ground.outdoors(p) and water.is_window(p)
+	debris.outdoors = ground.outdoors
+	debris.sea_mask = water.mask
+	debris.electric = func(p: Vector2) -> bool:
+		return displays.is_glass(p) or lights.near_lamp(p, 6) or arcs.near_equipment(p, 10)
+	debris.sparks_only = func(p: Vector2) -> bool:
+		return lights.near_lamp(p, 6) and not displays.is_glass(p) and not arcs.near_equipment(p, 10)
+	actors.debris = debris
+	actors.blasts = blasts
+	var v2_screens: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://v2/screens.json")).get(level.name, {})
+	debris.organic = v2_screens.get("organic", []).map(func(v): return int(v))
+	debris.monsters = v2_screens.get("hires", []).map(func(v): return int(v))
+	debris.level_name = level.name
+	var grime: Dictionary = v2_screens.get("grime", {})
+	for k in grime:                            # behind the monster: map cells
+		var b: Array = grime[k]
+		debris.monster[int(k)] = Rect2(b[0] * 32, b[1] * 32, (b[2] - b[0]) * 32, (b[3] - b[1]) * 32)
+	for k in v2_screens.get("brown_grime", []):  # the whole screen's brown walls (owner)
+		debris.monster[int(k)] = Rect2(0, 0, 320, 160)
+		debris.brown_only.append(int(k))
+	debris.panels = v2_screens.get("panels", []).map(func(v): return int(v))
+	if v2_screens.has("rust"):                 # rusted panel walls (tools/v2/rust_walls.py)
+		var all_made: Dictionary = JSON.parse_string(
+			FileAccess.get_file_as_string("res://v2/rust/rust.json"))
+		var made: Dictionary = all_made.get(level.name, {})
+		var strict: Array = all_made.get("_strict", {}).get(level.name, [])
+		for k in made:
+			debris.rust[int(k)] = [load("res://v2/rust/%s_%s.png" % [level.name, k]), made[k],
+				strict.has(float(k)) or strict.has(int(k))]
+	if FileAccess.file_exists("res://v2/props/props.json"):   # props redrawn (tools/v2/props.py)
+		var drawn: Dictionary = JSON.parse_string(
+			FileAccess.get_file_as_string("res://v2/props/props.json")).get(level.name, {})
+		for k in drawn:
+			debris.props[int(k)] = [load("res://v2/props/%s_%s.png" % [level.name, k]), drawn[k], true]
+	var glows: Dictionary = v2_screens.get("city_glow", {})
+	for k in glows:                            # light pollution from the city on the sky
+		sky.city_glow[int(k)] = glows[k]
+	var nights: Dictionary = v2_screens.get("night", {})
+	for k in nights:                           # night screens: the scenery tinted darker
+		var c: Array = nights[k]
+		lights.night[int(k)] = Color(c[0], c[1], c[2])
+	debris.green_floors = v2_screens.get("green_floors", []).map(func(v): return int(v))
+	var decks: Dictionary = v2_screens.get("floors", {})
+	for k in decks:
+		debris.decks[int(k)] = decks[k]
+	for k in v2_screens.get("weathered", []):    # concrete stained by the weather (owner)
+		debris.monster[int(k)] = Rect2(0, 0, 320, 160)
+		debris.weathered.append(int(k))
+	var burns: Dictionary = v2_screens.get("flammable", {})
+	for k in burns:
+		debris.flammable[int(k)] = burns[k]
+	var machines: Dictionary = v2_screens.get("machinery", {})
+	for k in machines:
+		debris.machinery[int(k)] = machines[k]
+	player.struck.connect(debris.machine_struck)
+	player.shot_at.connect(debris.shot_at)
+	arcs.debris = debris
+	sky.plain = arcs.plain_of
+	arcs.map = map
+	player.struck.connect(arcs.struck)
+	lights.dark = arcs.is_dark
+	lights.not_lamp = arcs.is_arc_tile
+	player.underside = arcs.underside
+	player.wall_struck.connect(func(at: Vector2i):
+		debris.dent(Vector2(at.x - 280, at.y - 51) + Vector2(map.position.x, 0)))
+	player.wall_butted.connect(func(at: Vector2i):
+		var p := Vector2(at.x - 280, at.y - 51) + Vector2(map.position.x, 0)
+		# just under a window's frame: the crack goes on the glass
+		for dy in 12:
+			if water.is_window(p + Vector2(0, dy)):
+				p.y += dy + 3
+				break
+		debris.crack(p))
+	state.tiles_broken.connect(func(changes): debris.burst(map, changes))
 	if start_screen > 0:
 		# from the viewer: in by the screen's first entrance, as Page Up / Page Down do
 		_enter_screen(start_screen)
@@ -66,6 +235,17 @@ func _ready() -> void:
 	Sound.forced_music = false
 	Sound.music("game")
 	_parse_test_args()
+	# v2: the screens and arcs go over LevelState's copy of the C64's foreground pixels
+	# (added deferred, for sprites behind the scenery), or it covers them with the C64's
+	# picture (the tape reels on level 1 screen 1); sprites in front stay above (z 1)
+	(func():
+		# (and the wall's cracks, stains and soot over the windows and screens: glass cracks)
+		for n in [sky, ground.grass, water, water.frame, displays, arcs, debris.back, lair.front, lights.gloom]:
+			n.get_parent().move_child(n, -1)
+		_place_walls()
+		# and the collision lines (F2) and the labels over all of it
+		for n in [lines, $DevLabel, $Label]:
+			n.get_parent().move_child(n, -1)).call_deferred()
 
 
 ## Test mode: `-- --input=<json [[frames, joy], ...]> --trace=<out.json> --start=x,y,facing,char,phase
@@ -73,9 +253,65 @@ func _ready() -> void:
 var _script: Array = []
 var _trace_path := ""
 var _shots := ""
+var _shot_every := 10
+var _smash := []                       # test: [handler arg, frame] - break it then
+var _destroy := []                     # test: [group, frame] - destroy the group then
+var _fire := []                        # test: [x, y, size, frame] - a fire there then
 var _trace: Array = []
 var _frame := 0
 var _kill_at := -1                     # test: every actor dies every this many frames
+var _hurt_at := -1                     # test: every actor takes a blow every this many frames
+var _wreck_all := false                # test: smash everything on the screen at frame 30
+var _goto := []                        # test: [entrance, frame] - go there then (a screen change)
+var _profile := false                  # test: time each part of the frame, print it at the end
+var _prof := {}                        # name -> [total usec, worst usec]
+var _prof_t := 0
+var _prof_frame := 0
+
+
+## --profile: the time since the last mark goes to `name` ("" just starts the clock).
+func _mark(name: String) -> void:
+	if not _profile or _frame < 50:      # (not the first second: loading, the first screen)
+		return
+	var t := Time.get_ticks_usec()
+	if name != "":
+		var e: Array = _prof.get(name, [0, 0, 0])
+		e[0] += t - _prof_t
+		e[1] = maxi(e[1], t - _prof_t)
+		if t - _prof_t > 8000:
+			e[2] += 1                   # frames over 8 ms
+		_prof[name] = e
+	_prof_t = t
+	if name == "":                     # once a frame: the real time between frames, the render
+		if _prof_frame > 0:
+			var e0: Array = _prof.get("(wall)", [0, 0, 0])
+			e0[0] += t - _prof_frame
+			e0[1] = maxi(e0[1], t - _prof_frame)
+			if t - _prof_frame > 25000:
+				e0[2] += 1              # frames late
+			_prof["(wall)"] = e0
+		_prof_frame = t
+		var rid := get_viewport().get_viewport_rid()
+		RenderingServer.viewport_set_measure_render_time(rid, true)
+		for k in [["(render cpu)", RenderingServer.viewport_get_measured_render_time_cpu(rid) * 1000.0],
+				["(render gpu)", RenderingServer.viewport_get_measured_render_time_gpu(rid) * 1000.0]]:
+			var e: Array = _prof.get(k[0], [0, 0, 0])
+			e[0] += int(k[1])
+			e[1] = maxi(e[1], int(k[1]))
+			_prof[k[0]] = e
+
+
+func _print_profile() -> void:
+	var names := _prof.keys()
+	names.sort_custom(func(a, b): return _prof[a][0] > _prof[b][0])
+	var n := maxi(1, _frame - 50)
+	print("profile over %d frames (ms per frame: mean, worst, frames over 8 ms / wall over 25):" % n)
+	for k in names:
+		print("  %-16s %6.2f %6.2f %4d" % [k, _prof[k][0] / 1000.0 / n, _prof[k][1] / 1000.0, _prof[k][2]])
+	print("  draw: %d objects, %d primitives, %d draw calls (last frame)" % [
+		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
 
 
 func _parse_test_args() -> void:
@@ -84,6 +320,7 @@ func _parse_test_args() -> void:
 		match kv[0]:
 			"input":
 				_script = JSON.parse_string(FileAccess.get_file_as_string(kv[1]))
+				seed(1)                        # replays come out the same every run
 			"trace":
 				_trace_path = kv[1]
 			"shots":
@@ -104,6 +341,21 @@ func _parse_test_args() -> void:
 				player.riding = false
 			"debug":
 				debug_lines = true
+			"destroy":
+				_destroy = Array(kv[1].split("@")).map(func(v): return int(v))
+			"smash":
+				_smash = Array(kv[1].split("@")).map(func(v): return int(v))
+			"fire":
+				var fv: PackedStringArray = kv[1].split("@")
+				_fire = Array(fv[0].split(",")).map(func(v): return float(v)) + [int(fv[1])]
+			"water-shades":
+				Water.shades = int(kv[1])
+			"shade-shades":
+				Shade.shades = int(kv[1])
+			"shot-every":
+				_shot_every = maxi(1, int(kv[1]))
+			"smooth":
+				Smooth.enabled = kv[1] != "0"
 			"weapon":
 				player.weapon = int(kv[1])
 			"no-actors":
@@ -111,15 +363,28 @@ func _parse_test_args() -> void:
 			"open-door":
 				state.open_door(int(kv[1]))
 				state.door_timer(int(kv[1]))
+			"energy":
+				player.energy = Array(kv[1].split(",")).map(func(s): return int(s))
+			"score":
+				player.score = int(kv[1])
+				status.shown_score = player.score
 			"kill-at":
 				_kill_at = int(kv[1])
+			"hurt-at":
+				_hurt_at = int(kv[1])
+			"wreck-all":
+				_wreck_all = true
+			"goto":
+				_goto = Array(kv[1].split("@")).map(func(v): return int(v))
+			"profile":
+				_profile = true
 			"poke":
 				var av: PackedStringArray = kv[1].split(",")
 				actors.mem.put(av[0].hex_to_int(), av[1].hex_to_int())
 
 
 func _actor_trace(a: Actors.Actor) -> Variant:
-	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp}
+	return null if a == null else {"x": a.x, "y": a.y, "state": a.state, "hp": a.hp, "face": a.facing, "ai": "%04X" % a.ai_routine, "anim": "%04X" % a.anim, "init": "%04X" % a.init_routine, "rec": "%04X" % a.rec, "pose": "%04X" % a.mem.word(a.anim + a.anim_i), "fr": a.mem.byte(a.mem.word(a.anim + a.anim_i) + 1)}
 
 
 func _scripted_joystick() -> int:
@@ -138,12 +403,30 @@ func _physics_process(_delta: float) -> void:
 		if j < 0:
 			if _trace_path:
 				FileAccess.open(_trace_path, FileAccess.WRITE).store_string(JSON.stringify(_trace))
+			if _profile:
+				_print_profile()
 			get_tree().quit()
 			return
-	if not _end.is_empty():
-		_end_tick()
+	if not _hs.is_empty():
+		_high_scores_tick(j)
 		status.tick()
 		if _shots and _frame % 10 == 0:
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
+		_frame += 1
+		return
+	if not _end.is_empty():
+		_end_tick(j)
+		status.tick()
+		if _shots and _frame % _shot_every == 0:
+			# no waiting for the draw: a hidden window never draws, which would stall the replay
+			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
+		_frame += 1
+		return
+	if _dying != -1:
+		_death_tick()
+		status.tick()
+		if _shots and _frame % 4 == 0:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
 		_frame += 1
@@ -152,10 +435,66 @@ func _physics_process(_delta: float) -> void:
 		for a in actors.actors:
 			if a and a.state & 0x80 == 0 and a.hp != 0xFF:
 				actors._hurt(a, 0x3F, Rect2i())
+	if _hurt_at > 0 and _frame % _hurt_at == _hurt_at - 1:
+		for a in actors.actors:
+			if a and a.state & 0x80 == 0 and a.hp != 0xFF:
+				actors._hurt(a, 1, Rect2i(a.left, a.top + 4, 6, 6))
+	_mark("")
 	player.tick(j)
+	_mark("player.tick")
 	actors.tick()
+	_mark("actors.tick")
 	state.tick()
+	_mark("state.tick")
 	status.tick()
+	_mark("status.tick")
+	foreground.sync(map)
+	_mark("foreground.sync")
+	debris.floors = level.screen(screen).walls.floors   # live: doors and lifts move them
+	debris.field = Rect2(map.position, Vector2(320, 160))
+	debris.sea_origin = water.global_position
+	debris.tick()
+	_mark("debris.tick")
+	blasts.tick()
+	_mark("blasts.tick")
+	shade.tick(map, screen)
+	_mark("shade.tick")
+	lifts.tick(map)
+	_mark("lifts.tick")
+	ground.tick(map, screen)
+	_mark("ground.tick")
+	sky.tick(map, screen)
+	_mark("sky.tick")
+	hires.tick(map, screen)
+	_mark("hires.tick")
+	tile_tweens.tick(map, screen)
+	_mark("tile_tweens.tick")
+	water.tick(map, screen)
+	_mark("water.tick")
+	displays.floors = debris.floors
+	displays.tick(map)
+	_mark("displays.tick")
+	lair.tick(map, screen)
+	_mark("lair.tick")
+	arcs.tick(map, screen)
+	_mark("arcs.tick")
+	lights.floors = debris.floors
+	lights.tick(map, screen)
+	_mark("lights.tick")
+	if not _destroy.is_empty() and _frame == _destroy[1]:
+		state.destroy_group(_destroy[0])
+	if not _goto.is_empty() and _frame == _goto[1]:
+		player.action = Player.Act.NONE
+		player.riding = false
+		_go_to_entrance(_goto[0])
+	if _frame == 30 and _wreck_all:            # test: every group on the screen smashed
+		for g in 8:
+			state.destroy_group(g)
+	if not _fire.is_empty() and _frame == _fire[3]:
+		debris.ignite(Vector2(_fire[0], _fire[1]), _fire[2])
+	if not _smash.is_empty() and _frame == _smash[1]:
+		for k in 8:                        # hit it until it breaks
+			state._breakable(_smash[0], 0xFF)
 	if not _script.is_empty():
 		_trace.append({"f": _frame, "in": j, "x": player.x, "y": player.y, "pose": player.view.pose,
 			"act": player.action, "st": player.step, "face": player.facing, "ph": player.phase,
@@ -164,8 +503,8 @@ func _physics_process(_delta: float) -> void:
 			"doors": range(state.first_door, state.end_door).map(func(i): return actors.mem.byte(0x1240 + i)),
 			"energy": player.energy.duplicate(),
 			"actors": actors.actors.map(_actor_trace)})
-		if _shots and _frame % 10 == 0:
-			await RenderingServer.frame_post_draw
+		if _shots and _frame % _shot_every == 0:
+			# no waiting for the draw: a hidden window never draws, which would stall the replay
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
 	_frame += 1
 	label.text = "%s screen %d  x %d y %d  pose %d  %s  progress %d" % [level.name, screen + 1,
@@ -173,6 +512,33 @@ func _physics_process(_delta: float) -> void:
 		"Hammerfist" if player.character == Player.HAMMERFIST else "Metalisis",
 		actors.mem.byte(0x0194 + screen)]
 	label.visible = debug_lines
+
+
+## v2: the walls redrawn (Debris.walls: rust, panels, grime, tread) go just under the
+## sprites: over the scenery, but under a sprite behind the scenery in one of the screen's
+## boxes, which only LevelState's copy of the C64's foreground covers (on top, they hid the
+## player in level 4 screen 2's cage). On those screens Ground's grass layer (the C64's
+## foreground colours drawn in front of the sprites) and a full copy of the foreground go
+## under the walls, as they were under them before (order: grass, fg_under, walls, player);
+## on Ground.slots screens the grass goes over the walls instead, all its metal (the panels'
+## slots over the rust: owner). Elsewhere grass stays over the sprites.
+func _place_walls() -> void:
+	var walls := debris.has_walls(screen)
+	var slots := walls and screen in ground.slots
+	(ground.grass.material as ShaderMaterial).set_shader_parameter("all_metal", slots)
+	# (each taken out first: move_child counts the index after taking it out, so moving
+	# one already just under the player put it over the player on the next screen)
+	# (fg_copy last: the screen copied just before the sprites, everything else in it)
+	var order: Array = [state.fg_under, debris.walls, state.fg_copy]
+	if walls:
+		order = [state.fg_under, debris.walls, ground.grass, state.fg_copy] if slots \
+			else [ground.grass, state.fg_under, debris.walls, state.fg_copy]
+	for n in order:
+		move_child(n, -1)
+		move_child(n, player.get_index())
+	if not walls:
+		move_child(ground.grass, -1)
+		move_child(ground.grass, sky.get_index() + 1)
 
 
 ## Current input as a $DC00 joystick byte (bits clear while pressed).
@@ -191,8 +557,7 @@ func _joystick() -> int:
 	var fire := _key(KEY_SPACE) or _key(KEY_CTRL) or _key(KEY_Z)
 	if any_pad:
 		for pad in Input.get_connected_joypads():
-			fire = fire or Input.is_joy_button_pressed(pad, JOY_BUTTON_A) \
-					or Input.is_joy_button_pressed(pad, JOY_BUTTON_X)
+			fire = fire or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)   # A only
 			var ax := Input.get_joy_axis(pad, JOY_AXIS_LEFT_X)
 			var ay := Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y)
 			if ax < -STICK_DEAD_ZONE: j &= ~Player.JLEFT
@@ -211,6 +576,11 @@ func _key(k: Key) -> bool:
 func _enter_screen(n: int) -> void:
 	screen = n
 	level.fill(map, n)
+	debris.clear()
+	blasts.clear()
+	debris.screen = n
+	if debris.walls.is_inside_tree():
+		_place_walls()
 	state.enter_screen(n)
 	player.screen = level.screen(n)
 	actors.enter_screen(n)
@@ -262,23 +632,64 @@ func _level_done() -> void:
 			_end.chars.append([cell, code, line[0]])
 			cell += 1
 		_end.chars.append([-1, 0, 0])           # the terminator waits too
+	var last := start_level + 1 >= LevelData.names().size()
+	Sound.forced_music = true               # $13B3 | 1
+	# $8740: tune 3, the end of a level; the game's last screen has tune 2
+	Sound.music("game" if last else "level_end")
+	player.add_score(1000)                  # $178F: A = 0, Y = $10
+	if last:
+		# $A0DD: first Hammerfist and Metalisis part, on the screen as it is
+		_end.parting = 0
+		for n in [actors, lines, player.shot_view]:
+			n.visible = false
+		player.view.visible = true
+	else:
+		_clear_play_area()
+
+
+## $1FDC: sprites off and the play area cleared for the closing lines.
+func _clear_play_area() -> void:
 	for n in [map, player, actors, state, lines]:
 		n.visible = false
 	var back := ColorRect.new()
 	back.color = C64Sprites.PALETTE[0]
 	back.position = Vector2(0, 40)
 	back.size = Vector2(320, 160)
+	back.z_index = 2                        # v2: over the foreground, debris and lights
 	add_child(back)
 	_end.node = back
-	player.add_score(1000)                  # $178F: A = 0, Y = $10
-	Sound.forced_music = true               # $13B3 | 1
-	# $8740: tune 3, the end of a level; the game's last screen has tune 2
-	Sound.music("game" if start_level + 1 >= LevelData.names().size() else "level_end")
+
+
+## $A0DD / $A109: the player sprite shows Hammerfist and Metalisis by turns, 4 frames
+## each, standing apart (so both are seen); after 200 frames tune 1 plays, and they
+## stay until fire is pressed ($4D bit 4, set by a press).
+const PART_X := [0x135, 0x221]          # $A12B / $A12D
+const PART_Y := 0x71                    # $A12F
+const PART_POSE := [0x36, 0x15]         # $A131
+const PART_FRAMES := 200                # $13DD = $C8
+
+
+func _parting_tick(fire: bool) -> void:
+	var i: int = (_end.clock >> 2) & 1
+	player.x = PART_X[i]
+	player.y = PART_Y
+	player.position = Vector2(player.x - 280, player.y - 51)
+	player.view.pose = PART_POSE[i]
+	_end.parting += 1
+	if _end.parting == PART_FRAMES:
+		Sound.music("title")                # $8785: A = 1
+		_end.fire_down = fire               # a press counts, not a held button
+	elif _end.parting > PART_FRAMES:
+		if fire and not _end.fire_down:
+			_end.erase("parting")
+			_clear_play_area()
+		_end.fire_down = fire
 
 
 ## The closing lines in the level's code: after JSR $1FDC (sprites off, screen cleared),
-## LDA #colour / JSR $1CF0 / screen offset / text / 0, as many as there are.
-func _closing_lines() -> Array:
+## LDA #colour / JSR $1CF0 / screen offset / text / 0, as many as there are. GAME OVER
+## ($A06F) is the block followed by LDX #$64.
+func _closing_lines(game_over := false) -> Array:
 	var b: PackedByteArray = actors.mem.bytes
 	var i := 0x3400
 	while true:
@@ -293,24 +704,20 @@ func _closing_lines() -> Array:
 			var codes := []
 			var e := a + 7
 			while b[e] != 0:
-				codes.append(_screen_code(b[e]))
+				codes.append(HighScores.screen_code(b[e]))
 				e += 1
 			out.append([b[a + 1], b[a + 5] | b[a + 6] << 8, codes])
 			a = e + 1
-		if not out.is_empty():
+		if not out.is_empty() and game_over == (b[a] == 0xA2 and b[a + 1] == 0x64):
 			return out
 	return []
 
 
-## $1D26: text bytes to the title character set's codes.
-func _screen_code(c: int) -> int:
-	if c == 0x20:
-		return 0
-	return (c + (0xCA if c >= 0x40 else 0xD1)) & 0xFF
-
-
-func _end_tick() -> void:
+func _end_tick(joy: int) -> void:
 	_end.clock += 1
+	if _end.has("parting"):
+		_parting_tick(joy & Player.FIRE == 0)
+		return
 	if _end.typed < _end.chars.size():
 		if _end.clock % TYPE_FRAMES == 0:
 			var c: Array = _end.chars[_end.typed]
@@ -319,27 +726,18 @@ func _end_tick() -> void:
 				var sp := Sprite2D.new()
 				sp.centered = false
 				sp.position = Vector2((c[0] % 40) * 8, (c[0] / 40) * 8)
-				sp.texture = _title_char(c[1], c[2])
+				sp.texture = HighScores.char_texture(actors.mem, c[1], c[2])
 				_end.node.add_child(sp)
 		return
 	if _end.hold < 0:
 		status.shown_score = player.score      # $1731 in a tight loop: it catches up at once
 		_end.hold = 0
 	_end.hold += 1
-	if _end.hold >= END_HOLD:
+	if _end.has("game_over"):
+		if _end.hold >= GAME_OVER_HOLD:
+			_high_scores()
+	elif _end.hold >= END_HOLD:
 		_next_level()
-
-
-## A character of the title / status bar set ($2000), hires in `colour` on black.
-func _title_char(code: int, colour: int) -> Texture2D:
-	var img := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
-	var b: PackedByteArray = actors.mem.bytes
-	for y in 8:
-		var bits := b[0x2000 + code * 8 + y]
-		for x in 8:
-			if (bits >> (7 - x)) & 1:
-				img.set_pixel(x, y, C64Sprites.PALETTE[colour & 15])
-	return ImageTexture.create_from_image(img)
 
 
 ## On to the next file, as "NOW LOADING" does.
@@ -349,13 +747,149 @@ func _next_level() -> void:
 		start_screen = -1
 		get_tree().reload_current_scene.call_deferred()
 	else:
-		start_level = 0                        # the game is won (its closing text is to do)
+		_high_scores()                         # the game is won (level 4: JMP $8204)
+
+
+## $8204 (level 1 $81FE): after GAME OVER or the game's end. A score that beats an entry
+## of the table goes in ($8206) and is named: "O.K." and "MAKE YOUR MARK..." typed,
+## the table under "HIGHEST SCORES" ($A358), then three letters, each starting where
+## the last one was left: up / left the letter before, down / right the one after
+## (A-Z and the dot, round), fire the next letter ($82CE, a step every 2 frames; up
+## and down repeat while held, $82E3). The table then shows 32 steps (fire cuts it
+## short) and the title comes back ($651B). The name YCY wakes up F3's skip ($8337).
+const HS_TEXTS := [[0x151, "O[K[", 1], [0x19C, "MAKE YOUR MARK[[[", 1], HighScores.HEADING]
+const HS_SHOW := 32                     # $8348: LDA #$20
+var _hs := {}
+var _hs_view: Node2D
+
+
+func _high_scores() -> void:
+	start_level = 0
+	var row := HighScores.insert(player.score)
+	if row < 0:
 		get_tree().change_scene_to_file.call_deferred(TITLE_SCENE)
+		return
+	Sound.forced_music = true               # $13B3 | 1
+	for c in _end.node.get_children():      # $17FB: everything under the status bar
+		c.queue_free()
+	_hs = {"row": row, "typed": 0, "clock": 0, "wait": 0, "n": -1, "pos": 0,
+		"letter": 0x41, "edges": 0, "last": 0xFF, "show": -1}
+	_hs_view = Node2D.new()
+	_hs_view.z_index = 2
+	add_child(_hs_view)
+	_hs_view.draw.connect(_draw_high_scores)
+
+
+func _high_scores_tick(joy: int) -> void:
+	_hs.clock += 1
+	_hs.edges |= ~joy & (joy ^ _hs.last) & 0x1F   # $676C: presses
+	_hs.last = joy
+	var chars := 0
+	for t in HS_TEXTS:
+		chars += t[1].length() + 1             # $1CF0 waits on the end byte too
+	if _hs.typed < chars:
+		if _hs.clock % TYPE_FRAMES == 0:
+			_hs.typed += 1
+			_hs_view.queue_redraw()
+		return
+	_hs.wait -= 1
+	if _hs.wait > 0:
+		return
+	_hs.wait = 2                            # $1E40 with A = 2
+	var e: int = _hs.edges
+	_hs.edges = 0
+	if _hs.show >= 0:
+		_hs.show -= 1
+		if _hs.show == 0 or e & Player.FIRE:
+			get_tree().change_scene_to_file.call_deferred(TITLE_SCENE)
+			return
+	elif _hs.n >= 0:
+		if e == 0:
+			_hs.last |= Player.UP | Player.DOWN    # $82E3: held up / down count again
+		if e & (Player.UP | Player.JLEFT):
+			_hs.letter -= 1
+			if _hs.letter < 0x41:
+				_hs.letter += 0x1B
+		if e & (Player.DOWN | Player.JRIGHT):
+			_hs.letter += 1
+			if _hs.letter >= 0x5C:
+				_hs.letter -= 0x1B
+		if e & Player.FIRE:
+			_hs.pos += 1
+		if _hs.pos == 3:
+			if HighScores.table[_hs.row][1] == "YCY":
+				cheat_f3 = true
+			_hs.row = -1                       # $3201,X = 0: the line stops flashing
+			_hs.show = HS_SHOW
+			_hs.n = -1                         # $A379: $33 = 0
+	if _hs.show < 0 and _hs.n >= 0:
+		var entry: Array = HighScores.table[_hs.row]
+		var name: String = entry[1]
+		entry[1] = name.substr(0, _hs.pos) + char(_hs.letter) + name.substr(_hs.pos + 1)
+	_hs.n += 1
+	_hs_view.queue_redraw()
+
+
+func _draw_high_scores() -> void:
+	var left: int = _hs.typed
+	for t in HS_TEXTS:
+		HighScores.draw_text(_hs_view, actors.mem, t[0], t[1], t[2], left)
+		left -= t[1].length() + 1
+	if _hs.n >= 0:
+		HighScores.draw_table(_hs_view, actors.mem, _hs.n, _hs.row)
+
+
+## $98C3 (with the YCY poke): on to the next entrance, round to 0 before the level's
+## last exit (the CMP # there), then F3's fists as always.
+func _cheat_skip() -> void:
+	var b := actors.mem.bytes
+	var pat := PackedByteArray([0xA9, 0x43, 0xDD, 0x1B, 0x32, 0xD0, 0x05, 0xA9, 0xD0, 0x8D])
+	var i := b.find(pat[0])
+	while i >= 0 and b.slice(i, i + pat.size()) != pat:
+		i = b.find(pat[0], i + 1)
+	if i < 0:
+		return
+	var n := state.entrance + 1
+	if n >= b[(b[i + 10] | b[i + 11] << 8) + 8]:
+		n = 0
+	player.action = Player.Act.NONE
+	player.riding = false
+	_go_to_entrance(n)
+
+
+## v2's colour looks, the O key: [ocean colours, shading colours, note]. The second (a
+## pixelated ocean with blended shading, the owner's pick of 2026-10-28) is the default.
+## 128 and 256 keep the ocean at 64 (more would be a smooth gradient, no pixels left).
+const LOOKS := [[6, 6, "C64 SHADING"], [6, 32, ""], [32, 32, "32 COLOURS"], [64, 64, "64 COLOURS"],
+	[64, 128, "128 COLOURS"], [64, 256, "256 COLOURS"]]
+var _look := 1
 
 
 ## A small corner note while a dev option is on.
+## The pad's two shoulder buttons together (L1 + R1): unlimited energy, as F9.
+func _both_shoulders(event: InputEventJoypadButton) -> bool:
+	match event.button_index:
+		JOY_BUTTON_LEFT_SHOULDER:
+			return Input.is_joy_button_pressed(event.device, JOY_BUTTON_RIGHT_SHOULDER)
+		JOY_BUTTON_RIGHT_SHOULDER:
+			return Input.is_joy_button_pressed(event.device, JOY_BUTTON_LEFT_SHOULDER)
+	return false
+
+
+## Dev on the pad: Select held and `button` pressed.
+func _pad_skip(event: InputEvent, button: JoyButton) -> bool:
+	return event is InputEventJoypadButton and event.pressed and event.button_index == button 		and Input.is_joy_button_pressed(event.device, JOY_BUTTON_BACK)
+
+
 func _show_dev_flags() -> void:
-	dev_label.text = "UNLIMITED ENERGY AND AMMO" if Player.unlimited_energy else ""
+	var flags := []
+	if Player.unlimited_energy:
+		flags.append("UNLIMITED ENERGY AND AMMO - F9 / L1+R1")
+	if not Smooth.enabled:
+		flags.append("C64 LOOK - F6 / Y FOR V2")              # all of v2's look is off
+	elif _look != 1:
+		flags.append(LOOKS[_look][2] + " - O")
+	dev_label.text = "  ".join(flags)
 
 
 func _on_exit(entrance: int) -> void:
@@ -366,10 +900,42 @@ func _on_exit(entrance: int) -> void:
 	player.step = keep_step
 
 
-## Both characters are spent: start the level again (game over comes with the status bar).
+## $8167: both characters are spent. Play stops; the player sinks a line a frame while
+## the figure is wiped from the feet up (row $33, 42 down to 0), the outline flashing
+## ($8356) and effect $0E sounding each line. Once the score has caught up, GAME OVER
+## ($A06F) is typed and held 100 frames, then the high scores.
+const DEATH_FLASH := [0, 0, 0x0B, 0x0C, 0x0F, 0x0C, 0x0B, 0]
+const GAME_OVER_HOLD := 100             # $A083: LDX #$64
+var _dying := -1                        # $33
+
+
 func _on_out_of_energy() -> void:
-	start_screen = -1
-	get_tree().reload_current_scene.call_deferred()
+	if _dying < 0 and _end.is_empty():
+		_dying = 2 * PlayerSprite.FRAME_H + 1   # (the rest of this frame's update still runs)
+
+
+func _death_tick() -> void:
+	if _dying > 2 * PlayerSprite.FRAME_H:
+		_dying -= 1
+		player.stand_to_die()
+	if _dying >= 0:
+		Sound.effect(Sound.SIREN)
+		player.view.cut = _dying
+		player.y += 1                      # INC $0315 / $0316
+		player.position.y += 1
+		player.view.outline_colour = DEATH_FLASH[_dying & 7]
+		_dying -= 1
+		if _dying < 0:
+			_dying = -2                        # wiped: wait for the score
+	elif status.shown_score == player.score:   # $81E4: the score counter catches up
+		_end = {"chars": [], "typed": 0, "clock": 0, "hold": -1, "game_over": true}
+		for line in _closing_lines(true):
+			var cell: int = line[1]
+			for code in line[2]:
+				_end.chars.append([cell, code, line[0]])
+				cell += 1
+			_end.chars.append([-1, 0, 0])
+		_clear_play_area()
 
 
 ## Collision lines in screen pixels: walls red/orange, floors green, ceilings blue, exits yellow.
@@ -398,7 +964,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F2:
 		debug_lines = not debug_lines
 		lines.queue_redraw()
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_F9:
+	elif (event is InputEventKey and event.pressed and event.keycode == KEY_F6) \
+			or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y):
+		Smooth.enabled = not Smooth.enabled    # v2: its whole look on / off (F6, or the pad's Y)
+		_show_dev_flags()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_O:
+		# v2: the ocean and the scenery's shading in 6, 32 or 64 colours, to compare
+		_look = (_look + 1) % LOOKS.size()
+		Water.shades = LOOKS[_look][0]
+		Shade.shades = LOOKS[_look][1]
+		_show_dev_flags()
+	elif (event is InputEventKey and event.pressed and event.keycode == KEY_F9) \
+			or (event is InputEventJoypadButton and event.pressed and _both_shoulders(event)):
 		Player.unlimited_energy = not Player.unlimited_energy
 		if Player.unlimited_energy:
 			player.ammo = 99
@@ -406,12 +983,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		_show_dev_flags()
 	elif event is InputEventKey and event.pressed and event.keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
 		_skip_screen(1 if event.keycode == KEY_PAGEDOWN else -1)
+	elif _pad_skip(event, JOY_BUTTON_DPAD_RIGHT) or _pad_skip(event, JOY_BUTTON_DPAD_LEFT):
+		# the pad: hold Select (the Deck's View button) and press left / right on the
+		# D-pad: the previous / next screen, as Page Up / Page Down
+		_skip_screen(1 if event.button_index == JOY_BUTTON_DPAD_RIGHT else -1)
+	elif (event is InputEventKey and event.pressed and event.keycode == KEY_END) 			or _pad_skip(event, JOY_BUTTON_START):
+		_level_done()                          # dev: Select + Start (or End): the level is over
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		state.add_progress(0xFF)               # dev: as if everything here were smashed
 	elif event is InputEventKey and event.pressed:
 		# the C64 keys ($98A6): F3 fists, F7 gun, F5 power punch
 		match event.keycode:
 			KEY_F3:
+				if cheat_f3:
+					_cheat_skip()
 				player.weapon = 0
 			KEY_F7:
 				player.weapon = 1

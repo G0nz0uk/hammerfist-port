@@ -9,6 +9,8 @@ extends Node2D
 ## The node draws the door characters (rows 5-24 of the C64 screen).
 
 signal level_complete
+## v2: map tiles swapped because something broke: [cell, old atlas coords, new ones].
+signal tiles_broken(changes: Array)
 
 const WALL_KINDS := ["left", "right", "floors", "ceilings"]
 const SPEED_DOORS := 5          # doors move every 5 frames ($B5E4)
@@ -31,6 +33,19 @@ var _textures := {}
 var _fg := Sprite2D.new()
 var _fg_image := Image.create_empty(320, 160, false, Image.FORMAT_RGBA8)
 var _fg_dirty := {}             # char cells to redraw in it
+var _fg_fine := ShaderMaterial.new()
+## v2: on screens whose walls are redrawn (Debris.walls: rust, panels, grime, tread, under
+## the sprites), _fg (the C64's foreground pixels) is not drawn in the C64's colours but
+## with a copy of the screen made just before the sprites (fg_copy, which Game places):
+## where the C64 puts a sprite behind the scenery it shows the very wall drawn round it
+## (same texture, same light), and everywhere else it repaints what is already there.
+## Elsewhere it is drawn in the C64's colours over all of its boxes, as it always was.
+var _fg_clip := Node2D.new()
+var fg_copy := BackBufferCopy.new()
+var _fg_cover := ShaderMaterial.new()
+## ...and a full copy of it under the redrawn walls (Game places it), so away from the
+## sprites the screen is drawn as before: the walls over the C64's foreground.
+var fg_under := Sprite2D.new()
 var _door_clock := 0
 var ending := 0                 # $13DC: the level's closing explosions so far (0: not ending)
 var level_over := false         # $13DB / $3E: on to the next level
@@ -53,8 +68,18 @@ func setup(level_data: LevelData, memory: Memory, the_player: Player, the_actors
 	actors = the_actors
 	_map = map
 	_fg.centered = false
+	_fg_fine.shader = Shader.new()               # v2: in the game's own pixels, like the rest
+	_fg_fine.shader.code = Shade.FOREGROUND
 	_fg.position = Vector2(0, 40)
-	map.get_parent().add_child.call_deferred(_fg)     # after the player and the actors
+	_fg_clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	_fg_clip.draw.connect(_draw_fg_clip)
+	_fg_clip.add_child(_fg)
+	_fg_cover.shader = Shader.new()
+	_fg_cover.shader.code = Shade.foreground_cover()
+	fg_copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	fg_under.centered = false
+	fg_under.position = _fg.position
+	map.get_parent().add_child.call_deferred(_fg_clip)     # after the player and the actors
 	_find_tables()
 	_level_init()
 
@@ -206,7 +231,7 @@ func destroy_group(g: int) -> int:
 			if mem.byte(0x0100 + int(o.flag)) == 0:
 				fresh += 1
 			mem.put(0x0100 + int(o.flag), 0xFF)
-	draw_overrides()
+	draw_overrides(true)
 	return fresh
 
 
@@ -215,10 +240,19 @@ func _group_of(o: Dictionary) -> int:
 
 
 ## Map tiles of destroyed groups (the screen draw at $C68A does the same).
-func draw_overrides() -> void:
+## `broken`: the tiles change because something was just smashed (v2: tiles_broken).
+func draw_overrides(broken := false) -> void:
+	var changes := []
 	for o in level.screen(screen).tile_overrides:
 		if mem.byte(0x0100 + int(o.flag)):
-			_put_tile(Vector2i(int(o.col), int(o.row)), int(o.tile))
+			var cell := Vector2i(int(o.col), int(o.row))
+			var now := level.atlas_coords(int(o.tile))
+			var was := _map.get_cell_atlas_coords(cell)
+			if broken and was != now and was != Vector2i(-1, -1):
+				changes.append([cell, was, now])
+			_put_tile(cell, int(o.tile))
+	if not changes.is_empty():
+		tiles_broken.emit(changes)
 
 
 # --- screens ---
@@ -274,15 +308,39 @@ func _put_tile(at: Vector2i, tile: int) -> void:
 			_fg_dirty[cell + r * 40 + c] = true
 
 
+## Without the v2 walls _fg_clip shows all of _fg (it only clips: CLIP_CHILDREN_ONLY).
+func _draw_fg_clip() -> void:
+	if not (Smooth.enabled and v2_walls.call(screen)):
+		_fg_clip.draw_rect(Rect2(0, 0, 320, 200), Color.WHITE)
+
+
 func _fg_update() -> void:
+	var cover: bool = Smooth.enabled and v2_walls.call(screen)
+	var fine: ShaderMaterial = _fg_fine if Smooth.enabled and Shade.shades > 6 else null
+	_fg.material = _fg_cover if cover else fine
 	_fg.visible = not level.screen(screen).boxes.is_empty()
+	# (a canvas group can't read the screen copy: on those screens _fg_clip only passes it on)
+	_fg_clip.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED if cover else CanvasItem.CLIP_CHILDREN_ONLY
+	_fg_clip.queue_redraw()
+	fg_copy.visible = cover
+	fg_under.material = fine
+	fg_under.visible = _fg.visible and Smooth.enabled and v2_walls.call(screen)
 	if not _fg.visible or _fg_dirty.is_empty():
 		return
 	var s := level.screen(screen)
+	# v2: a screen whose spots are made plain keeps the foreground only where a sprite can
+	# go behind it (the boxes), so the spots don't come back over the rest of the wall
+	var clip: Array[Rect2i] = []
+	if v2_plain.call(screen):
+		for b in s.boxes:
+			clip.append(Rect2i(Vector2i(int(b.x[0]) * 2 - 24, int(b.y[0]) - 91),
+				Vector2i((int(b.x[1]) - int(b.x[0])) * 2 + 48, int(b.y[1]) - int(b.y[0]) + 42)))
 	var charset: PackedByteArray = level.charset(int(s.gfx_set))
 	var pal := C64Sprites.PALETTE
 	var clear := Color(0, 0, 0, 0)
 	for cell: int in _fg_dirty:
+		if cell < 200 or cell >= 1000:
+			continue                            # (a lift's shaft can run on past the bottom)
 		var v: Array = _char_at(cell)
 		var code := int(v[0])
 		var colour := int(v[1]) & 15
@@ -292,18 +350,33 @@ func _fg_update() -> void:
 			var bits := charset[code * 8 + y]
 			for px in 8:
 				var c := clear
-				if colour & 8:
+				var hidden := not clip.is_empty()
+				for r in clip:
+					if r.has_point(Vector2i(ox + px, oy + y)):
+						hidden = false
+				if hidden:
+					pass
+				elif Smooth.enabled and (v2_lift_cells.has(cell) 						or v2_hires.call(screen, Vector2i((cell % 40) / 4, (cell / 40 - 5) / 4))):
+					pass                            # v2: Lifts / Hires draws it
+				elif colour & 8:
 					var b := (bits >> (6 - (px & 6))) & 3
 					if b >= 2:
 						c = pal[int(s.colours[2]) if b == 2 else colour & 7]
 				elif (bits >> (7 - px)) & 1:
 					c = pal[colour]
+				if c.a > 0.0 and Smooth.enabled and not _chars.has(cell) 						and v2_plained.call(_map, Vector2i(ox + px, oy + y)):
+					c = clear                           # v2: a wall's dot, taken out
+				if c.a > 0.0 and Smooth.enabled:
+					var pc: Color = v2_prop.call(screen, Vector2i(ox + px, oy + y))
+					if pc.a > 0.0:
+						c = pc                              # v2: the prop redrawn there
 				_fg_image.set_pixel(ox + px, oy + y, c)
 	_fg_dirty.clear()
 	if _fg.texture:
 		(_fg.texture as ImageTexture).update(_fg_image)
 	else:
 		_fg.texture = ImageTexture.create_from_image(_fg_image)
+		fg_under.texture = _fg.texture
 
 
 ## The screen routines (on_enter / on_update in level.json).
@@ -694,6 +767,22 @@ func terminal_door(param: int) -> bool:
 ## Standing on one sends it down with Hammerfist and up with Metalisis.
 
 var _lift_clock := 0            # $13BA
+## v2: the cells of the lifts and their shafts on this screen (they are drawn by Lifts,
+## sliding smoothly, so the C64's characters there are hidden).
+var v2_lift_cells := {}
+## v2: whether Hires redraws a map cell on this screen (screen, 32-pixel cell): its
+## foreground isn't drawn over it, or it would hide the in-between frames.
+var v2_hires := func(_s: int, _c: Vector2i) -> bool: return false
+## v2: whether Shade makes this screen's spotty walls plain (screen) -> bool: the
+## foreground isn't drawn then, its spots are in it.
+var v2_plain := func(_s: int) -> bool: return false
+## v2: does the screen have its walls redrawn (Debris.has_walls)? There _fg shows only over
+## the sprites (_draw_fg_clip).
+var v2_walls := func(_s: int) -> bool: return false
+var v2_plained := func(_m: TileMapLayer, _p: Vector2i) -> bool: return false   # Shade.plained_at
+## v2: a prop's colour at a map pixel (Debris.prop_at; clear where there is none), so a
+## sprite behind the scenery goes behind the redrawn crates and bricks, not the C64's
+var v2_prop := func(_s: int, _p: Vector2i) -> Color: return Color(0, 0, 0, 0)
 
 
 func _lifts() -> Array[int]:
@@ -707,6 +796,12 @@ func _lifts() -> Array[int]:
 ## $B24B (screen entry): each lift and its shaft below.
 func _lifts_enter() -> void:
 	_lift_clock = clock
+	v2_lift_cells.clear()
+	for l in v2_lifts():
+		var r: Rect2i = l.cells
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				v2_lift_cells[y * 40 + x] = true
 	for e in _lifts():
 		var cell := _lift_draw(e)
 		var p := mem.byte(e + 6) & 0xFE
@@ -734,6 +829,41 @@ func _lift_draw(e: int) -> int:
 		src += w
 		cell += 40
 	return cell
+
+
+## v2: this screen's lifts, in map pixels: x, width, top (of the lift, now), highest and
+## lowest top, the shaft's bottom, whether the player rides it, and its cells (Rect2i,
+## in screen cells: columns, and rows from its highest top to the shaft's bottom).
+func v2_lifts() -> Array:
+	var out := []
+	for e in _lifts():
+		var at := mem.word(e + 8) - 0x0400
+		if at < 0 or at >= 1000:
+			continue                    # off the screen's memory (level 4 screen 3's $6CB5, at
+			# $0800): the C64 never shows it; drawn, its housing poked up through the floor
+		var col := at % 40
+		var row := at / 40
+		var top_of := func(pos: int) -> int: return (row + (pos >> 1) - 5) * 8 + (pos & 1) * 4
+		var hi := mem.byte(e + 1)
+		var p := hi & 0xFE
+		var rows := 0
+		while p + 2 < mem.byte(e + 2):
+			p += 2
+			rows += 1
+		var last := mini(row + (hi >> 1) + 4 + rows, 25)
+		out.append({"x": col * 8, "w": t.lift_width * 8, "y": top_of.call(mem.byte(e + 6)),
+			"high": top_of.call(hi), "low": top_of.call(mem.byte(e + 2)),
+			"bottom": (last - 5) * 8, "ridden": _on_lift(e) & 1 == 1,
+			"cells": Rect2i(col, row + (hi >> 1), t.lift_width, last - row - (hi >> 1))})
+	return out
+
+
+## v2: F6 switched: show or hide the C64's lift characters.
+func v2_lifts_refresh() -> void:
+	for cell in v2_lift_cells:
+		if _overlay.has(cell):
+			_overlay[cell].visible = not Smooth.enabled
+		_fg_dirty[cell] = true
 
 
 ## $7FFE: bit 0 when the player stands on the lift's floor, bit 1 on another floor.
@@ -972,6 +1102,19 @@ func _doors_redraw() -> void:
 		refresh_walls()
 
 
+## v2: the characters drawn over the map tile `tile` (doors, level 2's tank in its colour
+## RAM colours; not the lifts, which v2 draws anew), as [cell, char, colour]: Ground
+## leaves them out, so its grass doesn't cover the tank's blue.
+func recoloured(tile: Vector2i) -> Array:
+	var out := []
+	for r in 4:
+		for c in 4:
+			var cell := (tile.y * 4 + r + 5) * 40 + tile.x * 4 + c
+			if _chars.has(cell) and not v2_lift_cells.has(cell):
+				out.append([cell, _chars[cell][0], _chars[cell][1]])
+	return out
+
+
 ## The character at a screen cell: a door's, or the map's.
 func _char_at(cell: int) -> Array:
 	if _chars.has(cell):
@@ -997,6 +1140,7 @@ func _set_char(cell: int, value: Array) -> void:
 		add_child(sp)
 		_overlay[cell] = sp
 	_overlay[cell].texture = _char_texture(int(value[0]), int(value[1]) & 15)
+	_overlay[cell].visible = not (Smooth.enabled and v2_lift_cells.has(cell))
 
 
 func _char_texture(code: int, colour: int) -> Texture2D:
@@ -1124,5 +1268,6 @@ func _level4_update() -> void:
 				else:
 					ending = 1
 	if _final:
-		# $A0DD: the player flickers away (the closing text is not done yet)
+		# $887C: the player stands still at the machine while the explosions run out
+		# (then game.gd: Hammerfist and Metalisis part, $A0DD, and the closing text)
 		player.view.visible = (clock >> 2) & 1 == 0

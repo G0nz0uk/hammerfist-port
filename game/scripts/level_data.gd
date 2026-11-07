@@ -17,8 +17,36 @@ var addresses := {}
 var _charsets := {}
 
 
+## A tile set's atlas as an Image, read back once and kept (get_image() copies it back
+## from the GPU: done on every tile change it cost tens of ms a time, level 4 screen 1's
+## animated tiles making it lag). Shared: don't change it.
+static var _atlas_images := {}
+static func atlas_image(ts: TileSet) -> Image:
+	if not _atlas_images.has(ts):
+		_atlas_images[ts] = (ts.get_source(0) as TileSetAtlasSource).texture.get_image()
+	return _atlas_images[ts]
+
+
 static func names() -> Array:
 	return JSON.parse_string(FileAccess.get_file_as_string(LEVELS_DIR + "index.json"))
+
+
+## v2's data files (res://v2/*.json) name a tile "id" for gfx set 0 or "id@set" for
+## another: the same tile number is a different picture in each set. Their lookups use
+## this key, made from either form.
+static func tile_key(id: int, gfx_set: int) -> int:
+	return id | gfx_set << 16
+
+
+static func parse_tile_key(k: String) -> int:
+	var parts := k.split("@")
+	return tile_key(int(parts[0]), int(parts[1]) if parts.size() > 1 else 0)
+
+
+## The gfx set of one of this level's tile sets (they are made per palette).
+func gfx_set_of(ts: TileSet) -> int:
+	var i := tile_sets.find(ts)
+	return int(data.palettes[i][1]) if i >= 0 else 0
 
 
 static func load_level(level_name: String) -> LevelData:

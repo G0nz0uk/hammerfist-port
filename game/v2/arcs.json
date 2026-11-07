@@ -1,0 +1,29 @@
+{
+	"_sky_bursts": "level -> screen -> a missile the C64 flies up the sky in tiles and bursts (owner: the explosion needs improving): its tiles in order (from the burst tile on, the burst), the path [from x, y, to x, y] (map pixels) and the plain tile they are drawn on. v2 covers the C64 tiles with the night sky and draws its own: a glowing missile with a trail, a flash, a fireball, embers and smoke.",
+	"sky_bursts": {"level4": {"0": {"tiles": [176, 177, 178, 179, 180, 181, 182, 183, 184, 185], "burst": 181, "path": [319, 63, 276, 20], "plain": 168}}},
+	"_strikes": "level -> screens whose arcs are one strike from the sky: drawn as a single bolt, thick and bright, with branches, a flash over the sky and sparks where it lands.",
+	"strikes": {"level4": [0]},
+	"_about": "v2: electric arcs. level -> tile id of a C64 arc frame -> the plain tile it is drawn on. Where the two differ in bright, thin shapes, those are the arcs: v2 rubs them out and draws its own bolts between the same ends.",
+	"level1": {
+		"65": 15, "67": 15, "69": 15,
+		"66": 16, "68": 16, "70": 16,
+		"71": 45, "72": 45, "73": 45,
+		"63": 64
+	},
+	"level4": {
+		"54": 168, "55": 168, "84": 85,
+		"169": 168, "170": 168, "171": 168, "173": 92
+	},
+	"_pulses": "level -> screen -> [[x, top y, bottom y], ...]: pipes (map pixels) that energy runs down; tile -> plain tile for the C64's own pulse frames, which are rubbed out.",
+	"pulses": {
+		"level1": {"0": [[21, 40, 96]]}
+	},
+	"_engines": "level -> screen -> machinery v2 lets the player wreck with blows and shots: box [x0, y0, x1, y1] in map pixels, lamps [[x, y], ...] that go dark, hits it takes, underside: the map line shots going up stop at (default the box bottom), reach: how far below the box blows still count (machinery just over the player's head). Its pipe pulses stop.",
+	"engines": {
+		"level1": {"0": {"box": [4, 4, 52, 52], "lamps": [[12, 33], [20, 33], [28, 33], [36, 33], [44, 33], [12, 14], [20, 14], [28, 14], [36, 14], [44, 14]], "hits": 3, "pipe_break": 62, "underside": 32},
+			"6": {"box": [6, 62, 96, 100], "lamps": [[13, 94], [21, 94], [29, 94], [37, 94], [53, 94], [61, 94], [69, 94], [77, 94], [85, 94], [93, 94], [13, 90]], "hits": 3, "reach": 8}}
+	},
+	"pulse_tiles": {
+		"level1": {"80": 48, "81": 48, "78": 47, "79": 47}
+	}
+}

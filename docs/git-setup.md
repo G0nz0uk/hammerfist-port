@@ -4,6 +4,22 @@ This page lists every step that put this project on GitHub, so you can do it all
 yourself (on another machine, for another project, or again from scratch).
 Run the commands in a terminal: PowerShell, or Git Bash.
 
+## The short version
+
+- **Git** keeps the history of every change, on your PC. **GitHub** is a copy of
+  that history online (private), used as a backup and for downloads.
+- One repository, three branches: `main` (tested v1), `v1-dev` (v1 work, in
+  `C:\c64-port`) and `v2` (the remake, in `C:\c64-port-v2`).
+- Day to day: **commit** saves a change in Git, **push** sends it to GitHub.
+- A **release** is a page on GitHub with a version number (a *tag*, such as `v1.0`)
+  and the game files to download. See [Making a new release](#making-a-new-release).
+
+| What happened | When |
+| --- | --- |
+| Repo created on GitHub, first push of all three branches | 2026-10-27 |
+| `level-viewer` renamed to `v1-dev` | 2026-10-27 |
+| GitHub CLI (`gh`) logged in, releases **v1.0** and **v2.0** published | 2026-11-04 |
+
 ## What there was beforehand
 
 - One Git repository in `C:\c64-port`, with three branches:
@@ -154,6 +170,134 @@ Each branch should show `[origin/<name>]` next to it. Then refresh the page on G
 `git status` shows which branch you're on and what has changed. Run it whenever
 you're unsure.
 
+## Making a new release
+
+A release is a version number plus the game files, on the repo's **Releases** page
+(https://github.com/G0nz0uk/hammerfist-port/releases). v1 and v2 each have their own
+numbers: v1 releases are `v1.0`, `v1.1`, `v1.2` … and v2 releases are `v2.0`,
+`v2.1`, `v2.2` … Each new release goes up by `.1` (after `v1.9` comes `v1.10`).
+
+### The first time only: log the GitHub CLI in
+
+```
+gh auth login
+```
+
+Choose GitHub.com, HTTPS, "Login with a web browser". `gh` is the tool that makes
+releases from the terminal. It stays logged in (done 2026-11-04).
+
+### v1 (example: v1.1)
+
+Run in **Git Bash** (the export script is a `sh` script):
+
+```
+cd /c/c64-port
+git status                       # 1. must say "nothing to commit"; commit first if not
+sh tools/export.sh               # 2. builds build/Hammerfist-v1.exe and .x86_64
+git push origin v1-dev           # 3. send the commits to GitHub
+git tag v1.1                     # 4. name this exact commit "v1.1"
+git push origin v1.1             # 5. tags are not sent by a normal push
+gh release create v1.1 build/Hammerfist-v1.exe build/Hammerfist-v1.x86_64 --title "Hammerfist v1.1" --notes "What changed"
+```
+
+What each step is for:
+
+1. A release should match a commit exactly, so there must be no uncommitted changes.
+2. Godot exports the Windows and the Linux / Steam Deck builds into `build/`.
+   `build/` isn't in Git (the files are too big and are made from the code anyway);
+   they only go on GitHub as release downloads.
+3. GitHub needs the commits before it can show a tag on them.
+4. A tag is a permanent label on one commit. Unlike a branch, it never moves.
+5. Tags have to be pushed by name.
+6. Makes the release page from the tag and uploads both files (about 110 MB and
+   80 MB, so it takes a minute). Replace "What changed" with a line or two for the
+   page. `--notes-file notes.txt` takes a longer note from a file instead.
+
+v1 is tested and released, so move `main` up to it too:
+
+```
+git fetch . v1-dev:main
+git push origin main
+```
+
+### v2 (example: v2.1)
+
+The same steps in the v2 folder. (To bring a v1 fix into v2, copy the changed files
+with `git checkout v1-dev -- <file>` rather than merging. See "If something goes
+wrong" below.)
+
+```
+cd /c/c64-port-v2
+git status
+sh tools/export.sh               # builds build/Hammerfist-v2.exe and .x86_64
+git push origin v2
+git tag v2.1
+git push origin v2.1
+gh release create v2.1 build/Hammerfist-v2.exe build/Hammerfist-v2.x86_64 --title "Hammerfist v2.1" --notes "What changed"
+```
+
+### All in one go: commit, build, push, release (example: v2.1)
+
+When there are changes that aren't committed yet, this does everything from start to
+finish. Run in **Git Bash**. Change the files, message, version and notes each time:
+
+```
+cd /c/c64-port-v2
+git status                       # see what has changed
+git add game/scripts/lights.gd game/scripts/game.gd game/project.godot
+git commit -m "v2: what changed"
+sh tools/export.sh               # builds build/Hammerfist-v2.exe and .x86_64
+git push origin v2
+git tag v2.1
+git push origin v2.1
+gh release create v2.1 build/Hammerfist-v2.exe build/Hammerfist-v2.x86_64 --title "Hammerfist v2.1" --notes "What changed"
+gh release list                  # v2.1 should be at the top, marked Latest
+```
+
+1. `git add` names the files to save (`git add .` takes every changed file; check
+   `git status` first so nothing unwanted goes in). If Godot has only reordered a few
+   lines in `project.godot`, it's harmless and can go in too.
+2. `git commit` saves them in Git on your PC.
+3. `export.sh` builds the Windows and Steam Deck files from that commit.
+4. Push the branch, then tag the commit and push the tag.
+5. `gh release create` makes the release page and uploads both files (a minute or so).
+
+For v1 it's the same in `/c/c64-port`, with `v1-dev`, `v1.x` and the
+`Hammerfist-v1` files, then move `main` up (see the v1 section above).
+
+### Check it worked
+
+```
+gh release list
+```
+
+Or open the Releases page. GitHub marks the newest release "Latest", whichever
+version it is.
+
+### Mistakes
+
+- **Forgot a file, or uploaded the wrong one:**
+  `gh release upload v1.1 build/Hammerfist-v1.exe --clobber` (`--clobber` replaces it).
+- **Made a release by mistake:** `gh release delete v1.1`, then remove the tag too
+  with `git push origin --delete v1.1` and `git tag -d v1.1`. Then start again.
+- **"release not found" / the upload stopped half way:** the tag is fine. Run the
+  `gh release create` line again.
+
+## The "Compare & pull request" banners on GitHub
+
+After you push a branch, GitHub shows a yellow banner: "*v2 had recent pushes …
+Compare & pull request*". **It isn't a pull request, and nothing is waiting for you.**
+It only suggests making one. It goes away by itself about an hour after the last push.
+Ignore it, and don't press the green button.
+
+A *pull request* asks to merge one branch into another on GitHub, so that someone
+else can review it first. You work alone and merge on your PC
+(`git merge v1-dev`, `git fetch . v1-dev:main`), so this project doesn't need pull
+requests. `gh pr list` shows whether any exist; for this repo it shows none.
+
+If a pull request does get opened by mistake: open it on the **Pull requests** tab
+and press **Close pull request** (not Merge). Closing changes nothing.
+
 ## Useful commands
 
 ### Push everything at once
@@ -233,6 +377,19 @@ git restore .                               # every file (careful: no undo)
 
 - **`rejected ... (fetch first)` when pushing:** GitHub has commits you don't have
   (pushed from somewhere else). Run `git pull`, then `git push`.
+- **Copying one file from v1 into v2 (e.g. this document):** don't merge, because
+  v1-dev and v2 now both have their own export, splash and title changes, and
+  `git merge v1-dev` conflicts on them (2026-11-04: Godot then showed v2 as "Missing
+  Project", because `project.godot` had conflict markers in it). Copy just the file:
+
+  ```
+  cd C:\c64-port-v2
+  git checkout v1-dev -- docs/git-setup.md
+  git commit -m "docs/git-setup.md from v1-dev"
+  git push origin v2
+  ```
+
+  If a merge has already gone wrong, `git merge --abort` puts everything back.
 - **A merge conflict:** Git lists the files. Open each one, choose between the
   `<<<<<<<` / `=======` / `>>>>>>>` sections, delete the markers, then
   `git add <file>` and `git commit`. To give up instead: `git merge --abort`.
@@ -244,12 +401,18 @@ git restore .                               # every file (careful: no undo)
 - **Login problems:** in Windows Credential Manager → Windows Credentials, remove
   `git:https://github.com` and push again to log in afresh.
 
-## Optional: the GitHub CLI
+## The GitHub CLI (`gh`)
 
-`gh` lets you do the website steps from the terminal. It isn't needed for the above.
+`gh` lets you do the website steps from the terminal. Releases use it (see above),
+but pushing doesn't. It was installed and logged in with:
 
 ```
 winget install --id GitHub.cli -e
 gh auth login
-gh repo create hammerfist-port --private --source C:\c64-port --remote origin
 ```
+
+It could also have created the repo in step 1:
+`gh repo create hammerfist-port --private --source C:\c64-port --remote origin`.
+
+Handy `gh` commands: `gh release list`, `gh pr list`, `gh repo view --web` (opens
+the repo in the browser), `gh auth status` (are you logged in?).

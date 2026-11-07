@@ -1,0 +1,134 @@
+{
+	"_about": "v2: grass and bare ground outdoors (scripts/ground.gd). level -> screen -> [[x, y, w, h], ...] in map pixels; inside each box the C64's greens (5, 13) become shaded grass with blades along its top, its greys (11, 12, 15) soft ground with grit and pebbles, its browns (8, 9) rock. A box [x, y, w, h, 'metal'] is machinery: its colours 1, 3, 5, 8, 11, 12, 13, 15 shaded as metal (lit tops with a shine, darker undersides). [x, y, w, h, 'brick']: brickwork, each brick bevelled and toned (all colours but black and the mortar, the screen's second background colour). 'city': as 'metal', but its greens are grass.",
+	"level4": {
+		"0": [
+			[
+				0,
+				60,
+				320,
+				100
+			]
+		],
+		"1": [
+			[
+				0,
+				0,
+				320,
+				160,
+				"city"
+			]
+		],
+		"2": [
+			[
+				0,
+				0,
+				320,
+				160,
+				"metal"
+			]
+		],
+		"3": [
+			[
+				0,
+				0,
+				320,
+				160,
+				"metal"
+			]
+		],
+		"6": [
+			[
+				0,
+				0,
+				320,
+				160,
+				"metal"
+			]
+		]
+	},
+	"level2": {
+		"3": [
+			[
+				0,
+				0,
+				320,
+				160
+			]
+		],
+		"4": [
+			[
+				0,
+				0,
+				320,
+				160
+			]
+		],
+		"5": [
+			[
+				0,
+				0,
+				320,
+				160
+			]
+		],
+		"6": [
+			[
+				0,
+				0,
+				320,
+				160
+			]
+		],
+		"7": [
+			[
+				0,
+				0,
+				320,
+				160
+			]
+		]
+	},
+	"level3": {
+		"0": [
+			[
+				0,
+				0,
+				320,
+				160
+			]
+		],
+		"1": [
+			[
+				0,
+				0,
+				320,
+				160
+			]
+		],
+		"2": [
+			[
+				0,
+				0,
+				320,
+				160
+			]
+		],
+		"3": [
+			[
+				0,
+				0,
+				320,
+				160
+			]
+		],
+		"4": [
+			[
+				0,
+				0,
+				320,
+				160
+			]
+		]
+	},
+	"level1": {}
+}

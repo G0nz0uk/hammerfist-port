@@ -93,6 +93,13 @@ func tick() -> void:
 			_run_ai(a)
 		if a.state == 0xFF:
 			_remove(a)
+	for a in actors:
+		if a:
+			a.present()
+			if a.ai_routine in VEHICLES.get(level.name, []):
+				_v2_vehicle(a)
+			elif a.ai_routine in SHADED.get(level.name, []):
+				_v2_shade(a)
 
 
 # --- spawning ($87D3, $A38F, $A920) ---
@@ -522,6 +529,7 @@ func _spark_spawner(a: Actor, body_anim: int) -> void:
 	if a.state & 0x80:
 		if animate(a) == 2:
 			a.state = 1
+			a.v2_arrive = 8
 			a.update_box()
 			set_anim(a, body_anim)
 			while true:
@@ -1121,6 +1129,11 @@ func _player_overlap(box: Rect2i, damage: int, contact: bool) -> int:
 ## $A72D
 func _hurt(a: Actor, damage: int, box: Rect2i) -> void:
 	var from_left := (box.position.x + box.end.x) < (a.left + a.right)
+	if blasts and Smooth.enabled:           # v2: where the blow lands
+		var body := Rect2(a.left, a.top, a.right - a.left, a.bottom - a.top)
+		var hit := body.intersection(Rect2(box))
+		var mid := (hit if hit.has_area() else body).get_center()
+		blasts.impact(mid - Vector2(280, 51), damage >= 2, _soft(a))
 	a.hit_count += 1 if damage >= 2 else -1
 	if a.hp != 0xFF:
 		if a.hp < damage:
@@ -1175,6 +1188,7 @@ func _dying(a: Actor) -> void:
 	var explode: Array = tables.explode
 	match a.state:
 		0xF0:
+			_v2_death(a)
 			match a.size & 0xF0:
 				0x00:
 					a.size = 1
@@ -1254,6 +1268,123 @@ func _pickup(a: Actor) -> void:
 	mem.put(pose[4], mem.byte(tables.item_colours[1] + item))
 	a.facing &= 0xFE
 	draw_actor(a)
+	if Smooth.enabled:
+		_v2_bubble(a)
+
+
+## v2: a pickup is an energy bubble: a glossy see-through sphere in the item's colour,
+## lit from the upper left, with a crisp letter in it, wobbling, sparks swirling inside;
+## on its last flicker ($9F59: the counter at 1, past the cycle) it pops. Drawn in place
+## of the C64's flat disc and star frames; where it is and when it goes don't change.
+const BUBBLE_R := 8.0
+const BUBBLE_SIZE := Vector2i(25, 23)
+## The letter on each item ($A28C/$A29E: 0 the skull, the bad one; 1-4 E; 5 L; 6 P; 7 !).
+const BUBBLE_GLYPHS := {
+	"skull": [".###.", "#####", "#.#.#", "#####", ".###.", ".###.", ".#.#."],
+	"E": ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+	"L": ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+	"P": ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+	"!": ["..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."],
+}
+const BUBBLE_LETTERS := ["skull", "E", "E", "E", "E", "L", "P", "!"]
+const BUBBLE_FRAMES := 8
+var _bubbles := {}
+
+
+func _v2_bubble(a: Actor) -> void:
+	var item := a.item - 8 if a.item >= 8 else a.item
+	var colour := mem.byte(tables.item_colours[0] + item) & 0x0F
+	var pose := mem.word(a.anim)                       # where the disc is: its first piece
+	var dx := 0
+	var dy := 0
+	if mem.byte(pose + 2) & 0x40 == 0:
+		dx = mem.sbyte(pose + 3)
+		dy = mem.byte(pose + 4)
+	var middle := Vector2(a.x + dx - 280 + 12, ((a.y + dy) & 0xFF) - 51 + 10)
+	var pop := -1
+	if a.counter == 1 and a.anim_i >= 6:
+		pop = mini((a.anim_i - 6) / 2, 3)
+	var k := (clock / 3 + a.rec) % BUBBLE_FRAMES if pop < 0 else BUBBLE_FRAMES + pop
+	var key := [item, colour, k]
+	if not _bubbles.has(key):
+		_bubbles[key] = C64Sprites.texture_of(_bubble_image(item, colour, k))
+	var z := 0 if state and state.behind((a.x + dx - 256) >> 1, (a.y + dy) & 0xFF) else 1
+	a.show_piece(0, _bubbles[key], middle - Vector2(BUBBLE_SIZE) / 2, false, z, -1, 0)
+	a.hide_pieces(1)
+
+
+func _bubble_image(item: int, colour: int, k: int) -> Image:
+	var img := Image.create_empty(BUBBLE_SIZE.x, BUBBLE_SIZE.y, false, Image.FORMAT_RGBA8)
+	var c: Color = C64Sprites.PALETTE[colour]
+	var o := Vector2(BUBBLE_SIZE) / 2 - Vector2(0.5, 0.5)
+	var rim := c.darkened(0.55)
+	if k >= BUBBLE_FRAMES:                              # popping: a ring thrown out, thinning
+		var stage := k - BUBBLE_FRAMES
+		var r := BUBBLE_R + 1.5 + stage * 1.5
+		for y in BUBBLE_SIZE.y:
+			for x in BUBBLE_SIZE.x:
+				var d := (Vector2(x, y) - o).length()
+				if absf(d - r) < 0.6 and (x + y + stage) % (stage + 2) != 0:
+					img.set_pixel(x, y, Color(c.lightened(0.5), 0.9 - stage * 0.2))
+		for i in 6:                                     # droplets flying off
+			var p := o + Vector2.RIGHT.rotated(i * TAU / 6 + 0.3) * (r + 2)
+			if Rect2i(Vector2i.ZERO, BUBBLE_SIZE).has_point(Vector2i(p)):
+				img.set_pixelv(Vector2i(p), Color(1, 1, 1, 0.9 - stage * 0.2))
+		return img
+	var wob := sin(k * TAU / BUBBLE_FRAMES) * 0.45      # a soap bubble's wobble
+	var rx := BUBBLE_R + wob
+	var ry := BUBBLE_R - wob
+	var light := Vector2(-0.6, -0.7).normalized()
+	for y in BUBBLE_SIZE.y:
+		for x in BUBBLE_SIZE.x:
+			var q := (Vector2(x, y) - o) / Vector2(rx, ry)
+			var d := q.length()
+			if d > 1.0:
+				continue
+			var n := q                                   # the sphere's slope here
+			var lit := clampf(-n.dot(light), -1.0, 1.0)
+			var px: Color
+			if d > 0.86:                                 # the rim, darker away from the light
+				px = Color(rim.lerp(c, 0.35 + 0.35 * lit), 1.0)
+			else:
+				# see-through middle, more colour towards the edge (as glass does), a
+				# brighter core where the energy is
+				var body := c.lightened(0.15).lerp(c.darkened(0.2), 0.5 - 0.5 * lit)
+				body = body.lerp(c.lightened(0.6), maxf(0.0, 0.6 - d) * 1.4)
+				px = Color(body, 0.7 + 0.3 * d * d)
+			img.set_pixel(x, y, Color(floorf(px.r * 16) / 16, floorf(px.g * 16) / 16,
+				floorf(px.b * 16) / 16, floorf(px.a * 8) / 8))
+	# the window's reflection: a bright curved highlight top left, and a faint one opposite
+	for p in [Vector2(-4, -5), Vector2(-5, -4), Vector2(-3, -5), Vector2(-5, -3), Vector2(-4, -4)]:
+		img.set_pixelv(Vector2i(o + p), Color(1, 1, 1, 0.95))
+	for p in [Vector2(-2, -6), Vector2(-6, -2)]:
+		img.set_pixelv(Vector2i(o + p), Color(1, 1, 1, 0.6))
+	for p in [Vector2(4, 5), Vector2(5, 4)]:
+		img.set_pixelv(Vector2i(o + p), Color(c.lightened(0.6), 0.8))
+	# energy sparks swirling round inside
+	for i in 2:
+		var angle := k * TAU / BUBBLE_FRAMES + i * PI
+		var sp := Vector2i((o + Vector2(cos(angle) * 5.0, sin(angle) * 3.0)).round())
+		img.set_pixelv(sp, Color(1, 1, 0.85, 0.9))
+	# the letter: white with a dark edge, crisp, in the middle
+	var glyph: Array = BUBBLE_GLYPHS[BUBBLE_LETTERS[item % BUBBLE_LETTERS.size()]]
+	var top := Vector2i(o) - Vector2i(2, 3)
+	var ink := c.darkened(0.8)
+	for gy in glyph.size():
+		for gx in 5:
+			if glyph[gy][gx] != "#":
+				continue
+			for e in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1), Vector2i(1, 1)]:
+				var q: Vector2i = top + Vector2i(gx, gy) + e
+				var gq: Vector2i = Vector2i(gx, gy) + e
+				var inside: bool = gq.x >= 0 and gq.x < 5 and gq.y >= 0 and gq.y < glyph.size() 					and glyph[gq.y][gq.x] == "#"
+				if not inside:
+					img.set_pixelv(q, Color(ink, 1.0))
+	for gy in glyph.size():
+		for gx in 5:
+			if glyph[gy][gx] == "#":
+				img.set_pixelv(top + Vector2i(gx, gy), Color.WHITE)
+	return img
 
 
 ## $A65C: what a pickup gives.
@@ -1303,6 +1434,15 @@ func _lettered(frame: int, item: int) -> Dictionary:
 
 func draw_actor(a: Actor) -> void:
 	a.update_box()
+	# v2: the C64's explosion sprites hidden; Blasts draws the explosion instead
+	var boom := a.state >= 0xF4 and a.state <= 0xF7
+	var v2 := Smooth.enabled and blasts != null
+	var v2_boom := boom and v2 and not a.v2_body  # (people and sea life: faded, no fireball)
+	var v2_sparkle := v2 and a.state == 0x81     # arriving: Blasts' portal instead
+	var v2_fire: bool = v2 and a.state < 0xF0 and a.anim in FIREBALLS.get(level.name, [])
+	if a.state < 0xF0:
+		a.v2_blasted = false
+		a.v2_body = false
 	var pose := mem.word(a.anim + a.anim_i)
 	var mirror := a.facing & 1 == 1 and a.flags & 0x80 == 0
 	var width := mem.byte(pose)
@@ -1327,22 +1467,393 @@ func draw_actor(a: Actor) -> void:
 			if dx >= 0x80:
 				dx -= 256
 		var colour := attr & 0x0F
-		if a.hit_time > 0:
-			colour = 1
+		if a.hit_time > 0 and not v2:
+			colour = 1                       # (v2: it flares in its own colours instead)
 		var at := Vector2(a.x + dx - 280, ((a.y + dy) & 0xFF) - 51)
+		a.view.visible = not (boom and (a.v2_body or v2_boom)) and not v2_sparkle and not v2_fire
 		var tex := sprites.texture("a", frame, colour)
 		if a.state == 0xFC and a.anim_i == 0 and n == 0 and tex:
 			var item := a.item - 8 if a.item >= 8 else a.item
 			tex = sprites.texture_from(_lettered(frame, item), colour, "a%d_item%d" % [frame, item])
 		# $9925: in one of the screen's boxes the piece goes behind the scenery
 		var z := 0 if state and state.behind((a.x + dx - 256) >> 1, (a.y + dy) & 0xFF) else 1
-		a.show_piece(n * 2, tex, at, mirror, z)
+		var lettered := a.state == 0xFC and a.anim_i == 0 and n == 0
+		# (hidden, v2 drawing its own explosion: no in-betweens, 15 ms each the first time)
+		var blend := not lettered and a.view.visible
+		a.show_piece(n * 2, tex, at, mirror, z, frame if blend else -1, colour)
 		a.show_piece(n * 2 + 1, sprites.texture("a", below, colour) if below >= 0 else null,
-			at + Vector2(0, 21), mirror, z)
+			at + Vector2(0, 21), mirror, z, below if a.view.visible else -1, colour)
 		n += 1
 	a.hide_pieces(n * 2)
+	a.glide(clock, mirror)
+	if v2_fire:                               # a fireball: Blasts draws it burning
+		var fbox := a.pieces_box()
+		if fbox.size != Vector2.ZERO:
+			blasts.flame(a.get_instance_id(), fbox)
+	if v2_sparkle:
+		var pbox := a.pieces_box()
+		if pbox.size != Vector2.ZERO:
+			blasts.portal(a.get_instance_id(), pbox)
+	# v2: hit, it flares bright for its 3 frames; just arrived, it fades in from bright
+	var flare := 0.0
+	if v2 and a.hit_time > 0:
+		flare = [0.0, 0.35, 0.8, 1.3][mini(a.hit_time, 3)]
+	if v2 and a.v2_arrive > 0:
+		flare = maxf(flare, a.v2_arrive * 0.15)
+		a.v2_arrive -= 1
+	a.view.modulate = Color(1 + flare, 1 + flare * 0.92, 1 + flare * 0.8)
+	if v2_boom and not a.v2_body and not a.v2_blasted:
+		a.v2_blasted = true                  # once: the big ones' last small puff is part of it
+		var box := a.pieces_box()
+		if box.size != Vector2.ZERO:
+			blasts.start(box)
 	if a.hit_time > 0:
 		a.hit_time -= 1
+
+
+## v2: creatures given light and shade (owner: level 4's yellow blobs "look better"):
+## the blob on its path ($84B3) and the dropper ($86E2).
+const SHADED := {"level4": [0x84B3, 0x86E2]}
+var _shaded := {}           # a frame -> it shaded
+
+
+func _v2_shade(a: Actor) -> void:
+	if not Smooth.enabled or not is_instance_valid(a.view) or a.state >= 0xF0:
+		return
+	for sp in a.view.get_children():
+		var s := sp as Sprite2D
+		if s != null and s.visible and s.texture != null:
+			s.texture = _shade_frame(s.texture)
+
+
+## Lit from above: each patch of one colour lighter along its top edge and darker along
+## its bottom, the whole a little lighter high up and darker low down, its rim against
+## the outside darkened, a glint where the light catches the top of a big patch.
+func _shade_frame(base: Texture2D) -> Texture2D:
+	if _shaded.has(base):
+		return _shaded[base]
+	var img := C64Sprites.image_of(base)
+	img.convert(Image.FORMAT_RGBA8)
+	var out := img.duplicate() as Image
+	var h := img.get_height()
+	var w := img.get_width()
+	var used := img.get_used_rect()
+	# the black between its stripes inside it becomes its body, dark and rounded (the
+	# outline stays black): the C64's stripes read as ridges on a solid creature
+	var body := Color(0.24, 0.26, 0.08)
+	var solid := func(x: int, y: int) -> bool:
+		return x >= 0 and y >= 0 and x < w and y < h and img.get_pixel(x, y).a > 0.5
+	for y in range(used.position.y, used.end.y):
+		for x in range(used.position.x, used.end.x):
+			var c := img.get_pixel(x, y)
+			if c.a < 0.5 or c.v >= 0.12:
+				continue
+			var inside := true
+			for d in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1),
+					Vector2i(-2, 0), Vector2i(2, 0)]:
+				if not solid.call(x + d.x, y + d.y):
+					inside = false
+					break
+			if inside:
+				var hi := float(y - used.position.y) / maxf(used.size.y - 1, 1)
+				var across := absf(float(x - used.position.x) / maxf(used.size.x - 1, 1) - 0.45)
+				var k := clampf(1.25 - 0.6 * hi - 0.9 * across, 0.45, 1.25)
+				out.set_pixel(x, y, Color(body.r * k, body.g * k, body.b * k, c.a))
+	for y in range(used.position.y, used.end.y):
+		for x in range(used.position.x, used.end.x):
+			var c := img.get_pixel(x, y)
+			if c.a < 0.5 or c.v < 0.12:
+				continue
+			var up := img.get_pixel(x, y - 1) if y > 0 else Color.TRANSPARENT
+			var up2 := img.get_pixel(x, y - 2) if y > 1 else Color.TRANSPARENT
+			var down := img.get_pixel(x, y + 1) if y + 1 < h else Color.TRANSPARENT
+			var left := img.get_pixel(x - 1, y) if x > 0 else Color.TRANSPARENT
+			var right := img.get_pixel(x + 1, y) if x + 1 < w else Color.TRANSPARENT
+			var hi := float(y - used.position.y) / maxf(used.size.y - 1, 1)
+			var v := 1.08 - 0.2 * hi                         # lighter high up
+			if up.a < 0.5 or not up.is_equal_approx(c):
+				v += 0.2                                     # the patch's top, lit
+				if up2.a > 0.5 and not up2.is_equal_approx(c):
+					v -= 0.06
+			elif down.a < 0.5 or not down.is_equal_approx(c):
+				v -= 0.22                                    # its bottom, in shade
+			if left.a < 0.5 or right.a < 0.5 or down.a < 0.5:
+				v -= 0.12                                    # the rim
+			var o := c * v
+			o.a = c.a
+			out.set_pixel(x, y, o)
+	# a glint: the topmost pixel pair of the lightest colour, near the middle
+	var best := Vector2i(-1, -1)
+	var lightest := 0.0
+	for y in range(used.position.y, used.end.y):
+		for x in range(used.position.x + used.size.x / 4, used.end.x - used.size.x / 4):
+			var c := img.get_pixel(x, y)
+			if c.a > 0.5 and c.v > lightest + 0.05:
+				lightest = c.v
+				best = Vector2i(x, y)
+	if best.x >= 0 and best.y + 1 < h:
+		var g := img.get_pixel(best.x, best.y + 1)
+		if g.a > 0.5:
+			out.set_pixel(best.x, best.y + 1, g.lightened(0.55))
+	var tex := C64Sprites.texture_of(out)
+	_shaded[base] = tex
+	_shaded[tex] = tex
+	return tex
+
+
+## v2: vehicles (level 4 screen 0's tank, $A24A): the C64 slides one picture along. v2
+## rolls its tracks (the bottom rows of its picture shift as it goes), rocks it a pixel
+## on the move, and puffs exhaust from the back and dust from the tracks.
+const VEHICLES := {"level4": [0xA24A]}
+const TREAD_ROWS := 6
+var _treads := {}           # [texture, phase, first row, last row, mirrored] -> texture
+var _tread_base := {}       # a rolled or armoured texture -> the frame's own
+var _armour := {}           # a frame -> it with texture on its plates (owner)
+
+
+func _v2_vehicle(a: Actor) -> void:
+	if not Smooth.enabled or not is_instance_valid(a.view) or a.state >= 0xF0 or not a.view.visible:
+		return
+	var x := a.x + a.v2_glide_x()
+	var d := 0.0 if is_nan(a.v2_last_x) else x - a.v2_last_x
+	a.v2_last_x = x
+	if absf(d) > 8:
+		d = 0.0                                       # a jump, not a roll
+	a.v2_travel += d
+	var moving := absf(d) > 0.01
+	var phase := posmod(int(floorf(a.v2_travel)), 4)
+	var box := Rect2()
+	var any := false
+	for sp in a.view.get_children():
+		var s := sp as Sprite2D
+		if s == null or not s.visible or s.texture == null:
+			continue
+		var base: Texture2D = _tread_base.get(s.texture, s.texture)
+		var used := _used_rect(base)
+		if used.size == Vector2.ZERO:
+			continue
+		var r := Rect2(s.global_position + used.position, used.size)
+		box = r if not any else box.merge(r)
+		any = true
+	if not any:
+		return
+	var bottom := box.end.y
+	for sp in a.view.get_children():
+		var s := sp as Sprite2D
+		if s == null or not s.visible or s.texture == null:
+			continue
+		var base: Texture2D = _armoured(_tread_base.get(s.texture, s.texture))
+		var y0 := clampi(int(bottom - TREAD_ROWS - s.global_position.y), 0, base.get_height())
+		var y1 := clampi(int(bottom - s.global_position.y), 0, base.get_height())
+		s.texture = base if y0 >= y1 else _tread(base, phase, y0, y1, s.flip_h)
+	if moving and (a.v2_travel as float) - floorf(a.v2_travel / 6.0) * 6.0 < 3.0:
+		a.view.position.y -= 1                        # rocking on its tracks
+	if debris == null:
+		return
+	var back := box.end.x - 6 if a.facing & 1 == 0 else box.position.x + 6
+	var out := 1.0 if a.facing & 1 == 0 else -1.0
+	if clock % 9 == 0:
+		debris.puff(Vector2(back, box.position.y + 8), Vector2(out * 0.2, -0.4),
+			Color(0.14, 0.13, 0.13, 0.75), 60, 3.0)
+	if moving and clock % 3 == 0:
+		debris.puff(Vector2(randf_range(box.position.x + 4, box.end.x - 4), bottom - 1),
+			Vector2(randf_range(-0.3, 0.3), -0.15), Color(0.45, 0.42, 0.34, 0.6), 22)
+
+
+## A frame's used rect, kept: get_image() reads the texture back from the GPU, and doing
+## that for every piece every frame ran level 4 screen 1 at ~30 fps (14 ms a frame).
+var _used_rects := {}
+func _used_rect(tex: Texture2D) -> Rect2:
+	if not _used_rects.has(tex):
+		if _used_rects.size() > 512:
+			_used_rects.clear()
+		_used_rects[tex] = Rect2(C64Sprites.image_of(tex).get_used_rect())
+	return _used_rects[tex]
+
+
+## Rows y0..y1 of a frame shifted along by `phase` within their own pixels: the track rolls.
+func _tread(base: Texture2D, phase: int, y0: int, y1: int, mirrored: bool) -> Texture2D:
+	var key := [base, phase, y0, y1, mirrored]
+	if _treads.has(key):
+		return _treads[key]
+	var img := C64Sprites.image_of(base)
+	img.convert(Image.FORMAT_RGBA8)
+	var out := img.duplicate() as Image
+	var shift := -phase if mirrored else phase
+	for y in range(y0, y1):
+		var l := -1
+		var r := -1
+		for x in img.get_width():
+			if img.get_pixel(x, y).a > 0.5:
+				if l < 0:
+					l = x
+				r = x
+		if l < 0 or r - l < 3:
+			continue
+		var n := r - l + 1
+		for x in range(l, r + 1):
+			out.set_pixel(x, y, img.get_pixel(l + posmod(x - l - shift, n), y))
+	var tex := C64Sprites.texture_of(out)
+	_treads[key] = tex
+	_tread_base[tex] = _tread_base.get(base, base)
+	return tex
+
+
+## The frame with texture on its armour (owner: "a little texture"): each patch of one
+## colour lit along its top and shaded along its bottom, mottled, scuffed light here and
+## there, and dirtier towards the tracks. Black (its outlines) stays as it is.
+func _armoured(base: Texture2D) -> Texture2D:
+	if _armour.has(base):
+		return _armour[base]
+	var img := C64Sprites.image_of(base)
+	img.convert(Image.FORMAT_RGBA8)
+	var out := img.duplicate() as Image
+	var w := img.get_width()
+	var h := img.get_height()
+	var used := img.get_used_rect()
+	var mud := Color(0.3, 0.24, 0.14)
+	for y in range(used.position.y, used.end.y):
+		for x in range(used.position.x, used.end.x):
+			var c := img.get_pixel(x, y)
+			if c.a < 0.5 or c.v < 0.12:
+				continue
+			var up := img.get_pixel(x, y - 1) if y > 0 else Color.TRANSPARENT
+			var down := img.get_pixel(x, y + 1) if y + 1 < h else Color.TRANSPARENT
+			var n := (((x >> 1) * 73856093) ^ (y * 19349663)) & 0xffff
+			var k := float(n % 1000) / 1000.0
+			var v := 1.0 + (k - 0.5) * 0.12                # mottled, a C64 pixel at a time
+			if up.a < 0.5 or not up.is_equal_approx(c):
+				v += 0.16                                   # the plate's top edge, lit
+			elif down.a < 0.5 or not down.is_equal_approx(c):
+				v -= 0.18                                   # its bottom, in shade
+			var o := c * v
+			var low := float(y - used.position.y) / maxf(used.size.y - 1, 1)
+			if low > 0.55:                                 # dirt thrown up from the tracks
+				o = o.lerp(mud, (low - 0.55) * 0.6 * (0.6 + 0.4 * k))
+			if k > 0.965:
+				o = c.lightened(0.3)                        # a scuff, bare metal
+			elif k < 0.03:
+				o = c.darkened(0.35)                        # a pit
+			o.a = c.a
+			out.set_pixel(x, y, o)
+	var tex := C64Sprites.texture_of(out)
+	_armour[base] = tex
+	_armour[tex] = tex
+	_tread_base[tex] = base
+	return tex
+
+
+## v2: an enemy's death, from a picture of how it looked as it died. People (the soldier
+## routine, $9566) fall over and their explosion isn't shown; everything else breaks up.
+var debris: Debris
+var blasts: Blasts                  # v2: explosions (set by Game)
+
+
+func _v2_death(a: Actor) -> void:
+	if debris == null or not Smooth.enabled or not is_instance_valid(a.view):
+		return
+	var shot := a.picture()
+	if shot.is_empty():
+		return
+	if a.ai_routine in GOO_MONSTERS.get(level.name, []) and blasts:
+		# a monster that is an actor (level 3's big beetle): it bursts in its gunge
+		var img: Image = shot[0]
+		var box := Rect2(shot[1] + Vector2(img.get_used_rect().position), Vector2(img.get_used_rect().size))
+		blasts.goo(box, Debris.GOO[level.name])
+		blasts.goo(box.grow(-box.size.x * 0.25), Debris.GOO[level.name])
+		a.v2_body = true
+		return
+	if a.anim in FIREBALLS.get(level.name, []):
+		return                              # a fireball bursts in its explosion: no shards
+	if a.ai_routine in SNAKES.get(level.name, []) and blasts:
+		# level 3's yellow snakes dropping from the cave ceiling: like the insects, a small
+		# spat of green gunge, no explosion (owner)
+		var img: Image = shot[0]
+		var used := img.get_used_rect()
+		blasts.goo(Rect2(shot[1] + Vector2(used.position), Vector2(used.size)), INSECT_GOO, false, 0.5)
+		a.v2_body = true
+		return
+	if _soft(a):
+		# people and sea life: no shards, no fireball; Blasts fades them out (the C64's
+		# white explosion hidden: v2_body), sea life (and the diver) in bubbles and blood
+		if blasts:
+			if a.anim in DIVERS.get(level.name, []) and _wet(shot):
+				blasts.dissolve(shot[0], shot[1], true, true)  # a diver: bubbles, his air, blood
+			elif _sea_life(a):
+				if _wet(shot):
+					blasts.dissolve(shot[0], shot[1], true)    # in the water: bubbles
+				else:
+					# out of the water (level 3's dry caves): the insects and creatures
+					# splat in small spats of green gunge (owner)
+					var img: Image = shot[0]
+					var used := img.get_used_rect()
+					blasts.goo(Rect2(shot[1] + Vector2(used.position), Vector2(used.size)), INSECT_GOO, false, 0.5)
+			else:
+				blasts.gore(shot[0], shot[1])              # people: blood and flesh (mock-up)
+			a.v2_body = true
+		return
+	debris.body(shot[0], shot[1], false, 0)
+	var size: Vector2 = (shot[0] as Image).get_size()
+	debris.stain(shot[1] + size / 2, clampf(size.x / 5.0, 3.0, 8.0))    # and leaves a stain
+
+
+## v2: is a picture of an actor in the sea (its middle, or just over it: one on the seabed)?
+func _wet(shot: Array) -> bool:
+	var size := Vector2((shot[0] as Image).get_size())
+	for o in [Vector2(0.5, 0.5), Vector2(0.5, 0.0), Vector2(0.5, -0.6), Vector2(0.0, -0.3), Vector2(1.0, -0.3)]:
+		if blasts.underwater.call(shot[1] + size * o):
+			return true
+	return false
+
+
+## v2: monsters that are actors (by their routine): smashed, they burst in goo
+## (Debris.GOO), not fire. Level 3's big beetle.
+const GOO_MONSTERS := {"level3": [0x8147]}
+
+
+## v2: fireballs (by their animation): Blasts draws a burning ball instead of the sprite.
+## Level 3 screen 7's (and 6's) balls dropping from the ceiling ($9E5F) too.
+const FIREBALLS := {"level4": [0x7BB9, 0x7BBF], "level3": [0x7819, 0x7825, 0x783D]}
+
+
+## v2: creatures (level 2's seabed, level 3's caves and pools), by their animation (their
+## routines are shared with machines): they die as people do, not in a fireball; in
+## bubbles when it is under water.
+const SEA_LIFE := {"level2": [0x72EA, 0x7302, 0x730E, 0x731A, 0x7323, 0x732F, 0x72AE],
+	"level3": [0x7834, 0x784C, 0x7864, 0x787C, 0x7888, 0x7894, 0x78A0]}
+## And by routine where only creatures use it there (an animation missed above still
+## counts): [routines, screens (all if empty), animations that are machines].
+const SEA_ROUTINES := {"level2": [[0x753C, 0x7560, 0x7BAD], [4, 5, 6, 7], [0x7296, 0x734D]],
+	"level3": [[0x7B21], [], [0x780D]]}
+## v2: snakes, by their routine: level 3's yellow snakes dropping from the ceiling in the
+## caves ($9E4B, anim 7870; screens 2 and 5).
+const SNAKES := {"level3": [0x9E4B]}
+## v2: what creatures out of the water splat in: green gunge.
+const INSECT_GOO := [Color(0.36, 0.62, 0.12), Color(0.5, 0.74, 0.16), Color(0.26, 0.46, 0.08), Color(0.6, 0.82, 0.24)]
+
+
+## v2: people whose routine is not the soldier's, by their animation (level 2's diver,
+## level 3's man on the rope).
+## (Level 2's 7296 / 734D are the little white floor robot, the same sprites as level 1's
+## 7BC3: a machine, it blows up on every level, owner.)
+const PEOPLE := {"level2": [0x728D], "level3": [0x77BF]}
+## v2: people who swim (level 2's yellow diver, $753C anim 730E on the seabed, screen 3:
+## found by his picture; he was on SEA_LIFE): in the sea, bubbles, his air and blood.
+const DIVERS := {"level2": [0x730E]}
+
+
+func _sea_life(a: Actor) -> bool:
+	if a.anim in SEA_LIFE.get(level.name, []):
+		return true
+	var r: Array = SEA_ROUTINES.get(level.name, [])
+	return not r.is_empty() and a.ai_routine in r[0] and (r[1].is_empty() or screen in r[1]) \
+		and a.anim not in r[2]
+
+
+## v2: people and creatures: no fireball, no shards, no sparks.
+func _soft(a: Actor) -> bool:
+	var walker: bool = level.level1_routine(a.ai_routine) == 0x9566
+	return walker or _sea_life(a) or a.anim in PEOPLE.get(level.name, [])
 
 
 ## One actor: the C64's per-actor table entries as fields.
@@ -1396,6 +1907,37 @@ class Actor:
 	var right := 0               # $12FA/$12FE
 	var view := Node2D.new()
 	var _pieces: Array[Sprite2D] = []
+	## v2 (Smooth): the pieces are placed at the C64 position; the view is offset so the
+	## actor slides there from where it was drawn, over the time between its updates.
+	var _drawn_at := Vector2i(-1, -1)    # x, y of the last draw
+	var _drawn_clock := 0                # when it last moved
+	var _glide := Vector2.ZERO           # offset at the start of the glide
+	var _glide_len := 1
+	var _glide_t := 0
+	var _off := Vector2.ZERO             # the glide's offset now
+	var _mirror := false                 # facing of the last draw
+	var _pivot := 0.0                    # screen x of the actor's middle
+	var _turn_t := 99                    # frames into a turn (past TURN: none)
+	var v2_body := false                 # v2: died as a person; the body falls instead
+	var v2_blasted := false              # v2: its explosion has been started (Blasts)
+	var v2_arrive := 0                   # v2: frames left of fading in after arriving
+	var v2_travel := 0.0                 # v2 vehicles: how far it has rolled (its tracks)
+	var v2_last_x := NAN
+
+	func v2_glide_x() -> float:
+		return _off.x
+	## The squash of a turn, frame by frame: the new facing seen from behind, flattened
+	## to a line, then opened out.
+	const TURN := [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75]
+	## A robot's turn: squash, then a few frames facing out of the screen (a front view
+	## made from its own picture), then open out the other way. [squash, front view?]
+	const ROBOT_TURN := [[-0.7, false], [-0.4, false], [0.6, true], [0.95, true], [0.95, true],
+		[0.95, true], [0.6, true], [0.4, false], [0.7, false]]
+	var _steps: Array = []               # the turn going on: [squash, front view?] per frame
+	var _faced_at := -999                # when it last changed facing
+	const STEADY := 20                   # frames facing one way before a turn is animated
+	var _front: Sprite2D = null
+	var _hidden: Array[Sprite2D] = []    # pieces hidden behind the front view
 
 	## $A920: copy the record into the actor.
 	func _init(owner: Actors, i: int, s: Dictionary, r: int) -> void:
@@ -1469,18 +2011,206 @@ class Actor:
 	func half_right() -> int:
 		return clampi((right - 256) >> 1, 0, 255)
 
-	func show_piece(i: int, tex: Texture2D, at: Vector2, mirror: bool, z := 1) -> void:
+	func show_piece(i: int, tex: Texture2D, at: Vector2, mirror: bool, z := 1, frame := -1,
+			colour := 0) -> void:
 		while _pieces.size() <= i:
 			var s := Sprite2D.new()
 			s.centered = false
 			view.add_child(s)
 			_pieces.append(s)
 		var s := _pieces[i]
-		s.texture = tex
+		_new_frame(i, tex, at, frame, colour)
+		s.texture = _piece_texture(i, tex)
 		s.visible = tex != null
 		s.position = at
 		s.flip_h = mirror
 		s.z_index = z
+
+	## v2: drawn at a new position: start sliding there from where the view is now. The
+	## glide lasts as long as the gap since the last draw (how often this actor moves).
+	func glide(now: int, mirror: bool) -> void:
+		# everyone flips round at once, as on the C64: squashing through a turn, as often as
+		# they turn, made them look like they kept shrinking and growing (owner, 2026-10-28,
+		# robots, then people too)
+		if false and mirror != _mirror and _drawn_at.x >= 0 and Smooth.enabled:
+			# turned round: squash through the middle - unless it was facing the other way
+			# only a moment ago or is still turning (bunched up, they flip back and forth)
+			if now - _faced_at >= STEADY and _turn_t >= _steps.size():
+				_turn_t = 0
+				_start_turn()
+			else:
+				_end_front()
+				_turn_t = 99
+			_faced_at = now
+		_mirror = mirror
+		_pivot = (left + right) / 2.0 - 280
+		var d := Vector2(x - _drawn_at.x, y - _drawn_at.y)
+		if d.y > 128:
+			d.y -= 256
+		elif d.y < -128:
+			d.y += 256
+		if d == Vector2.ZERO:
+			_set_view()                         # redrawn in place: the glide goes on
+			return
+		_glide_len = clampi(now - _drawn_clock, 1, 8)
+		_drawn_clock = now
+		_drawn_at = Vector2i(x, y)
+		_glide_t = 0
+		if not Smooth.enabled or d.length() > Smooth.MAX_GLIDE:
+			_glide = Vector2.ZERO
+			_off = Vector2.ZERO
+		else:
+			_glide = _off - d
+			_off = _glide
+		_set_view()
+
+	## v2 (Smooth): each piece's frame, for the in-betweens when it changes: piece ->
+	## [frame, colour, where, when, in-between textures, the frame's own texture].
+	var _frames := {}
+	const MAX_TWEEN := 6
+
+	## A piece is shown with frame `frame` (-1: one not to blend): if it was showing another
+	## frame of the same colour close by, the frames between the two go first, for as long
+	## as the old one was shown (up to MAX_TWEEN frames), so it moves all the time.
+	func _new_frame(i: int, tex: Texture2D, at: Vector2, frame: int, colour: int) -> void:
+		var old: Array = _frames.get(i, [])
+		if not old.is_empty() and old[0] == frame and old[1] == colour:
+			return
+		var tw := []
+		if Smooth.enabled and frame >= 0 and tex != null and not old.is_empty() and old[0] >= 0 				and old[1] == colour and (old[2] as Vector2).distance_to(at) <= 6:
+			var span := clampi(system.clock - int(old[3]), 1, MAX_TWEEN)
+			tw = system.sprites.tweens(old[0], frame, colour, span)
+		_frames[i] = [frame, colour, at, system.clock, tw, tex]
+
+	func _piece_texture(i: int, tex: Texture2D) -> Texture2D:
+		var f: Array = _frames.get(i, [])
+		if f.is_empty() or (f[4] as Array).is_empty():
+			return tex
+		var age: int = system.clock - int(f[3])
+		return f[4][age] if age >= 0 and age < (f[4] as Array).size() else tex
+
+	## v2: one frame of the glide and the turn.
+	func present() -> void:
+		for i in _frames:
+			var f: Array = _frames[i]
+			if i < _pieces.size() and not (f[4] as Array).is_empty() and _pieces[i].visible:
+				_pieces[i].texture = _piece_texture(i, f[5])
+		if _glide != Vector2.ZERO:
+			_glide_t += 1
+			var k := minf(1.0, float(_glide_t) / _glide_len)
+			_off = _glide * (1.0 - k)
+			if k >= 1.0:
+				_glide = Vector2.ZERO
+		if _turn_t < _steps.size():
+			_turn_t += 1
+			if _turn_t == _steps.size():
+				_end_front()
+		_set_view()
+
+	## A person squashes through the middle; a robot turns to face the player on the way.
+	func _start_turn() -> void:
+		_end_front()
+		var human := system.level.level1_routine(ai_routine) == 0x9566
+		_steps = TURN.map(func(v): return [v, false]) if human else ROBOT_TURN
+		if human:
+			return
+		var shot := picture()
+		if shot.is_empty():
+			_steps = TURN.map(func(v): return [v, false])
+			return
+		_front = Sprite2D.new()
+		_front.centered = false
+		_front.texture = C64Sprites.texture_of(_facing_out(shot[0]))
+		_front.position = view.to_local(shot[1])
+		_front.visible = false
+		view.add_child(_front)
+
+	## A front view from a side view: the half with more bright detail (the eye side),
+	## mirrored onto the other half - about the middle of the robot's own pixels, not of
+	## its sprites' box, so it stays the same size.
+	static func _facing_out(img: Image) -> Image:
+		var used := img.get_used_rect()
+		var x0 := used.position.x
+		var w := used.size.x
+		var h := img.get_height()
+		var half := w / 2
+		var bright := [0, 0]
+		for y in h:
+			for x in w:
+				var c := img.get_pixel(x0 + x, y)
+				if c.a > 0 and c.get_luminance() > 0.55:
+					bright[0 if x < half else 1] += 1
+		var out := img.duplicate() as Image
+		for y in h:
+			for x in half:
+				if bright[0] >= bright[1]:
+					out.set_pixel(x0 + w - 1 - x, y, img.get_pixel(x0 + x, y))
+				else:
+					out.set_pixel(x0 + x, y, img.get_pixel(x0 + w - 1 - x, y))
+		return out
+
+	func _end_front() -> void:
+		for p in _hidden:
+			if is_instance_valid(p):
+				p.visible = true
+		_hidden.clear()
+		if _front and is_instance_valid(_front):
+			_front.queue_free()
+		_front = null
+
+	## The view's offset and squash: the glide, and the turn about the actor's middle.
+	func _set_view() -> void:
+		var s := 1.0
+		var front := false
+		if _turn_t > 0 and _turn_t <= _steps.size():
+			s = _steps[_turn_t - 1][0]
+			front = _steps[_turn_t - 1][1]
+		if _front and is_instance_valid(_front):
+			_front.visible = front
+			for p in _pieces:
+				if front and p.visible:
+					p.visible = false
+					if p not in _hidden:
+						_hidden.append(p)
+				elif not front and p in _hidden:
+					p.visible = true
+			if not front:
+				_hidden.clear()
+		view.scale.x = s
+		view.position = Vector2(roundf(_off.x + _pivot * (1.0 - s)), roundf(_off.y))
+
+	## v2: what the actor looks like now, as [image, its top left on screen], or [].
+	## Where its shown pieces are, on the screen (their whole sprites).
+	func pieces_box() -> Rect2:
+		var box := Rect2()
+		var any := false
+		for p in _pieces:
+			if not p.visible or p.texture == null:
+				continue
+			var r := Rect2(p.global_position, p.texture.get_size())
+			box = r if not any else box.merge(r)
+			any = true
+		return box
+
+	func picture() -> Array:
+		var box := Rect2()
+		var parts := []
+		for p in _pieces:
+			if not p.visible or p.texture == null:
+				continue
+			var r := Rect2(p.global_position, p.texture.get_size())
+			box = r if parts.is_empty() else box.merge(r)
+			parts.append([p, r])
+		if parts.is_empty():
+			return []
+		var img := Image.create_empty(int(box.size.x), int(box.size.y), false, Image.FORMAT_RGBA8)
+		for e in parts:
+			var piece: Image = C64Sprites.image_of((e[0] as Sprite2D).texture)
+			piece.convert(Image.FORMAT_RGBA8)
+			if (e[0] as Sprite2D).flip_h:
+				piece.flip_x()
+			img.blend_rect(piece, Rect2i(Vector2i.ZERO, piece.get_size()), Vector2i(e[1].position - box.position))
+		return [img, box.position]
 
 	func hide_pieces(from: int) -> void:
 		for k in range(from, _pieces.size()):
