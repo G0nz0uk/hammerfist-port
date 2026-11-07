@@ -41,6 +41,44 @@ L1 + R1 together = unlimited energy and ammo (as F9).
 Dev keys: F9 = unlimited energy and ammo, Page Up / Page Down = change screen,
 Home = complete this screen's goal.
 
+## Playing on the Steam Deck
+
+Use the Linux build, `Hammerfist-v2.x86_64`, from the
+[Releases page](https://github.com/G0nz0uk/hammerfist-port/releases).
+
+1. Switch the Deck to Desktop Mode (Steam button → Power → Switch to Desktop).
+2. Open the Releases page in the browser (log in to GitHub: the repository is
+   private) and download `Hammerfist-v2.x86_64`.
+3. In the Dolphin file manager, right-click the file → Properties → Permissions →
+   tick "Is executable".
+4. Open Steam → Games → "Add a Non-Steam Game to My Library…" → Browse → pick the
+   file → Add Selected Programs.
+5. Go back to Gaming Mode; Hammerfist is in the library under "Non-Steam".
+
+To update, download the new file over the old one (same name, step 3 again).
+
+| Button | Action |
+| --- | --- |
+| Left stick / D-pad | Move |
+| A | Fire |
+| Up (without fire) | Swap Hammerfist / Metalisis |
+| A ×3 | Face the screen; then A + up = door, A + down = panel |
+| B | Back to the title |
+| Y | New graphics on / off (as F6) |
+| X | CRT TV filter and border on / off (as F4, remembered) |
+| L1 + R1 together | Unlimited energy and ammo (as F9) |
+| Any button | On the title: start the game |
+
+High score names: up / left and down / right choose the letter, A goes to the next one.
+
+The weapon keys (F3 / F5 / F7) and the sound key (F1) have no button yet. To use
+them, map spare buttons (the back grips L4 / R4 / L5 / R5 are free) to those
+keyboard keys in Steam's controller settings for the game.
+
+Dev buttons (for testing): hold View (the ⧉ button left of the screen) and press
+D-pad right / left = next / previous screen (as Page Down / Page Up);
+View + Menu (☰) = finish the level (as End).
+
 ## Setting up the repository
 
 You need [Git](https://git-scm.com/) and [Godot 4.7.2](https://godotengine.org/).
