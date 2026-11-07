@@ -43,19 +43,56 @@ Home = complete this screen's goal.
 
 ## Playing on the Steam Deck
 
-Use the Linux build, `Hammerfist-v2.x86_64`, from the
-[Releases page](https://github.com/G0nz0uk/hammerfist-port/releases).
+The Deck runs the Linux build, `Hammerfist-v2.x86_64` (one file, nothing to unpack),
+from the [Releases page](https://github.com/G0nz0uk/hammerfist-port/releases).
 
-1. Switch the Deck to Desktop Mode (Steam button → Power → Switch to Desktop).
-2. Open the Releases page in the browser (log in to GitHub: the repository is
-   private) and download `Hammerfist-v2.x86_64`.
-3. In the Dolphin file manager, right-click the file → Properties → Permissions →
-   tick "Is executable".
-4. Open Steam → Games → "Add a Non-Steam Game to My Library…" → Browse → pick the
-   file → Add Selected Programs.
-5. Go back to Gaming Mode; Hammerfist is in the library under "Non-Steam".
+### Installing
 
-To update, download the new file over the old one (same name, step 3 again).
+1. **Switch to Desktop Mode:** press the Steam button → Power → Switch to Desktop.
+   (A keyboard and mouse plugged in through a USB-C hub make the next steps easier;
+   otherwise the right trackpad is the mouse, R2 clicks, and Steam + X brings up
+   the on-screen keyboard.)
+2. **Get the file onto the Deck**, either way:
+   - On the Deck: open a web browser (if there isn't one, install Firefox from the
+     Discover app), go to the Releases page, log in to GitHub (the repository is
+     private, so the page is hidden until you do) and download
+     `Hammerfist-v2.x86_64` from the newest release, under "Assets".
+   - Or on the PC: download it there and copy it across on a USB stick or SD card.
+3. **Put it somewhere it will stay**, e.g. make a folder `Games` in your home folder
+   (`/home/deck/Games`) and move the file there from `Downloads`. Steam remembers
+   where it is, so don't move it again afterwards.
+4. **Let it run:** in the Dolphin file manager, right-click the file → Properties →
+   Permissions → tick "Is executable" (on newer SteamOS: "Allow executing file as
+   program") → OK.
+5. **Add it to Steam:** open Steam on the desktop → Games menu → "Add a Non-Steam
+   Game to My Library…" → Browse… The file picker only shows programs at first: set
+   "File type" at the bottom to "All Files", go to `/home/deck/Games`, pick
+   `Hammerfist-v2.x86_64` → Open → Add Selected Programs.
+6. **Give it a proper name** (optional): in the Steam library, right-click it →
+   Properties → change the name to "Hammerfist".
+7. **Go back to Gaming Mode** with the "Return to Gaming Mode" icon on the desktop.
+   The game is in the Library under the "Non-Steam" tab. It starts full screen.
+8. **Check the controls** the first time: start the game, press the Steam button →
+   Controller settings, and pick the **Gamepad** layout if another one is set
+   (the game reads the Deck's buttons as a joypad; see the table below).
+
+### Updating to a new release
+
+Download the new `Hammerfist-v2.x86_64` and put it in place of the old one, with the
+same name in the same folder (delete the old one first; if the download is called
+`Hammerfist-v2(1).x86_64`, rename it). Tick "Is executable" again (step 4). The Steam
+shortcut keeps working; there is nothing to add again. The CRT filter setting is
+kept. (High scores last only until the game is closed, as on the C64.)
+
+### If it doesn't work
+
+- **Nothing happens when it's started:** "Is executable" isn't ticked (step 4), or
+  the file was moved or renamed after it was added to Steam (add it again, step 5).
+- **It opens in a small window:** it was started by double-clicking it in Desktop
+  Mode. Start it from Steam in Gaming Mode instead.
+- **The buttons do nothing or act as a mouse:** set the Gamepad layout (step 8).
+
+### Buttons
 
 | Button | Action |
 | --- | --- |
