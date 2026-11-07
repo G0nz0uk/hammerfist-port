@@ -102,10 +102,6 @@ On the title screen any key or button starts the game.
 
 High score names: up / left and down / right choose the letter, fire goes to the next one.
 
-Dev keys (for testing): F9 = unlimited energy and ammo, F2 = show collision lines,
-Page Up / Page Down = change screen, Home = complete this screen's goal;
-v2 also: End = finish the level.
-
 ### Joypad and Steam Deck
 
 | Button | Version 1 | Version 2 |
@@ -116,6 +112,7 @@ v2 also: End = finish the level.
 | Y | - | New graphics on / off (as F6) |
 | B | Back to the title | Back to the title |
 | L1 + R1 together | - | Unlimited energy and ammo (as F9) |
+| View + D-pad / Menu | - | Skip screens / finish the level (see Cheats below) |
 
 Up (without fire) swaps Hammerfist / Metalisis; fire ×3 faces the screen, then
 fire + up = door, fire + down = panel; high score names as on the keyboard.
@@ -124,9 +121,25 @@ The weapon keys (F3 / F5 / F7) and the sound key (F1) have no button. On the Dec
 map spare buttons (the back grips L4 / R4 / L5 / R5 are free) to those keyboard
 keys in Steam's controller settings for the game.
 
-v2 dev buttons (for testing): hold View (the ⧉ button left of the screen) and press
-D-pad right / left = next / previous screen (as Page Down / Page Up);
-View + Menu (☰) = finish the level (as End).
+## Cheats: skipping screens and levels
+
+**The C64's own cheat (both versions):** get a score good enough for the high score
+table and enter the name **YCY**. From then on, until the game is closed, F3 also
+jumps on to the level's next screen (round to the first again after the last one;
+it doesn't end the level). F3 still selects the fists as well.
+
+**Dev keys and buttons (added in the port, for testing):**
+
+| | Keyboard | Joypad / Steam Deck (v2 only) | Versions |
+| --- | --- | --- | --- |
+| Next / previous screen | Page Down / Page Up | Hold View (⧉, left of the screen) + D-pad right / left | v1 and v2 |
+| Finish the level (on to the next one) | End | View + Menu (☰) | v2 only |
+| Complete this screen's goal (as if everything were smashed) | Home | - | v1 and v2 |
+| Unlimited energy and ammo, on / off | F9 | L1 + R1 together | v1 and v2 (pad: v2 only) |
+| Show collision lines | F2 | - | v1 and v2 |
+
+In v1 on the Deck, the screen skips work only through keyboard keys mapped in
+Steam's controller settings (Page Up / Page Down, Home, F9; F3 for the YCY cheat).
 
 ## Running from the source (Godot)
 
