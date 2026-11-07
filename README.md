@@ -4,49 +4,38 @@ A port of the Commodore 64 game *Hammerfist* to Godot 4. The gameplay is rebuilt
 in GDScript from the original 6502 code (not translated instruction by instruction),
 and checked against traces recorded in VICE.
 
-- **Version 1** (`main`, worked on in `v1-dev`): a faithful port with the
-  original graphics, animation, music and sound.
-- **Version 2** (`v2`): a remake with 16-bit-style graphics (Amiga AGA / SNES /
-  Mega Drive): smoother animation, extra colours, lighting and effects. Gameplay
-  stays exactly as on the C64.
-
 > **Private repository.** It contains graphics, sound and memory images taken
 > from the original game. Do not make it public or share it.
 
-Detailed working notes (how the original works, addresses, what is done and what
-is next) are in [NOTES.md](NOTES.md).
+## Two versions
 
-## Playing
+| | Version 1 | Version 2 |
+| --- | --- | --- |
+| What it is | A faithful port: the C64's own graphics, animation, music and sound | A 16-bit-style remake (Amiga AGA / SNES / Mega Drive look): smoother animation, more colours, lighting, effects, a CRT TV filter. The gameplay is exactly the C64's |
+| Code | branch [`main`](https://github.com/G0nz0uk/hammerfist-port/tree/main) (worked on in `v1-dev`) | branch [`v2`](https://github.com/G0nz0uk/hammerfist-port/tree/v2) |
+| Download | [v1.0](https://github.com/G0nz0uk/hammerfist-port/releases/tag/v1.0) | [the newest v2](https://github.com/G0nz0uk/hammerfist-port/releases/latest) |
+| Windows file | `Hammerfist-v1.exe` | `Hammerfist-v2.exe` |
+| Steam Deck / Linux file | `Hammerfist-v1.x86_64` | `Hammerfist-v2.x86_64` |
 
-1. Open Godot 4.7.2, import `game/project.godot` and press F5.
-2. Title screen → any key → level 1. V on the title opens the level viewer.
+GitHub's front page shows the `main` branch, which is **version 1**. To see version 2's
+files, pick `v2` from the branch button (**main ▾**) above the file list. This page
+(the README) is the same on both branches.
 
-| Key | Action |
-| --- | --- |
-| Arrows / WASD | Move |
-| Space / Ctrl / Z | Fire |
-| Up (without fire) | Swap Hammerfist / Metalisis |
-| F7 / F5 / F3 | Gun / power punch / fists |
-| Fire ×3 (or Enter) | Face the screen; then fire+up = door, fire+down = panel |
-| F1 | Sound: music / effects / off |
-| F2 | Show collision lines |
-| F6 | v2 only: new graphics on / off |
-| F4 | v2 only: CRT TV filter and border on / off (remembered) |
-| Esc | Back to the title |
+All the downloads are on the [Releases page](https://github.com/G0nz0uk/hammerfist-port/releases)
+(log in to GitHub first: the repository is private, so the page is hidden until you do).
+Each download is one file with everything in it: nothing to unpack or install.
+Both versions can be on the same machine side by side.
 
-Joypads work too (d-pad / stick, A to fire, B = back to the title).
-v2 on a joypad or the Steam Deck: Y = new graphics on / off (as F6),
-X = CRT filter on / off (as F4),
-L1 + R1 together = unlimited energy and ammo (as F9).
-Dev keys: F9 = unlimited energy and ammo, Page Up / Page Down = change screen,
-Home = complete this screen's goal.
+## Installing on Windows
 
-## Playing on the Steam Deck
+1. Download `Hammerfist-v1.exe` or `Hammerfist-v2.exe` from the release's "Assets".
+2. Put it wherever you like (e.g. the Desktop) and double-click it.
+3. The first time, Windows may say "Windows protected your PC" (the file isn't
+   signed by a known publisher). Click **More info → Run anyway**.
 
-The Deck runs the Linux build, `Hammerfist-v2.x86_64` (one file, nothing to unpack),
-from the [Releases page](https://github.com/G0nz0uk/hammerfist-port/releases).
+It opens in a window; it can be resized or maximised.
 
-### Installing
+## Installing on the Steam Deck
 
 1. **Switch to Desktop Mode:** press the Steam button → Power → Switch to Desktop.
    (A keyboard and mouse plugged in through a USB-C hub make the next steps easier;
@@ -54,9 +43,8 @@ from the [Releases page](https://github.com/G0nz0uk/hammerfist-port/releases).
    the on-screen keyboard.)
 2. **Get the file onto the Deck**, either way:
    - On the Deck: open a web browser (if there isn't one, install Firefox from the
-     Discover app), go to the Releases page, log in to GitHub (the repository is
-     private, so the page is hidden until you do) and download
-     `Hammerfist-v2.x86_64` from the newest release, under "Assets".
+     Discover app), go to the Releases page, log in to GitHub and download
+     `Hammerfist-v1.x86_64` or `Hammerfist-v2.x86_64` from the release's "Assets".
    - Or on the PC: download it there and copy it across on a USB stick or SD card.
 3. **Put it somewhere it will stay**, e.g. make a folder `Games` in your home folder
    (`/home/deck/Games`) and move the file there from `Downloads`. Steam remembers
@@ -66,25 +54,27 @@ from the [Releases page](https://github.com/G0nz0uk/hammerfist-port/releases).
    program") → OK.
 5. **Add it to Steam:** open Steam on the desktop → Games menu → "Add a Non-Steam
    Game to My Library…" → Browse… The file picker only shows programs at first: set
-   "File type" at the bottom to "All Files", go to `/home/deck/Games`, pick
-   `Hammerfist-v2.x86_64` → Open → Add Selected Programs.
+   "File type" at the bottom to "All Files", go to `/home/deck/Games`, pick the
+   file → Open → Add Selected Programs.
 6. **Give it a proper name** (optional): in the Steam library, right-click it →
-   Properties → change the name to "Hammerfist".
+   Properties → change the name, e.g. to "Hammerfist v2".
 7. **Go back to Gaming Mode** with the "Return to Gaming Mode" icon on the desktop.
    The game is in the Library under the "Non-Steam" tab. It starts full screen.
 8. **Check the controls** the first time: start the game, press the Steam button →
    Controller settings, and pick the **Gamepad** layout if another one is set
-   (the game reads the Deck's buttons as a joypad; see the table below).
+   (the game reads the Deck's buttons as a joypad; see the controls below).
+
+For both versions, do steps 2-6 once for each file.
 
 ### Updating to a new release
 
-Download the new `Hammerfist-v2.x86_64` and put it in place of the old one, with the
-same name in the same folder (delete the old one first; if the download is called
-`Hammerfist-v2(1).x86_64`, rename it). Tick "Is executable" again (step 4). The Steam
-shortcut keeps working; there is nothing to add again. The CRT filter setting is
-kept. (High scores last only until the game is closed, as on the C64.)
+Download the new file and put it in place of the old one, with the same name in the
+same folder (delete the old one first; if the download is called
+`Hammerfist-v2(1).x86_64`, rename it). On the Deck, tick "Is executable" again
+(step 4); the Steam shortcut keeps working, there is nothing to add again. v2's CRT
+filter setting is kept. (High scores last only until the game is closed.)
 
-### If it doesn't work
+### If it doesn't work on the Deck
 
 - **Nothing happens when it's started:** "Is executable" isn't ticked (step 4), or
   the file was moved or renamed after it was added to Steam (add it again, step 5).
@@ -92,29 +82,59 @@ kept. (High scores last only until the game is closed, as on the C64.)
   Mode. Start it from Steam in Gaming Mode instead.
 - **The buttons do nothing or act as a mouse:** set the Gamepad layout (step 8).
 
-### Buttons
+## Controls
 
-| Button | Action |
+On the title screen any key or button starts the game.
+
+### Keyboard (PC)
+
+| Key | Action |
 | --- | --- |
-| Left stick / D-pad | Move |
-| A | Fire |
+| Arrows / WASD | Move |
+| Space / Ctrl / Z | Fire |
 | Up (without fire) | Swap Hammerfist / Metalisis |
-| A ×3 | Face the screen; then A + up = door, A + down = panel |
-| B | Back to the title |
-| Y | New graphics on / off (as F6) |
-| X | CRT TV filter and border on / off (as F4, remembered) |
-| L1 + R1 together | Unlimited energy and ammo (as F9) |
-| Any button | On the title: start the game |
+| F7 / F5 / F3 | Gun / power punch / fists |
+| Fire ×3 (or Enter) | Face the screen; then fire + up = door, fire + down = panel |
+| F1 | Sound: music / effects / off |
+| F6 | v2 only: new graphics on / off |
+| F4 | v2 only: CRT TV filter and border on / off (remembered) |
+| Esc | Back to the title |
 
-High score names: up / left and down / right choose the letter, A goes to the next one.
+High score names: up / left and down / right choose the letter, fire goes to the next one.
 
-The weapon keys (F3 / F5 / F7) and the sound key (F1) have no button yet. To use
-them, map spare buttons (the back grips L4 / R4 / L5 / R5 are free) to those
-keyboard keys in Steam's controller settings for the game.
+Dev keys (for testing): F9 = unlimited energy and ammo, F2 = show collision lines,
+Page Up / Page Down = change screen, Home = complete this screen's goal;
+v2 also: End = finish the level.
 
-Dev buttons (for testing): hold View (the ⧉ button left of the screen) and press
+### Joypad and Steam Deck
+
+| Button | Version 1 | Version 2 |
+| --- | --- | --- |
+| Left stick / D-pad | Move | Move |
+| A | Fire | Fire |
+| X | Fire | CRT TV filter and border on / off (as F4, remembered) |
+| Y | - | New graphics on / off (as F6) |
+| B | Back to the title | Back to the title |
+| L1 + R1 together | - | Unlimited energy and ammo (as F9) |
+
+Up (without fire) swaps Hammerfist / Metalisis; fire ×3 faces the screen, then
+fire + up = door, fire + down = panel; high score names as on the keyboard.
+
+The weapon keys (F3 / F5 / F7) and the sound key (F1) have no button. On the Deck,
+map spare buttons (the back grips L4 / R4 / L5 / R5 are free) to those keyboard
+keys in Steam's controller settings for the game.
+
+v2 dev buttons (for testing): hold View (the ⧉ button left of the screen) and press
 D-pad right / left = next / previous screen (as Page Down / Page Up);
 View + Menu (☰) = finish the level (as End).
+
+## Running from the source (Godot)
+
+Working notes (how the original works, addresses, what is done and what is next)
+are in [NOTES.md](NOTES.md); notes for AI coding agents are in [AGENTS.md](AGENTS.md).
+
+1. Open Godot 4.7.2, import `game/project.godot` and press F5.
+2. Title screen → any key → level 1. V on the title opens the level viewer.
 
 ## Setting up the repository
 
