@@ -6,8 +6,8 @@ every map tile that changes on it (animations), captured from the Godot v2 build
 For each screen, Godot plays FRAMES idle frames with --map-log (game.gd, md only), saving a
 shot every frame. Frame START's shot (after the fade-in) is the screen's picture; the map
 tiles on screen then are its "base". Every (place, tile) seen later that differs from the
-base, and stays the same on the frames either side (a shot can be a frame behind), is cut
-out of its shot as a 32x32 square and turned into Mega Drive tiles in the picture's own
+base is cut out of the last frame of its longest step (Godot's in-betweens show over the
+first half of a step) as a 32x32 square and turned into Mega Drive tiles in the picture's own
 palette lines (no new colours).
 
 Writes md/res/levelN/sS_v2.png (the picture, for rescomp) and md/src/gen/lN_v2tiles_S.c:
@@ -103,18 +103,29 @@ def main():
         pimg.save(res / f"s{s}_v2.png")
         lines = lines_of(pimg)
         # variants
-        seen = {}
-        for f in sorted(by_frame):
+        # each (place, tile) as it looks at the end of a step it holds (Godot's in-betweens
+        # show over the first half of a step: its last frame is the tile's own look)
+        seen, best = {}, {}
+        frames = sorted(by_frame)
+        for f in frames:
             if f <= START or f - 1 not in by_frame or f + 1 not in by_frame:
                 continue
             t, tb, ta = by_frame[f], by_frame[f - 1], by_frame[f + 1]
             for ti in range(50):
                 tile = t[ti]
-                if tile == base[ti] or tb[ti] != tile or (ti, tile) in seen:
-                    continue
-                img = shrink(Image.open(shots / f"f{f:04d}.png"))
-                x0, y0 = (ti % 10) * 32, 40 + (ti // 10) * 32
-                seen[(ti, tile)] = img.crop((x0, y0, x0 + 32, y0 + 32))
+                if tile == base[ti] or tb[ti] != tile or ta[ti] == tile:
+                    continue                      # (not the last frame of a step)
+                run = 1
+                while f - run in by_frame and by_frame[f - run][ti] == tile:
+                    run += 1
+                if run > best.get((ti, tile), 0):
+                    best[(ti, tile)] = run
+                    seen[(ti, tile)] = f
+        for key, f in list(seen.items()):
+            ti = key[0]
+            img = shrink(Image.open(shots / f"f{f:04d}.png"))
+            x0, y0 = (ti % 10) * 32, 40 + (ti // 10) * 32
+            seen[key] = img.crop((x0, y0, x0 + 32, y0 + 32))
         tiles, index, variants = [], {}, []
         for (ti, tile), sq in sorted(seen.items()):
             entries = []
