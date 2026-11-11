@@ -3,6 +3,7 @@
 // cell_colour) for display.c; changed cells are marked dirty.
 #include "level.h"
 #include "sound.h"
+#include "status.h"
 #include "player.h"
 
 const LevelData *level;
@@ -29,6 +30,7 @@ bool screen_new;
 // then on read from there. 32 pages (8 KB) is far more than a level uses.
 #define RAM_PAGES 32
 static const u8 *image;
+const u8 *level_image(void) { return image; }   // the level's memory as loaded (no changes)
 static u8 page_slot[256];                 // 0xFF = still in ROM
 static u8 pages[RAM_PAGES][256];
 static u16 pages_used;
@@ -895,7 +897,8 @@ static void add_progress(u8 amount)
         if (now >= at && old < at)
         {
             mem_put(mem_word(e + 2), mem_byte(e + 5));
-            // TODO status bar: SECURITY BREACHED when mem_byte(e + 6) < 0x80
+            if (mem_byte(e + 6) < 0x80)
+                status_message(MSG_SECURITY_BREACHED, 0x29);     // $B145
         }
     }
     level_refresh_walls();

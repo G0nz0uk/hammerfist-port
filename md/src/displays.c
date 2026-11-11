@@ -31,12 +31,24 @@ void displays_screen(u16 screen)
     VDP_loadTileData(now->frames, base, now->cell_count, DMA_QUEUE);
 }
 
+// a sample's first half of the cells one frame, the rest the next (each frame's DMA half
+// as big: a whole sample at once ran past the vertical blank)
+volatile u8 test_no_displays;           // test: no playback (speed.py --poke=test_no_displays,1)
+
 void displays_tick(void)
 {
-    if (!now || ++wait < l1_display_step)
+    if (!now || test_no_displays)
         return;
-    wait = 0;
-    if (++sample >= l1_display_samples)
-        sample = 0;
-    VDP_loadTileData(now->frames + (u32)sample * now->cell_count * 8, base, now->cell_count, DMA_QUEUE);
+    u16 half = now->cell_count / 2;
+    const u32 *f = now->frames + (u32)sample * now->cell_count * 8;
+    if (wait == 0)
+        VDP_loadTileData(f, base, half, DMA_QUEUE);
+    else if (wait == 1)
+        VDP_loadTileData(f + half * 8, base + half, now->cell_count - half, DMA_QUEUE);
+    if (++wait >= l1_display_step)
+    {
+        wait = 0;
+        if (++sample >= l1_display_samples)
+            sample = 0;
+    }
 }

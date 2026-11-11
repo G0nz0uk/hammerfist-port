@@ -113,6 +113,7 @@ void level_wreck_all(void);       // test only
 void level_smash(u8 x);           // test only: breakable x hit till it breaks
 void level_refresh_walls(void);
 u8 mem_byte(u16 a);
+const u8 *level_image(void);
 u16 mem_word(u16 a);
 void mem_put(u16 a, u8 v);
 bool level_solid(u8 flags);

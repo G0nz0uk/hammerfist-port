@@ -14,6 +14,7 @@
 #include "arcs.h"
 #include "marks.h"
 #include "sound.h"
+#include "status.h"
 
 // Test mode (tools/md/compare.py): the test sets test_magic and puts each game frame's
 // joystick byte in test_joy; the game writes its state to test_rec after every frame and
@@ -33,6 +34,16 @@ volatile u8 test_entrance;        // test: start here (+1; 0 = the level's start
 volatile TestRec test_rec;
 volatile u8 test_smash;           // test: with test_wreck, only this breakable (+1) is hit till it breaks
 volatile u16 test_wreck;
+volatile u16 test_dma_max, test_dma_n;
+volatile u32 test_prof[16]; volatile u16 test_prof_on;
+static u16 prof_last;
+void prof(u16 k)
+{
+    u16 v = GET_VCOUNTER;
+    u16 d = v >= prof_last ? v - prof_last : v + 262 - prof_last;
+    prof_last = v;
+    if (test_prof_on && k < 16) test_prof[k] += d;
+}
 volatile s16 test_mark_x, test_mark_y;  // test: from test_wreck's frame, a blow (or butt: test_smash 255) here each 20 frames          // test: at this frame every group on the screen is smashed (Godot's --wreck-all)
 
 static void test_record(void)
@@ -148,6 +159,8 @@ int main(bool hard)
         while (TRUE) SYS_doVBlankProcess();
     }
 #endif
+    status_init();
+    display_status_base();                         // (the captured pictures' bar)
     sound_music(0);                                // the game's tune
     u16 last = 0;
     bool redraw = TRUE;
@@ -163,8 +176,13 @@ int main(bool hard)
             sound_cycle_mode();                    // the C64's F1: music, effects, silence
         last = pad;
 
+        prof(7);
         player_tick(test_magic == 0x7E57 ? test_joy : joystick(pad));
+        prof(0);
         level_tick();
+        prof(1);
+        status_tick();
+        prof(2);
         if (test_magic == 0x7E57 && test_mark_x && test_frame >= test_wreck && (test_frame - test_wreck) % 20 == 0)
             marks_wall(test_mark_x, test_mark_y, test_smash == 255);
         else if (test_magic == 0x7E57 && test_wreck && test_frame == test_wreck)
@@ -183,9 +201,19 @@ int main(bool hard)
             display_draw_screen();
             redraw = FALSE;
         }
+        prof(3);
         display_update();
+        prof(4);
         sound_tick();
+        {
+            extern volatile u16 test_dma_max, test_dma_n;
+            u16 q = DMA_getQueueTransferSize();
+            if (q > test_dma_max) test_dma_max = q;
+            if (DMA_getQueueSize() > test_dma_n) test_dma_n = DMA_getQueueSize();
+        }
+        prof(5);
         SYS_doVBlankProcess();
+        prof(6);
     }
     return 0;
 }

@@ -216,3 +216,20 @@ then the rest (enemies, smooth animation, tile in-betweens, v2 status bar, CRT).
   to the new position over the pose's delay (not over 40 pixels: jumps), carried along by
   lifts; for the first half of an upright pose's delay the in-between (the old top on the
   new legs, half-way) shows. Godot's per-pixel morph for the other poses is not done.
+- Status bar live (`md/src/status.c`, Godot's status_bar.gd C64 routines): energy meters
+  and flashing portraits ($C0FE), score ($1731), ammo and power counters ($B5B4), the
+  danger meter ($C239, nothing raises it yet), the eyes' and lamps' colour cycles, and the
+  messages (SECURITY ACTIVE / BREACHED). Cells as the captured picture shows them keep
+  its tile; changed ones are the C64's character (v2: in the picture's colours). Godot's
+  v2 bar extras (flame, hammer, faces' blinks and glances, the monster's pupils, colour
+  cycles in brass) are captured with the computer screens (capture_displays.py takes the
+  bar's moving cells too).
+- Speed work (tools/md/prof.py: lines per part of the frame; speed.py --entrance=N):
+  per-frame divisions and SGDK's sinFix16 were the big costs (own sine table, running
+  counters), the masks needed a cell->slot table, look sharing and two looks a cell,
+  bolts own their tiles per path (a flip of the C64's arc frame loads nothing). Idle:
+  screens 1-4, 6, 7 149 of 150; screen 0 (19 animations, bolts, two screens) 128.
+- Note: a build that fails leaves the old ROM: grep the build output for "error" (the
+  compiler colours it: no space before the word).
+- RAM: data ends at 0xFFC0C4; above about 0xFFC400 SGDK's start-up allocations fail
+  (black screen).

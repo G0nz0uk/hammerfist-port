@@ -19,9 +19,8 @@
 #include "sound.h"
 
 #define TILE 32
-#define BOLT_TILES 1712                 // 12 bolts x 4 tiles (16x16 sprites)
-#define MAX_BOLTS 12
-#define PULSE_TILES (BOLT_TILES + 48)   // 2 tiles (8x16)
+#define MAX_BOLTS 12                    // bolts showing at once (each path's tiles: bolt_vram)
+#define PULSE_TILES 1760                // 2 tiles (8x16)
 #define FP(v) ((s16)((v) * 64))
 enum { WHITE = 7 };
 
@@ -36,7 +35,9 @@ static u16 here = 0xFFFF;
 static u16 clock;
 static u8 arc_of[512];                  // map tile -> its ArcTile + 1 (0: not an arc frame)
 #define MAX_PATHS 64
-static s8 bolt_dx[MAX_PATHS], bolt_dy[MAX_PATHS];   // each bolt's sprite from its tile's top left
+static s8 bolt_dx[MAX_PATHS], bolt_dy[MAX_PATHS];
+static u8 path_on[MAX_PATHS];          // places showing each bolt path now
+static u16 bolt_vram, arcs_paths;      // VRAM: 4 tiles a path (this screen's own)   // each bolt's sprite from its tile's top left
 
 typedef struct { s16 x, y; u16 path; u8 place; bool on; } Bolt;   // sprite's top left (screen), ArcBolt, place
 static Bolt bolts[MAX_BOLTS];
@@ -111,11 +112,16 @@ const Engine *arcs_engine(u16 s)
 }
 
 // a new screen (or look): its palette (for the flash and the bolts' colours)
+static void place_bolts(u16 ti, u16 tile);
+static void shape(u16 path);
+
 void arcs_screen(u16 s, const u16 *palette)
 {
     here = s;
     bolt_count = 0;
     memset(bolts, 0, sizeof(bolts));
+    memset(path_on, 0, sizeof(path_on));
+    bolt_vram = 0;
     memset(shown, 0xFF, sizeof(shown));
     flash_shown = 0;
     engine = arcs_engine(s);
@@ -146,6 +152,24 @@ void arcs_screen(u16 s, const u16 *palette)
             pal[k][i] = (r > 7 ? 7 : r) << 1 | (g > 7 ? 7 : g) << 5 | (b > 7 ? 7 : b) << 9;
         }
     }
+    if (set)
+    {
+        arcs_paths = 0;
+        for (u16 i = 0; i < arcs->tile_count; i++)
+            if (arcs->tiles[i].first + arcs->tiles[i].count > arcs_paths)
+                arcs_paths = arcs->tiles[i].first + arcs->tiles[i].count;
+        if (arcs_paths > MAX_PATHS)
+            arcs_paths = MAX_PATHS;
+        bolt_vram = display_alloc_tiles(arcs_paths * 4);
+        for (u16 b = 0; b < arcs_paths; b++)
+            shape(b);
+    }
+    for (u16 ti = 0; ti < 50 && s != 0xFFFF; ti++)       // (the screen's arc frames now)
+    {
+        u16 t = map_tiles[ti];
+        if (t < 512 && arc_of[t])
+            place_bolts(ti, t);
+    }
 }
 
 // --- bolts ---
@@ -153,12 +177,17 @@ void arcs_screen(u16 s, const u16 *palette)
 // a new shape for bolt k: one of those drawn ahead for this screen (capture_wrecks.py,
 // as arcs.gd _shape), straight from the cartridge to the sprite's tiles
 
-static void shape(u16 k)
+static void shape(u16 path)
 {
-    if (!set)
+    if (!set || !bolt_vram)
         return;
-    const u32 *t = set->tiles + ((u32)bolts[k].path * arcs->shapes + rnd(arcs->shapes)) * 4 * 8;
-    VDP_loadTileData(t, BOLT_TILES + k * 4, 4, DMA_QUEUE);
+    const u32 *t = set->tiles + ((u32)path * arcs->shapes + (random() & 7)) * 4 * 8;
+    u16 to = bolt_vram + path * 4;
+    // (SGDK's light DMA call: the full one's checks cost; it only matters at a 128 KB edge)
+    if ((((u32)t) & 0x1FFFF) + 128 <= 0x20000)
+        DMA_queueDmaFast(DMA_VRAM, (void *)t, to * 32, 64, 2);
+    else
+        VDP_loadTileData(t, to, 4, DMA_QUEUE);
 }
 
 // The bolts of place ti (row * 10 + column) anew: its old ones' sprites freed, its new
@@ -170,6 +199,7 @@ static void place_bolts(u16 ti, u16 tile)
         {
             bolts[k].on = FALSE;
             bolt_count--;
+            path_on[bolts[k].path]--;
         }
     shown[ti] = tile;
     u8 a = tile < 512 ? arc_of[tile] : 0;
@@ -187,7 +217,7 @@ static void place_bolts(u16 ti, u16 tile)
         u16 b = at->first + j;
         bolts[k] = (Bolt){x0 + bolt_dx[b], y0 + bolt_dy[b], b, ti, TRUE};
         bolt_count++;
-        shape(k);
+        path_on[b]++;
     }
 }
 
@@ -301,17 +331,20 @@ void arcs_tick(void)
     // (only the arc frames matter: the screen's other animations change tiles all the time)
     if (!(test_arcs_off & 1))
     {
-        for (u16 ti = 0; ti < 50; ti++)
+        // only the map tiles that changed this frame (level.c's list, before display.c
+        // draws and empties it): a scan of all 50 each frame cost ten lines
+        for (u16 i = 0; i < tile_count; i++)
         {
-            u16 t = map_tiles[ti];
+            u16 ti = tile_list[i], t = map_tiles[ti];
             u16 a = t < 512 && arc_of[t] ? t : 0xFFFF;
             if (shown[ti] != a)
                 place_bolts(ti, a);
         }
         // each bolt a new shape every 4 frames (arcs.gd: 2), a quarter of them each frame
-        for (u16 k = clock & 3; k < MAX_BOLTS; k += 4)
-            if (bolts[k].on)
-                shape(k);
+        // (each bolt path's shape is shared by every place showing it)
+        for (u16 b = clock & 3; b < MAX_PATHS && b < arcs_paths; b += 4)
+            if (path_on[b])
+                shape(b);
     }
     // the flash: shadows lighter, jumping with the bolts
     u16 f = 0;
@@ -354,7 +387,7 @@ u16 arcs_draw(u16 n, u16 max)
         if (bolts[k].on)
         {
             VDP_setSpriteFull(n, bolts[k].x, bolts[k].y + TOP_BORDER, SPRITE_SIZE(2, 2),
-                              TILE_ATTR_FULL(bolt_line, TRUE, FALSE, FALSE, BOLT_TILES + k * 4), n + 1);
+                              TILE_ATTR_FULL(bolt_line, TRUE, FALSE, FALSE, bolt_vram + bolts[k].path * 4), n + 1);
             n++;
         }
     // the pipes' pulses: a bright head with a fading tail (arcs.gd _pulse_at), not on a

@@ -11,6 +11,7 @@
 // has changed (a door, something broken) they don't show, as Godot's stay only on what
 // is there.
 #include "marks.h"
+#include "trig.h"
 #include "display.h"
 #include "level.h"
 #include "fx.h"
@@ -118,8 +119,8 @@ static void put(s16 x, s16 y, u8 ink)
 // a direction (1/1024 turn) step: x64
 static void step(s16 *x, s16 *y, u16 dir)
 {
-    *x += cosFix16(dir & 1023);
-    *y += sinFix16(dir & 1023);
+    *x += icos(dir & 1023);
+    *y += isin(dir & 1023);
 }
 
 static void draw_dent(const Mark *m)
@@ -140,7 +141,7 @@ static void draw_dent(const Mark *m)
     for (u16 c = lrange(1, 2) + m->hits; c; c--)
     {
         u16 dir = lrand() & 1023;
-        s16 x = (m->x << 6) + cosFix16(dir) * r, y = (m->y << 6) + sinFix16(dir) * r;
+        s16 x = (m->x << 6) + icos(dir) * r, y = (m->y << 6) + isin(dir) * r;
         for (u16 st = lrange(1, 3) + m->hits * lrange(1, 3); st; st--)
         {
             dir += lrange(-98, 98);                      // +-0.6 radian
@@ -352,7 +353,7 @@ static void draw_wire(u16 k, const Wire *w)
     for (u16 seg = 0; seg < 2; seg++)
     {
         u16 a = (u16)((seg ? w->b : w->a) >> 6);
-        s16 dx = sinFix16(a & 1023), dy = cosFix16(a & 1023);   // (down when 0)
+        s16 dx = isin(a & 1023), dy = icos(a & 1023);   // (down when 0)
         for (s16 i = 0; i < w->len / 2 + 1; i++)
         {
             s16 px_ = x >> 6, py_ = y >> 6;
@@ -382,7 +383,7 @@ u16 marks_draw(u16 n, u16 max)
         Wire *w = &wires[here][i];
         // a damped pendulum (debris.gd _tick_wires: swing -= 0.3 / length * sin(a), then
         // * 0.985); the far half trails behind the near one
-        w->swing -= 49 * sinFix16((u16)(w->a >> 6) & 1023) / w->len;
+        w->swing -= 49 * isin((u16)(w->a >> 6) & 1023) / w->len;
         w->swing -= w->swing / 67;
         w->a += w->swing;
         w->b += (w->a - w->b) / 4;

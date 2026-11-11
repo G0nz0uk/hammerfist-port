@@ -1,4 +1,4 @@
-"""The v2 look's live computer screens for the Mega Drive, captured from Godot.
+"""The v2 look's live computer screens (and status bar) for the Mega Drive, from Godot.
 
     uv run tools/md/capture_displays.py 1 [--screens=0,1]
 
@@ -83,6 +83,15 @@ def main():
                 for cy in range((py + y0) // 8, (py + y1 - 1) // 8 + 1):
                     for cx in range((px + x0) // 8, (px + x1 - 1) // 8 + 1):
                         cells.add(cy * 40 + cx)
+        # and the status bar's cells that move in Godot's v2 (the flame, the hammer, the
+        # faces' eyes, the monster's pupils, its colour cycles)
+        imgs = [shrink(Image.open(shots / f"f{START + k * STEP:04d}.png")) for k in range(SAMPLES)]
+        for cy in range(5):
+            for cx in range(40):
+                box = (cx * 8, cy * 8, cx * 8 + 8, cy * 8 + 8)
+                first = imgs[0].crop(box).tobytes()
+                if any(im.crop(box).tobytes() != first for im in imgs[1:]):
+                    cells.add(cy * 40 + cx)
         if not cells:
             shutil.rmtree(tmp, ignore_errors=True)
             continue
@@ -102,7 +111,7 @@ def main():
         cline = {c: line_of(c) for c in cells}
         tiles, index, samples = [], {}, []
         for k in range(SAMPLES):
-            img = shrink(Image.open(shots / f"f{START + k * STEP:04d}.png"))
+            img = imgs[k]
             row = []
             for c in cells:
                 box = (c % 40 * 8, c // 40 * 8, c % 40 * 8 + 8, c // 40 * 8 + 8)

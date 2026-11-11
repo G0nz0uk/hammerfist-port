@@ -18,13 +18,20 @@ static u8 priority[3];
 static u16 tune = 0xFFFF;
 static bool intro;                          // the game tune's intro is playing (its loop next)
 
+
+
 void sound_init(void)
 {
+#ifndef NO_SOUND
     Z80_loadDriver(Z80_DRIVER_XGM2, TRUE);
+#endif
 }
 
 static void start_music(void)
 {
+#ifdef NO_SOUND
+    return;
+#endif
     XGM2_stopPCM(SOUND_PCM_CH1);
     intro = FALSE;
     if (tune == 0xFFFF || sound_mode != MODE_MUSIC)
@@ -83,6 +90,9 @@ void sound_cycle_mode(void)
 
 void sound_tick(void)
 {
+#ifdef NO_SOUND
+    return;
+#endif
     // the game tune: its intro once, then its loop for ever
     if (intro && sound_mode == MODE_MUSIC && !XGM2_isPlayingPCM(SOUND_PCM_CH1_MSK))
     {

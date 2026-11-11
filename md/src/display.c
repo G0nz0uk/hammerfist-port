@@ -24,6 +24,7 @@
 #include "foreground.h"
 #include "water.h"
 #include "marks.h"
+#include "status.h"
 
 u16 look = 1;
 
@@ -130,7 +131,16 @@ static u32 tile_buf[40 * 8];
 static u16 fx_screen_shown = 0xFFFF;
 static void build_foreground(void);
 static void masks_reset(u16 base);
-#define MASKS 32                             // behind the scenery: cells' foreground masks
+// the status bar's cells (draw_status)
+#define ST_TILES 64
+static u8 st_base_code[STATUS_CELLS], st_base_colour[STATUS_CELLS];
+static u16 st_key[ST_TILES], st_used, st_vram;
+static u8 st_lines[ST_TILES];
+static bool st_full;
+static void draw_status(bool all);
+#define MASKS 64                             // behind the scenery: cells' foreground masks (at most)
+static u16 mask_n = 32;                       // (as many as the screen's VRAM allows)
+static u16 test_vram_free_now(void);
 typedef struct { s16 x, y; u16 h, tile, line; } FgSprite;   // v2: a pillar in front (foreground)
 #define MAX_FG 12
 static FgSprite fg[MAX_FG];
@@ -392,7 +402,10 @@ void display_draw_screen(void)
     if (look == 0)
     {
         fg_count = 0;
+        mask_n = 64;
         masks_reset(C64_CACHE + C64_CACHE_SIZE);          // (just past the C64 look's cache)
+        st_vram = C64_CACHE + C64_CACHE_SIZE + MASKS;      // (and the status bar's after them)
+        st_used = 0;
         arcs_screen(0xFFFF, NULL);
         displays_screen(0xFFFF);
         water_screen(0xFFFF);
@@ -408,6 +421,9 @@ void display_draw_screen(void)
             }
             VDP_setTileMapDataRow(BG_A, plane[row], row, 0, 40, CPU);
         }
+        for (u16 i = 0; i < STATUS_CELLS; i++)          // (the bar's cells as drawn)
+            (&plane[0][0])[i] = s->c64->tilemap->tilemap[i] + TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, IMG_TILES);
+        draw_status(TRUE);
         SYS_doVBlankProcess();
         PAL_setColors(0, s->c64->palette->data, 16, DMA);      // the status bar's
         PAL_setColors(16, c64_palette, 16, DMA);
@@ -437,7 +453,12 @@ void display_draw_screen(void)
         for (u16 i = 200; i < 1000; i++)
             put_entry(i, entry_at(i, tile_of_cell(i)));
         build_foreground();
-        masks_reset(display_alloc_tiles(MASKS));
+        mask_n = test_vram_free_now() >= 64 + 80 ? 64 : 32;   // (leaving room for the characters)
+        masks_reset(display_alloc_tiles(mask_n));
+        st_vram = display_alloc_tiles(ST_TILES);
+        st_used = 0;
+        if (st_vram)
+            draw_status(TRUE);
         SYS_doVBlankProcess();
         PAL_setColors(0, s->v2->palette->data, 48, DMA);
     }
@@ -566,11 +587,120 @@ static void v2_smashed(void)
         v2_smashed_one(b, pieces);
 }
 
+// The status bar (status.c): cells as the captured picture shows them keep its tile;
+// others are the C64's character (status charset at $2000, multicolour registers 0, 9, 8),
+// in the v2 look in the picture's nearest colours. Their tiles: a small cache, emptied
+// (and every changed cell drawn again) when full.
+
+static u16 st_line_entry(u16 k) { return TILE_ATTR_FULL(st_lines[k], TRUE, FALSE, FALSE, st_vram + k); }
+
+void display_status_base(void)
+{
+    for (u16 i = 0; i < STATUS_CELLS; i++)
+    {
+        st_base_code[i] = status_code[i];
+        st_base_colour[i] = status_colour[i];
+    }
+}
+
+static u16 status_entry(u8 code, u8 colour)
+{
+    u16 key = code | ((colour & 15) << 8);
+    for (u16 k = 0; k < st_used; k++)
+        if (st_key[k] == key)
+            return st_line_entry(k);
+    if (st_used >= ST_TILES)
+    {
+        st_full = TRUE;                          // (all drawn again with a fresh cache)
+        return 0;
+    }
+    u16 k = st_used++;
+    st_key[k] = key;
+    static const u8 BG[3] = {0, 9, 8};
+    const u8 *cs = level_image() + 0x2000 + code * 8;
+    u8 used[4] = {0, 9, 8, (colour & 8) ? colour & 7 : colour & 15};
+    u16 line = 1;
+    const u8 *map = identity;
+    if (look == 1)
+    {
+        const u16 *pal = screens[screen].v2->palette->data;
+        u16 best = 0xFFFF;
+        for (u16 l = 0; l < 3; l++)
+        {
+            u16 e = 0;
+            for (u16 j = 0; j < 4; j++)
+                e += dist(c64_palette[used[j]], pal[l * 16 + v2_index[l][used[j]]]);
+            if (e < best)
+            {
+                best = e;
+                line = l;
+            }
+        }
+        map = v2_index[line];
+    }
+    for (u16 y = 0; y < 8; y++)
+    {
+        u32 row = 0;
+        for (u16 x = 0; x < 8; x++)
+        {
+            u8 c;
+            if (colour & 8)
+            {
+                u8 pair = (cs[y] >> (6 - (x & 6))) & 3;
+                c = pair == 3 ? colour & 7 : BG[pair];
+            }
+            else
+                c = (cs[y] >> (7 - x)) & 1 ? colour & 15 : BG[0];
+            row = (row << 4) | map[c];
+        }
+        tile_buf[y] = row;
+    }
+    VDP_loadTileData(tile_buf, st_vram + k, 1, new_tiles == DMA ? DMA : DMA_QUEUE_COPY);
+    st_lines[k] = line;
+    return st_line_entry(k);
+}
+
+static void status_put(u16 cell)
+{
+    u16 e;
+    // (v2: a colour change alone shows as Godot's v2 bar draws it: captured, displays.c)
+    if (status_code[cell] == st_base_code[cell] && (look == 1 || status_colour[cell] == st_base_colour[cell]))
+        e = look == 1 ? v2_map[cell]
+                      : screens[screen].c64->tilemap->tilemap[cell] + TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, IMG_TILES);
+    else if (!(e = status_entry(status_code[cell], status_colour[cell])))
+        return;
+    put_entry(cell, e);
+}
+
+static void draw_status(bool all)
+{
+    if (all)
+    {
+        for (u16 i = 0; i < STATUS_CELLS; i++)
+            status_put(i);
+    }
+    else
+        for (u16 i = 0; i < status_count; i++)
+            status_put(status_list[i]);
+    for (u16 i = 0; i < status_count; i++)
+        status_dirty[status_list[i]] = 0;
+    status_count = 0;
+    if (st_full)
+    {
+        st_full = FALSE;
+        st_used = 0;
+        for (u16 i = 0; i < STATUS_CELLS; i++)
+            status_put(i);
+    }
+}
+
 // What the game changed since last frame: map tiles (the animations change several a
 // frame), and cells under doors and lifts. Map entries are written straight into the
 // plane through the VDP's ports.
 static void draw_dirty(void)
 {
+    if (st_vram)
+        draw_status(FALSE);
     for (u16 i = 0; i < tile_count; i++)
     {
         u16 ti = tile_list[i];
@@ -642,10 +772,22 @@ static u16 mask_cell[MASKS], mask_entry[MASKS];
 static u8 mask_used[MASKS];                  // 0 free, 1 made (empty: no sprite), 2 made
 static u16 mask_next;
 
+volatile u8 test_mask_budget;
+volatile u8 test_no_masks;
+static u8 mask_of[1000];
+static u16 mask_stamp[MASKS], mask_clock;
+static u8 mask_ch[MASKS], mask_co[MASKS];
+static u8 mask_hash[256];                    // a look -> its mask's slot + 1
+static u8 mask_alt[1000];                    // a cell's other look's mask + 1 (mask_of: its last)
+
 static void masks_reset(u16 base)
 {
     mask_base = base;
     memset(mask_used, 0, sizeof(mask_used));
+    memset(mask_of, 0, sizeof(mask_of));
+    memset(mask_stamp, 0, sizeof(mask_stamp));
+    memset(mask_hash, 0, sizeof(mask_hash));
+    memset(mask_alt, 0, sizeof(mask_alt));
     mask_next = 0;
 }
 
@@ -653,45 +795,93 @@ static void masks_reset(u16 base)
 static s16 cell_mask(u16 cell, u16 *budget)
 {
     u16 e = (&plane[0][0])[cell];
-    for (u16 i = 0; i < MASKS; i++)
-        if (mask_used[i] && mask_cell[i] == cell && mask_entry[i] == e)
-            return i;
-    if (!*budget || !mask_base)
+    // (two remembered a cell: an animated one flips between two looks)
+    for (u16 w = 0; w < 2; w++)
+    {
+        u16 i = w ? mask_alt[cell] : mask_of[cell];
+        if (i && mask_used[i - 1] && mask_entry[i - 1] == e && mask_cell[i - 1] == cell)
+        {
+            mask_stamp[i - 1] = mask_clock;
+            return i - 1;
+        }
+    }
+    if (!mask_base)
+        return -1;
+    // the same look elsewhere (animated cells cycle through a few): shared, not made again
+    u8 ch0, co0;
+    state_get_char(cell, &ch0, &co0);
+    u8 h = (e ^ (e >> 8) ^ (ch0 << 3) ^ co0) & 255;
+    u16 j = mask_hash[h];
+    if (j && mask_used[j - 1] && mask_entry[j - 1] == e && mask_ch[j - 1] == ch0 && mask_co[j - 1] == co0)
+    {
+        mask_alt[cell] = mask_of[cell];
+        mask_of[cell] = j;
+        mask_stamp[j - 1] = mask_clock;
+        return j - 1;
+    }
+    if (!*budget)
         return -1;
     (*budget)--;
-    u16 k = mask_next;
-    mask_next = (mask_next + 1) % MASKS;
+    u16 k = 0;                                   // the slot unused the longest
+    for (u16 j = 1; j < mask_n; j++)
+        if ((u16)(mask_clock - mask_stamp[j]) > (u16)(mask_clock - mask_stamp[k]))
+            k = j;
+    mask_stamp[k] = mask_clock;
+    mask_alt[cell] = mask_of[cell];
+    mask_of[cell] = k + 1;                       // (other cells pointing here see the new key: theirs is gone)
     const ScreenInfo *si = &level->screen_info[screen];
     u8 ch, co;
     state_get_char(cell, &ch, &co);
     const u8 *cs = level->charsets + si->gfx_set * 2048 + ch * 8;
+    // the cell's pixels a row at a time (not pixel by pixel: that cost a frame's quarter)
+    u32 rows[8];
+    const u32 *src = NULL;
+    u16 idx = e & 0x7FF;
+    if (look == 1 && idx >= IMG_TILES && idx < v2_var_base)
+        src = screens[screen].v2->tileset->tiles + (idx - IMG_TILES) * 8;
+    else if (look == 1 && idx >= v2_var_base && idx < v2_cache_base)
+        src = screens[screen].v2tiles->tiles + (idx - v2_var_base) * 8;
+    if (src)
+        for (u16 y = 0; y < 8; y++)
+        {
+            u32 v = src[(e & 0x1000) ? 7 - y : y];
+            if (e & 0x0800)                          // flipped: the row's nibbles reversed
+            {
+                u32 r = 0;
+                for (u16 x = 0; x < 8; x++, v >>= 4)
+                    r = (r << 4) | (v & 15);
+                v = r;
+            }
+            rows[y] = v;
+        }
+    else
+        make_cell_tile(rows, ch, co, look == 1 ? v2_index[(e >> 13) & 3] : identity);
     bool any = FALSE;
     for (u16 y = 0; y < 8; y++)
     {
-        u32 v = 0;
-        for (u16 x = 0; x < 8; x++)
+        // the C64's foreground: multicolour pairs 10 and 11, hires 1s
+        u8 b = cs[y], fg;
+        if (co & 8)
         {
-            u8 c = 0;
-            bool fg;
-            u8 pair = (cs[y] >> (6 - (x & 6))) & 3;
-            if (co & 8)
-                fg = pair >= 2;
-            else
-                fg = (cs[y] >> (7 - x)) & 1;
-            if (fg)
-            {
-                if (look == 1)
-                    c = entry_pixel(e, ch, co, x, y);
-                else
-                    c = (co & 8) ? (pair == 3 ? co & 7 : si->colours[pair] & 15) : co & 15;
-                any |= c != 0;
-            }
-            v = (v << 4) | c;
+            fg = 0;
+            for (u16 k = 0; k < 4; k++)
+                if ((b >> (6 - 2 * k)) & 2)
+                    fg |= 0xC0 >> (2 * k);
         }
-        tile_buf[y] = v;
+        else
+            fg = b;
+        u32 keep = 0;
+        for (u16 x = 0; x < 8; x++)
+            if (fg & (0x80 >> x))
+                keep |= 0xF0000000UL >> (4 * x);
+        tile_buf[y] = rows[y] & keep;
+        any |= tile_buf[y] != 0;
     }
     mask_cell[k] = cell;
     mask_entry[k] = e;
+    mask_ch[k] = ch;
+    mask_co[k] = co;
+    mask_hash[(e ^ (e >> 8) ^ (ch << 3) ^ co) & 255] = k + 1;
     mask_used[k] = any ? 2 : 1;
     if (any)
         VDP_loadTileData(tile_buf, mask_base + k, 1, DMA_QUEUE_COPY);
@@ -700,7 +890,8 @@ static s16 cell_mask(u16 cell, u16 *budget)
 
 static u16 draw_masks(u16 n, s16 sx, s16 sy)
 {
-    u16 budget = 4;                           // (cells made a frame: each costs)
+    mask_clock++;
+    u16 budget = test_mask_budget ? test_mask_budget : 4;   // (cells made a frame: each costs)
     s16 x0 = sx >> 3, y0 = (sy - TOP_BORDER) >> 3;
     for (s16 cy = y0; cy <= y0 + 6; cy++)
         for (s16 cx = x0; cx <= x0 + 3; cx++)
@@ -760,7 +951,7 @@ static void draw_sprites(void)
         s16 sy = ay + dy + TOP_BORDER;
         // behind the scenery ($9925): the scenery's foreground pixels over him (draw_masks)
         bool front = TRUE;
-        if (p->behind)
+        if (p->behind && !test_no_masks)
             n = draw_masks(n, sx, sy);
         for (u16 half = 0; half < 2; half++)
         {
@@ -848,16 +1039,23 @@ void display_update(void)
     PAL_setColor(PAL3_BASE + SLOT_MC1, c64_palette[level->mc1]);
     if (look == 1 && !test_no_fx)
     {
+        extern void prof(u16 k);
+        prof(15);
         if (broken_count)
             v2_smashed();
         arcs_tick();
+        prof(8);
         displays_tick();
+        prof(9);
         fx_tick();
+        prof(10);
     }
     broken_count = 0;
     broken_batches = 0;
     draw_dirty();
+    { extern void prof(u16 k); prof(11); }
     draw_sprites();
+    { extern void prof(u16 k); prof(12); }
 }
 
 // v2: one pixel of the screen as shown (colour index, palette line), for pieces flying off
@@ -894,10 +1092,17 @@ u16 display_picture_entry(u16 cell)
 }
 
 // v2: n tiles of VRAM of this screen's own (from the cached characters' room), or 0
+volatile u16 test_vram_free, test_vram_refused;
+static u16 test_vram_free_now(void) { return V2_END - v2_cache_base - cache_used; }
+
 u16 display_alloc_tiles(u16 n)
 {
+    test_vram_free = V2_END - v2_cache_base - cache_used;
     if (look != 1 || cache_used + n > V2_END - v2_cache_base)
+    {
+        test_vram_refused += n;
         return 0;
+    }
     u16 t = v2_cache_base + cache_used;
     cache_used += n;
     return t;

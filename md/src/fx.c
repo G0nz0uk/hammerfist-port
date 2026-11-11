@@ -11,6 +11,7 @@
 // Positions are screen pixels with 6 fraction bits (fix16). Sprites: palette line 3 slots
 // 7-15 hold the fire colours; the pieces use the picture's own palette lines.
 #include "fx.h"
+#include "trig.h"
 #include "display.h"
 #include "level.h"
 
@@ -99,8 +100,8 @@ static Bit *add_bit(u8 kind)
 // a direction (0-1023) and speed (fix16): velocity
 static void aim(Bit *b, u16 angle, s16 speed)
 {
-    b->vx = (s16)(((s32)cosFix16(angle) * speed) >> 6);
-    b->vy = (s16)(((s32)sinFix16(angle) * speed) >> 6);
+    b->vx = (s16)(((s32)icos(angle) * speed) >> 6);
+    b->vy = (s16)(((s32)isin(angle) * speed) >> 6);
 }
 
 static void sparks(s16 x, s16 y, u16 count)

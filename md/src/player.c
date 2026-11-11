@@ -6,6 +6,7 @@
 #include "level.h"
 #include "rng.h"
 #include "sound.h"
+#include "status.h"
 
 Player player;
 bool unlimited_energy;
@@ -1292,7 +1293,7 @@ static void use(void)
             }
             if (prm >= 0x40)
             {
-                // TODO status bar: SECURITY ACTIVE
+                status_message(MSG_SECURITY_ACTIVE, 9);
                 add_score(-10);
                 p->hit_dir = p->facing;
                 p->hit_steps = 2;
