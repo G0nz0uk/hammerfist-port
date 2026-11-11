@@ -114,19 +114,4 @@ Owner: flip button C is fine; glows: "use the megadrive tricks that other games 
   as Hammerfist (Metalisis kicks; the beam-in ends with a swap, so press up to change),
   crouch (down) and tap fire twice to take the gun, then fire + towards: the punch fires.
   The status bar doesn't show the weapon yet.
-
-### 2026-11-11 (evening): glows drawn in, v2 animations, the laser (owner to check)
-- Owner: the highlight glows "look bad" (grey checker blobs). Shown A (highlight + checker),
-  B (highlight middle only), C (glow drawn into the picture's colours): **owner chose C**.
-  Shadow/highlight mode and the glow sprites are gone (glow_sprites.py kept, unused).
-- v2 animations (`tools/md/capture_v2_tiles.py`): Godot (md switch `--map-log`) plays 400
-  frames per screen saving every frame and the map tiles shown; frame 120 is the
-  picture; every (place, map tile) seen later is cut out (32x32) and converted in the
-  picture's own palette lines. The ROM shows those in the v2 look instead of C64
-  characters (screen 0: 45 variants / 315 tiles; screen 2 the most: 550 tiles).
-  VRAM: player and shot tiles moved over SGDK's unused font (1504-1532).
-- The laser: shots and sparkles drawn (the C64's sprites). How to fire (as the C64):
-  as Hammerfist (Metalisis kicks; the beam-in ends with a swap, so press up to change),
-  crouch (down) and tap fire twice to take the gun, then fire + towards: the punch fires.
-  The status bar doesn't show the weapon yet.
 - Checked: walk/punch test and a random run the same as Godot; full speed.

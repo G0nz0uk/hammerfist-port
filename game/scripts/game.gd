@@ -324,6 +324,7 @@ func _parse_test_args() -> void:
 			"input":
 				_script = JSON.parse_string(FileAccess.get_file_as_string(kv[1]))
 				seed(1)                        # replays come out the same every run
+				PlayRng.rng.seed = 1
 			"trace":
 				_trace_path = kv[1]
 			"map-log":

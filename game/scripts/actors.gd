@@ -203,7 +203,7 @@ func _sort_views() -> void:
 # --- shared routines ---
 
 func rand() -> int:
-	return randi() & 0xFF                 # $C0D3 mixes the CIA timer into a table walk
+	return PlayRng.next() & 0xFF          # $C0D3 mixes the CIA timer into a table walk
 
 
 ## $AD9D: advance the animation. Returns 0 when not yet due, 1 when it moved on,

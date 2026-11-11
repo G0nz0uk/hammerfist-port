@@ -964,7 +964,7 @@ func probe_wall(probe: int, up: bool) -> Array:
 ## $B168: touching an electrified wall (flag $40) hurts and throws the player back.
 func _harmful_wall(side: int) -> void:
 	Sound.effect(Sound.KNOCKED)
-	hit_dir = (randi() & 2) | (side & 1)
+	hit_dir = (PlayRng.next() & 2) | (side & 1)
 	hit_steps = 2
 	add_score(-10)
 	_hurt(8)
@@ -976,7 +976,7 @@ func _touch_enemy() -> bool:
 	if actors == null:
 		return false
 	if actors.player_contact(probe_box(_probe)):
-		hit_dir = (randi() & 2) | (1 if actors.last_hit_from_left else 0)
+		hit_dir = (PlayRng.next() & 2) | (1 if actors.last_hit_from_left else 0)
 		hit_steps = 2
 		Sound.effect(Sound.KNOCKED)
 		add_score(-10)                 # $17B0
