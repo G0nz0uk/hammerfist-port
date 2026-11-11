@@ -60,3 +60,18 @@ emulator (Genesis Plus GX, BlastEm, PicoDrive; RetroArch on the Steam Deck).
   need their own treatment (owner to choose: leave out, or palette-flash lights).
 - These whole-screen pictures are a first step only: the real game needs the screen
   built from tiles, so doors and breakables can change it.
+
+### 2026-11-11: lamp glows, the Mega Drive way (owner to check)
+Owner: flip button C is fine; glows: "use the megadrive tricks that other games use".
+- **Shadow/highlight mode** (as in Ranger-X, Vectorman): sprites of palette line 3,
+  colour 14 aren't drawn but brighten what is under them. The scenery's tiles are set
+  high priority so the mode doesn't draw them shadowed. On in the v2 look only.
+- `tools/md/glow_sprites.py`: the glow is where v2 with glow is brighter than without
+  (Godot's new md-only switch `--no-glow`, game.gd); specks removed (3x3 opening);
+  the strong middle is solid highlight, the soft edge a checkerboard of it (dithered
+  glow). Grouped into sprites of up to 4x4 cells; level 1 screen 0: 16 sprites,
+  144 tiles, 8 on the busiest line (the limit is 20).
+- `capture_screens.py` now also saves `screenS_v2glow.png`; the v2 scenery itself is
+  captured without glow (no more dark smudges).
+- To do: lamps the C64 flashes (or smashed ones) should switch their glow sprite
+  on/off, once the game runs.

@@ -2,7 +2,7 @@
 
     uv run tools/md/capture_screens.py --level=1 --screens=0,1 [--actors]
 
-Writes md/capture/levelN/screenS_c64.png and screenS_v2.png.
+Writes md/capture/levelN/screenS_c64.png, screenS_v2.png (no glow), screenS_v2glow.png.
 The Godot shots are 960x600 (3x); every 3rd pixel (the middle one) is kept.
 """
 import argparse
@@ -20,7 +20,7 @@ GODOT = Path.home() / ("AppData/Local/Microsoft/WinGet/Packages/GodotEngine.Godo
 FRAMES = 120  # past the fade-in
 
 
-def capture(level: int, screen: int, v2: bool, actors: bool) -> Image.Image:
+def capture(level: int, screen: int, v2: bool, actors: bool, glow: bool = True) -> Image.Image:
     tmp = Path(tempfile.mkdtemp())
     inp = tmp / "in.json"
     inp.write_text(json.dumps([[FRAMES + 1, 255]]))
@@ -29,6 +29,8 @@ def capture(level: int, screen: int, v2: bool, actors: bool) -> Image.Image:
             f"--input={inp}", f"--shots={tmp / 'shots'}", f"--shot-every={FRAMES}"]
     if not actors:
         args.append("--no-actors")
+    if not glow:
+        args.append("--no-glow")
     subprocess.run(args, capture_output=True, check=False)
     big = Image.open(tmp / "shots" / f"f{FRAMES:04d}.png").convert("RGB")
     sx, sy = big.width // 320, big.height // 200
@@ -50,9 +52,10 @@ def main():
     out = ROOT / "md" / "capture" / f"level{a.level}"
     out.mkdir(parents=True, exist_ok=True)
     for s in [int(v) for v in a.screens.split(",")]:
-        for v2 in (False, True):
-            img = capture(a.level, s, v2, a.actors)
-            path = out / f"screen{s}_{'v2' if v2 else 'c64'}.png"
+        # c64, v2 without glow (the scenery), v2 with glow (for the glow mask)
+        for name, v2, glow in (("c64", False, True), ("v2", True, False), ("v2glow", True, True)):
+            img = capture(a.level, s, v2, a.actors, glow)
+            path = out / f"screen{s}_{name}.png"
             img.save(path)
             print(path)
 

@@ -360,6 +360,8 @@ func _parse_test_args() -> void:
 				player.weapon = int(kv[1])
 			"no-actors":
 				actors.enabled = false
+			"no-glow":                         # md: capture v2 scenery without its lamps' glow
+				lights._glow.visible = false
 			"open-door":
 				state.open_door(int(kv[1]))
 				state.door_timer(int(kv[1]))
