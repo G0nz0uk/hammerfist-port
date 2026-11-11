@@ -59,6 +59,7 @@ static u16 last_update;         // $13B5
 static u8 probe;                // $72 / $73
 static Wall *last_wall;         // the wall entry the last move stopped at
 static bool wall_hit;           // $A1
+static bool dented;             // v2: this blow has marked a wall (display only)
 static u8 crouch_taps;          // $13A8
 static u8 fire_taps;            // $13A7
 static u8 door_param;           // $9B
@@ -131,6 +132,7 @@ void (*player_on_exit)(u8 entrance);
 void (*player_on_effect)(u8 kind, s16 ex, s16 ey);
 void (*player_on_struck)(Rect box);
 void (*player_on_shot)(Rect box, bool up);
+void (*player_on_wall)(s16 x, s16 y, bool butt);
 
 void player_add_score(s16 points) { add_score(points); }
 void player_show_effect(u8 kind, s16 ex, s16 ey) { show_effect(kind, ex, ey); }
@@ -606,6 +608,7 @@ static void start(u8 act)
     player.step = 0;
     player.hold = TRUE;
     wall_hit = FALSE;
+    dented = FALSE;
 }
 
 static void start_flip(u8 first_step)
@@ -809,6 +812,29 @@ static const AttackDef *attack_def(u8 action)
     return NULL;
 }
 
+// v2 (player.gd _dent_near_wall): a blow ending within 12 pixels of the wall it faces
+// looks as if it lands, so the wall is marked (the C64 counts it a miss). Display only.
+static void dent_near_wall(Rect b)
+{
+    Player *p = &player;
+    WallList *list = &walls[p->facing == RIGHT ? WALL_RIGHT : WALL_LEFT];
+    for (u16 i = 0; i < list->n; i++)
+    {
+        Wall *w = &list->e[i];
+        if (!level_solid(w->flags) || b.y1 < w->b || b.y0 >= w->c)
+            continue;
+        s16 wx = w->a * 2 + 256;
+        s16 gap = p->facing == RIGHT ? wx - b.x1 : b.x0 - wx;
+        if (gap >= -1 && gap <= 12)
+        {
+            dented = TRUE;
+            s16 cy = (b.y0 + b.y1) / 2;
+            player_on_wall(wx, cy < w->b ? w->b : (cy > w->c ? w->c : cy), FALSE);
+            return;
+        }
+    }
+}
+
 static void attack_step(void)
 {
     Player *p = &player;
@@ -831,6 +857,16 @@ static void attack_step(void)
                     sound_effect(0);                        // $8D96
                     state_hit_entry(w->addr, 0x44);               // $803F / $8043
                 }
+                dented = TRUE;                              // (v2: player.gd wall_struck)
+                if (player_on_wall)
+                {
+                    Rect b = probe_box(probes[k]);
+                    s16 cy = (b.y0 + b.y1) / 2;
+                    if (a->up)                              // a ceiling: x0, y, x1
+                        player_on_wall((b.x0 + b.x1) / 2, w->b, FALSE);
+                    else                                    // a wall: x, y0, y1
+                        player_on_wall(w->a * 2 + 256, cy < w->b ? w->b : (cy > w->c ? w->c : cy), FALSE);
+                }
                 break;
             }
         }
@@ -844,6 +880,8 @@ static void attack_step(void)
         return;
     if (player_on_struck)                       // (display only: player.gd's struck signal)
         player_on_struck(probe_box(pr));
+    if (!wall_hit && !dented && player_on_wall)  // v2: a blow just short of a wall marks it
+        dent_near_wall(probe_box(pr));
     if (wall_hit)
         return;
     u8 damage = a->damage;
@@ -1268,6 +1306,9 @@ static void use(void)
             p->step = 6;
             return;
         }
+        // v2 (player.gd wall_butted): her head meets plain wall: it cracks (display only)
+        if (!z && !p->charging && player_on_wall)
+            player_on_wall(p->x + 12, p->y - 4, TRUE);
     }
     if (p->step == 2 && p->charging)
     {

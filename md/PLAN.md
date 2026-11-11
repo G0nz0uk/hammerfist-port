@@ -196,3 +196,10 @@ then the rest (enemies, smooth animation, tile in-betweens, v2 status bar, CRT).
   are sprites moving as _draw_life moves them, from a list made with a seed per screen;
   each shows only where every cell under it is water (Godot's mask: its md switch
   --water-mask), so they slip out of sight at the window frames.
+- Dents, cracks, wires (Godot's debris.gd; `md/src/marks.c`): a blow on a wall (or
+  within 12 pixels of it: player.gd _dent_near_wall) dents it, a headbutt against plain
+  wall cracks it, both growing with more; drawn into copies of the picture's cells (24 a
+  screen) mixed as Godot's see-through inks, the nearest colour no more colourful than
+  what is under it (else greys turn pink); kept per screen. Smashed things may leave 1-2
+  wires swinging (a damped pendulum), redrawn only when their angle changes.
+  Test: `fx_shots.py OUT --entrance=5 --at=30 --mark=400,215[,butt]`.

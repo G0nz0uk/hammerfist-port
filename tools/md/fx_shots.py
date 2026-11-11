@@ -24,6 +24,7 @@ def main():
     ap.add_argument("--frames", type=int, default=80)
     ap.add_argument("--sheet", default="29,32,36,42,50,64")
     ap.add_argument("--smash", type=int, default=-1, help="only this breakable (handler arg), hit till it breaks")
+    ap.add_argument("--mark", help="x,y[,butt]: game coordinates: a blow (or headbutt) there every 20 frames from --at")
     ap.add_argument("--input", type=Path, help="Godot-style input to play instead of idling (then --at=0)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -44,6 +45,12 @@ def main():
         ram.put(syms["test_entrance"], a.entrance + 1)
         ram.put_word(syms["test_wreck"], a.at)
         ram.put(syms["test_smash"], a.smash + 1)
+        if a.mark:
+            mv = a.mark.split(",")
+            ram.put_word(syms["test_mark_x"], int(mv[0]))
+            ram.put_word(syms["test_mark_y"], int(mv[1]))
+            if len(mv) > 2:
+                ram.put(syms["test_smash"], 255)
         n = ram.word(syms["test_frame"])
         ram.put(syms["test_joy"], joy[n] if n < len(joy) else 0xFF)
         r.run("")

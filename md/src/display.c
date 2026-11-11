@@ -23,6 +23,7 @@
 #include "displays.h"
 #include "foreground.h"
 #include "water.h"
+#include "marks.h"
 
 u16 look = 1;
 
@@ -323,6 +324,7 @@ void display_draw_screen(void)
         arcs_screen(0xFFFF, NULL);
         displays_screen(0xFFFF);
         water_screen(0xFFFF);
+        marks_screen(0xFFFF, NULL);
         // the status bar from the captured C64 picture, the play area from the characters
         VDP_drawImageEx(BG_A, s->c64, TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, IMG_TILES), 0, 0, FALSE, DMA);
         for (u16 row = 5; row < 25; row++)
@@ -358,6 +360,7 @@ void display_draw_screen(void)
             display_wreck(arcs_engine(screen));   // (its tiles into v2_map; drawn below)
         displays_screen(screen);                  // (the computer screens: likewise)
         water_screen(screen);                     // (fish and bubbles' tiles)
+        marks_screen(screen, s->v2->palette->data);   // (dents, cracks, wires kept)
         // what differs from the picture (captured fresh): broken things, lifts, doors
         for (u16 i = 200; i < 1000; i++)
             put_entry(i, entry_at(i, tile_of_cell(i)));
@@ -718,6 +721,7 @@ static void draw_sprites(void)
     {
         n = lights_draw(n, 80);                 // (after the player's: under him)
         n = water_draw(n, 80);
+        n = marks_draw(n, 80);
         n = arcs_draw(n, 80);
         n = fx_draw(n, 80);
     }
@@ -777,6 +781,26 @@ u8 display_v2_pixel(s16 x, s16 y, u8 *line)
     state_get_char(cell, &ch, &co);
     *line = (e >> 13) & 3;
     return entry_pixel(e, ch, co, x & 7, y & 7);
+}
+
+// v2: a pixel of a picture or animation tile's map entry (its palette line too)
+u8 display_entry_pixel(u16 e, u16 x, u16 y, u8 *line)
+{
+    *line = (e >> 13) & 3;
+    return entry_pixel(e, 0, 0, x, y);
+}
+
+// v2: the picture's map entry of a cell showing it now (its own tile there, nothing over
+// it), or 0
+u16 display_picture_entry(u16 cell)
+{
+    if (look != 1 || cell < 200)
+        return 0;
+    u16 ti = tile_of_cell(cell);
+    if (cell_over[cell] || map_tiles[ti] != screens[screen].v2tiles->base[ti])
+        return 0;
+    u16 e = v2_map[cell], idx = e & 0x7FF;
+    return idx >= IMG_TILES && idx < v2_cache_base ? e : 0;
 }
 
 // v2: n tiles of VRAM of this screen's own (from the cached characters' room), or 0
