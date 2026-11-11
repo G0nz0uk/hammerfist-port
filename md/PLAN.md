@@ -170,3 +170,22 @@ Owner: flip button C is fine; glows: "use the megadrive tricks that other games 
   (in-betweens for animated tiles), foreground.gd (pillars in front of the player),
   water.gd (the sea outside the windows), crt.gd (TV filter), the v2 status bar, wall
   dents/cracks and hanging wires, enemies (not ported at all yet), sound.
+
+### 2026-11-11 (late night): lights, computer screens, pillars; behind the scenery fixed (owner to check)
+Owner's order: 3 lights, 4 displays, 6 foreground, 7 water, 9 dents/cracks/wires, 10 sound,
+then the rest (enemies, smooth animation, tile in-betweens, v2 status bar, CRT).
+- Lights (`md/src/lights.c`): the lamps' glows and pools are in the picture (choice C);
+  the player's shadow on the floor below him (lights.gd _shadow), drawn with shadow/
+  highlight mode (palette line 3 colour 15 darkens to half; fire colours now 7-13).
+  All the scenery must be high priority for that mode: the animation tiles weren't
+  (also why the player could show in front of them when behind).
+- Computer screens (`md/src/displays.c`, `tools/md/capture_displays.py`): Godot's
+  displays.gd captured as a loop of 48 samples (every 2nd frame), each a block of tiles
+  for the screen's display cells, copied in with one DMA.
+- Pillars in front (Godot's foreground.gd; `tools/md/export_foreground.py`): the pieces'
+  cells copied into sprite tiles when a screen is drawn, drawn first (on top).
+- Behind the scenery ($9925, the screens' boxes): the player used to vanish completely
+  (low priority under scenery with nothing see-through). Now he stays in front and the
+  C64's foreground pixels (pairs 10, 11, hires 1s) of the cells round him are drawn over
+  him as 8x8 sprites (32 kept masks): as the C64 and Godot. Both looks.
+- Speed: screen 0 idle 136 of 150 (the displays' DMA and the bolts).

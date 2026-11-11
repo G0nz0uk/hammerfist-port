@@ -108,7 +108,7 @@ int main(bool hard)
     player_on_effect = display_effect;
     player_on_struck = on_struck;
     player_on_shot = on_shot;
-    PAL_setColors(48 + 7, fx_palette, 9, DMA);     // the v2 effects' fire colours
+    PAL_setColors(48 + 7, fx_palette, 7, DMA);     // the v2 effects' fire colours
     if (test_magic == 0x7E57 && test_entrance)
         go_to_entrance(test_entrance - 1);         // as Godot's --entrance=N
     else

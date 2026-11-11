@@ -25,6 +25,6 @@ void fx_tick(void);
 // the sprites, from sprite number `n` on; returns the next free number
 u16 fx_draw(u16 n, u16 max);
 
-extern const u16 fx_palette[9];     // palette line 3 slots 7-15
+extern const u16 fx_palette[7];     // palette line 3 slots 7-13
 
 #endif

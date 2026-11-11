@@ -20,12 +20,13 @@ extern const u32 fx_big[], fx_small[], fx_dot2[], fx_dot1[], fx_puff[], fx_star[
 #define FX_BIG 1536                 // 7 x 16
 #define FX_SMALL (FX_BIG + 112)     // 7 x 4
 #define FX_DOT2 (FX_SMALL + 28)     // colour k: + k - 1
-#define FX_DOT1 (FX_DOT2 + 15)      // colour k (7-15): + k - 7
-#define FX_PUFF (FX_DOT1 + 9)       // dense, thin
+#define FX_DOT1 (FX_DOT2 + 15)      // colour k (7-13): + k - 7
+#define FX_PUFF (FX_DOT1 + 7)       // dense, thin
 #define FX_STAR (FX_PUFF + 2)       // big, small
 #define FX_FLAME (FX_STAR + 2)      // 4 x 2
 
-enum { WHITE = 7, HOT, YELLOW, ORANGE, RED, DARK, SOOT, SMOKE, DSMOKE };
+enum { WHITE = 7, YELLOW, ORANGE, RED, DARK, SOOT, SMOKE };    // line 3 (14, 15: shadow/highlight)
+#define HOT WHITE
 #define BALL_LIFE 28
 #define GRAVITY 14                  // 0.22 px per frame per frame
 #define FP(v) ((s16)((v) * 64))
@@ -66,7 +67,7 @@ void fx_init(void)
     VDP_loadTileData(fx_big, FX_BIG, 112, DMA);
     VDP_loadTileData(fx_small, FX_SMALL, 28, DMA);
     VDP_loadTileData(fx_dot2, FX_DOT2, 15, DMA);
-    VDP_loadTileData(fx_dot1, FX_DOT1, 9, DMA);
+    VDP_loadTileData(fx_dot1, FX_DOT1, 7, DMA);
     VDP_loadTileData(fx_puff, FX_PUFF, 2, DMA);
     VDP_loadTileData(fx_star, FX_STAR, 2, DMA);
     VDP_loadTileData(fx_flame, FX_FLAME, 8, DMA);
@@ -113,7 +114,7 @@ static void sparks(s16 x, s16 y, u16 count)
         b->y = y;
         aim(b, 512 + rnd(536), rrange(FP(0.6), FP(3.2)));   // mostly up and out
         b->life = rrange(10, 34);
-        b->colour = (u8[]){WHITE, HOT, YELLOW, ORANGE}[rnd(4)];
+        b->colour = (u8[]){WHITE, WHITE, YELLOW, ORANGE}[rnd(4)];
     }
 }
 
@@ -267,7 +268,7 @@ void fx_spark(s16 x, s16 y, s16 vx, s16 vy, u8 life)
     b->vx = vx;
     b->vy = vy;
     b->life = life;
-    b->colour = (u8[]){WHITE, HOT, YELLOW, ORANGE}[rnd(4)];
+    b->colour = (u8[]){WHITE, WHITE, YELLOW, ORANGE}[rnd(4)];
 }
 
 void fx_smoke(s16 x, s16 y)
@@ -475,7 +476,7 @@ static inline u16 sprite(u16 n, s16 x, s16 y, u8 size, u16 attr)
 static u8 ember_colour(const Bit *b)
 {
     u16 f = (b->age * b->colour) >> 8;            // white-hot, cooling to dark red
-    return HOT + (f > 5 ? 5 : f);
+    return HOT + (f > 5 ? 5 : f);                 // white, yellow, orange, red, dark, soot
 }
 
 static void ember_life(Bit *b, u8 life)

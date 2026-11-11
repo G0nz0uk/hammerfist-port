@@ -14,5 +14,7 @@ void display_update(void);          // changed cells, sprites: once a frame
 void display_effect(u8 kind, s16 ex, s16 ey);   // something struck or broken (v2: a blast)
 
 u8 display_v2_pixel(s16 x, s16 y, u8 *line);   // v2: a pixel as shown (0: none)
+u16 display_alloc_tiles(u16 n);                 // v2: VRAM of this screen's own (0: none left)
+void display_set_picture_entry(u16 cell, u16 e);
 void display_wreck(const Engine *e);            // v2: a wrecked engine's tiles in place
 #endif

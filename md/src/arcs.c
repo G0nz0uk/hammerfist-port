@@ -22,7 +22,7 @@
 #define MAX_BOLTS 12
 #define PULSE_TILES (BOLT_TILES + 48)   // 2 tiles (8x16)
 #define FP(v) ((s16)((v) * 64))
-enum { WHITE = 7, SMOKE = 14 };
+enum { WHITE = 7 };
 
 static const ArcData *arcs = &l1_arcs;
 static const ArcPipe *pipes = l1_pipes;

@@ -19,6 +19,9 @@
 #include "screens.h"
 #include "fx.h"
 #include "arcs.h"
+#include "lights.h"
+#include "displays.h"
+#include "foreground.h"
 
 u16 look = 1;
 
@@ -51,6 +54,13 @@ static u8 v2_index[3][16];                   // v2: per palette line, the neares
 
 static u32 tile_buf[40 * 8];
 static u16 fx_screen_shown = 0xFFFF;
+static void build_foreground(void);
+static void masks_reset(u16 base);
+#define MASKS 32                             // behind the scenery: cells' foreground masks
+typedef struct { s16 x, y; u16 h, tile, line; } FgSprite;   // v2: a pillar in front (foreground)
+#define MAX_FG 12
+static FgSprite fg[MAX_FG];
+static u16 fg_count;
 volatile u8 test_no_fx;                      // test (fx_speed.py): the v2 look without its effects
 static TransferMethod new_tiles = DMA_QUEUE_COPY;   // DMA while a whole screen is drawn
 
@@ -191,7 +201,7 @@ static u16 entry_at(u16 cell, u16 ti)
                 return v2_map[cell];
             const V2Variant *v = v2_variant(ti, tile);
             if (v)
-                return v->e[k] + v2_var_base;
+                return (v->e[k] + v2_var_base) | 0x8000;     // (high priority, as all the scenery)
         }
         ch = level->tile_chars[(tile << 4) + k];
         co = level->tile_colours[(tile << 4) + k];
@@ -259,7 +269,7 @@ static void draw_tile(u16 ti)
     {
         src = v->e;                              // captured from Godot's v2
         stride = 4;
-        add = v2_var_base;
+        add = v2_var_base | 0x8000;              // (high priority, as all the scenery)
     }
     else
     {
@@ -295,6 +305,9 @@ static u16 tile_of_cell(u16 cell)
 void display_draw_screen(void)
 {
     const ScreenLooks *s = &screens[screen];
+    // v2: shadow/highlight mode (the player's shadow: lights.c); the C64 look as it was.
+    // (All the scenery is high priority, so the mode leaves it as it is.)
+    VDP_setHilightShadow(look == 1);
     PAL_setColors(0, palette_black, 48, DMA);
     SYS_doVBlankProcess();
     memset(cache, 0, sizeof(cache));
@@ -304,7 +317,10 @@ void display_draw_screen(void)
     new_tiles = DMA;
     if (look == 0)
     {
+        fg_count = 0;
+        masks_reset(C64_CACHE + C64_CACHE_SIZE);          // (just past the C64 look's cache)
         arcs_screen(0xFFFF, NULL);
+        displays_screen(0xFFFF);
         // the status bar from the captured C64 picture, the play area from the characters
         VDP_drawImageEx(BG_A, s->c64, TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, IMG_TILES), 0, 0, FALSE, DMA);
         for (u16 row = 5; row < 25; row++)
@@ -338,9 +354,12 @@ void display_draw_screen(void)
         arcs_screen(screen, s->v2->palette->data);
         if (arcs_wrecked(screen))
             display_wreck(arcs_engine(screen));   // (its tiles into v2_map; drawn below)
+        displays_screen(screen);                  // (the computer screens: likewise)
         // what differs from the picture (captured fresh): broken things, lifts, doors
         for (u16 i = 200; i < 1000; i++)
             put_entry(i, entry_at(i, tile_of_cell(i)));
+        build_foreground();
+        masks_reset(display_alloc_tiles(MASKS));
         SYS_doVBlankProcess();
         PAL_setColors(0, s->v2->palette->data, 48, DMA);
     }
@@ -490,10 +509,146 @@ static void draw_dirty(void)
     dirty_count = 0;
 }
 
+// v2: the pillars in front of the sprites (Godot's foreground.gd): each piece's column of
+// cells copied into sprite tiles of its own when the screen is drawn, and drawn first
+// (on top of all other sprites)
+
+static void build_foreground(void)
+{
+    fg_count = 0;
+    if (look != 1)
+        return;
+    for (u16 ti = 0; ti < 50; ti++)
+        for (u16 i = 0; i < l1_foreground_count; i++)
+        {
+            const Foreground *f = &l1_foreground[i];
+            if (map_tiles[ti] != f->tile)
+                continue;
+            for (u16 cx = f->cx0; cx < f->cx1 && fg_count < MAX_FG; cx++)
+            {
+                u16 h = f->cy1 - f->cy0;
+                u16 base = display_alloc_tiles(h);
+                if (!base)
+                    return;
+                u16 col = (ti % 10) * 4 + cx, row0 = 5 + (ti / 10) * 4 + f->cy0;
+                u16 line = 0;
+                for (u16 r = 0; r < h; r++)
+                {
+                    u16 cell = (row0 + r) * 40 + col;
+                    u16 e = (&plane[0][0])[cell];
+                    u8 ch, co;
+                    state_get_char(cell, &ch, &co);
+                    if (r == 0)
+                        line = (e >> 13) & 3;
+                    for (u16 y = 0; y < 8; y++)
+                    {
+                        u32 v = 0;
+                        for (u16 x = 0; x < 8; x++)
+                            v = (v << 4) | entry_pixel(e, ch, co, x, y);
+                        tile_buf[r * 8 + y] = v;
+                    }
+                }
+                VDP_loadTileData(tile_buf, base, h, DMA);
+                fg[fg_count++] = (FgSprite){col * 8, row0 * 8, h, base, line};
+            }
+        }
+}
+
+// Behind the scenery ($9925: the player in one of the screen's boxes). On the C64 the
+// sprite then shows only over background pixels (pairs 00 and 01, hires 0s); here he
+// stays in front, and the scenery's foreground pixels round him are drawn over him again
+// as 8x8 sprites (Godot's v2 does the same with its copy of the C64's foreground). Each
+// cell's mask is made once and kept (MASKS of them, in VRAM of their own).
+static u16 mask_base;                        // VRAM (0: none)
+static u16 mask_cell[MASKS], mask_entry[MASKS];
+static u8 mask_used[MASKS];                  // 0 free, 1 made (empty: no sprite), 2 made
+static u16 mask_next;
+
+static void masks_reset(u16 base)
+{
+    mask_base = base;
+    memset(mask_used, 0, sizeof(mask_used));
+    mask_next = 0;
+}
+
+// the mask of a cell: its slot, or -1 (none could be made this frame)
+static s16 cell_mask(u16 cell, u16 *budget)
+{
+    u16 e = (&plane[0][0])[cell];
+    for (u16 i = 0; i < MASKS; i++)
+        if (mask_used[i] && mask_cell[i] == cell && mask_entry[i] == e)
+            return i;
+    if (!*budget || !mask_base)
+        return -1;
+    (*budget)--;
+    u16 k = mask_next;
+    mask_next = (mask_next + 1) % MASKS;
+    const ScreenInfo *si = &level->screen_info[screen];
+    u8 ch, co;
+    state_get_char(cell, &ch, &co);
+    const u8 *cs = level->charsets + si->gfx_set * 2048 + ch * 8;
+    bool any = FALSE;
+    for (u16 y = 0; y < 8; y++)
+    {
+        u32 v = 0;
+        for (u16 x = 0; x < 8; x++)
+        {
+            u8 c = 0;
+            bool fg;
+            u8 pair = (cs[y] >> (6 - (x & 6))) & 3;
+            if (co & 8)
+                fg = pair >= 2;
+            else
+                fg = (cs[y] >> (7 - x)) & 1;
+            if (fg)
+            {
+                if (look == 1)
+                    c = entry_pixel(e, ch, co, x, y);
+                else
+                    c = (co & 8) ? (pair == 3 ? co & 7 : si->colours[pair] & 15) : co & 15;
+                any |= c != 0;
+            }
+            v = (v << 4) | c;
+        }
+        tile_buf[y] = v;
+    }
+    mask_cell[k] = cell;
+    mask_entry[k] = e;
+    mask_used[k] = any ? 2 : 1;
+    if (any)
+        VDP_loadTileData(tile_buf, mask_base + k, 1, DMA_QUEUE_COPY);
+    return k;
+}
+
+static u16 draw_masks(u16 n, s16 sx, s16 sy)
+{
+    u16 budget = 4;                           // (cells made a frame: each costs)
+    s16 x0 = sx >> 3, y0 = (sy - TOP_BORDER) >> 3;
+    for (s16 cy = y0; cy <= y0 + 6; cy++)
+        for (s16 cx = x0; cx <= x0 + 3; cx++)
+        {
+            if (cy < 5 || cy > 24 || cx < 0 || cx > 39 || n >= 70)
+                continue;
+            u16 cell = cy * 40 + cx;
+            s16 k = cell_mask(cell, &budget);
+            if (k < 0 || mask_used[k] != 2)
+                continue;
+            u16 line = look == 1 ? ((&plane[0][0])[cell] >> 13) & 3 : 1;
+            VDP_setSpriteFull(n, cx * 8, cy * 8 + TOP_BORDER, SPRITE_SIZE(1, 1),
+                              TILE_ATTR_FULL(line, TRUE, FALSE, FALSE, mask_base + k), n + 1);
+            n++;
+        }
+    return n;
+}
+
 static void draw_sprites(void)
 {
     Player *p = &player;
     u16 n = 0;
+    if (look == 1)
+        for (u16 i = 0; i < fg_count; i++, n++)
+            VDP_setSpriteFull(n, fg[i].x, fg[i].y + TOP_BORDER, SPRITE_SIZE(1, fg[i].h),
+                              TILE_ATTR_FULL(fg[i].line, TRUE, FALSE, FALSE, fg[i].tile), n + 1);
     if (p->visible)
     {
         if (p->pose != shown_pose)
@@ -507,8 +662,10 @@ static void draw_sprites(void)
         s16 dx = level->pose_dx[p->pose];
         s16 sx = p->x - 280 + (p->facing_left ? -dx : dx);
         s16 sy = p->y - 51 + level->pose_dy[p->pose] + TOP_BORDER;
-        // behind the scenery ($9925): low priority, under the (high priority) scenery's pixels
-        bool front = !p->behind;
+        // behind the scenery ($9925): the scenery's foreground pixels over him (draw_masks)
+        bool front = TRUE;
+        if (p->behind)
+            n = draw_masks(n, sx, sy);
         for (u16 half = 0; half < 2; half++)
         {
             VDP_setSpriteFull(n, sx, sy + half * 24, SPRITE_SIZE(3, 3),
@@ -556,6 +713,7 @@ static void draw_sprites(void)
     }
     if (look == 1 && !test_no_fx)
     {
+        n = lights_draw(n, 80);                 // (after the player's: under him)
         n = arcs_draw(n, 80);
         n = fx_draw(n, 80);
     }
@@ -581,6 +739,7 @@ void display_init(void)
     fx_init();
     arcs_init();
     arcs_load();
+    lights_load();
     VDP_setVerticalScroll(BG_A, -TOP_BORDER);
     VDP_setVerticalScroll(BG_B, -TOP_BORDER);
 }
@@ -594,6 +753,7 @@ void display_update(void)
         if (broken_count)
             v2_smashed();
         arcs_tick();
+        displays_tick();
         fx_tick();
     }
     broken_count = 0;
@@ -613,6 +773,25 @@ u8 display_v2_pixel(s16 x, s16 y, u8 *line)
     state_get_char(cell, &ch, &co);
     *line = (e >> 13) & 3;
     return entry_pixel(e, ch, co, x & 7, y & 7);
+}
+
+// v2: n tiles of VRAM of this screen's own (from the cached characters' room), or 0
+u16 display_alloc_tiles(u16 n)
+{
+    if (look != 1 || cache_used + n > V2_END - v2_cache_base)
+        return 0;
+    u16 t = v2_cache_base + cache_used;
+    cache_used += n;
+    return t;
+}
+
+// v2: a cell of the picture shows this map entry instead (while its map tile is the
+// picture's own); while a whole screen is drawn, it is put on screen with the rest
+void display_set_picture_entry(u16 cell, u16 e)
+{
+    v2_map[cell] = e;
+    if (new_tiles != DMA)
+        put_entry(cell, entry_at(cell, tile_of_cell(cell)));
 }
 
 // v2: a wrecked engine's cells (captured from Godot) in place of the picture's

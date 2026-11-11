@@ -5,7 +5,7 @@
 Drawn the way Godot's v2 draws them (blasts.gd: the fireball's ragged, dithered ball
 cooling from white through yellow and orange to red and breaking up; debris.gd: tongues
 of flame), but ahead of time: a fireball is 7 frames (the flash, then one per 4 game frames),
-32x32 (big) or 16x16 (small). Colours are palette line 3's free slots 7-15 (FIRE below).
+32x32 (big) or 16x16 (small). Colours are palette line 3's slots 7-13 (FIRE below).
 Writes md/src/gen/fx_tiles.c. Mega Drive sprite tiles go down each column first.
 """
 import argparse
@@ -19,17 +19,18 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # palette line 3, slots 7-15 (1-6 are the player's)
 FIRE = [
-    (1.0, 1.0, 1.0),     # 7 white (the flash)
-    (1.0, 1.0, 0.9),     # 8 white-hot
-    (1.0, 0.9, 0.42),    # 9 yellow
-    (1.0, 0.6, 0.15),    # 10 orange
-    (0.88, 0.28, 0.07),  # 11 red-orange
-    (0.5, 0.14, 0.06),   # 12 dark red
-    (0.22, 0.1, 0.07),   # 13 soot
-    (0.34, 0.33, 0.31),  # 14 smoke
-    (0.2, 0.19, 0.18),   # 15 dark smoke
+    (1.0, 1.0, 0.95),    # 7 white (the flash, white-hot)
+    (1.0, 0.9, 0.42),    # 8 yellow
+    (1.0, 0.6, 0.15),    # 9 orange
+    (0.88, 0.28, 0.07),  # 10 red-orange
+    (0.5, 0.14, 0.06),   # 11 dark red
+    (0.22, 0.1, 0.07),   # 12 soot
+    (0.34, 0.33, 0.31),  # 13 smoke
 ]
-WHITE, HOT, YELLOW, ORANGE, RED, DARK, SOOT, SMOKE, DSMOKE = range(7, 16)
+# (14 and 15 are shadow/highlight's: a sprite pixel in line 3 colour 15 darkens what is
+# under it to half, 14 lightens it; white-hot is white, dark smoke is soot)
+WHITE, YELLOW, ORANGE, RED, DARK, SOOT, SMOKE = range(7, 14)
+HOT, DSMOKE = WHITE, SOOT
 BALL_LIFE = 28
 BALL_FRAMES = 7
 TIMES = [0, 3, 7, 11, 15, 19, 23]   # the ages drawn: the flash 2 frames, then each 4 (fx.c)
@@ -159,12 +160,12 @@ def main():
     groups.append(("big", [ball(32, 13.0, t, 211) for t in TIMES], 4, 4))
     groups.append(("small", [ball(16, 6.5, t, 97) for t in TIMES], 2, 2))
     groups.append(("dot2", [dot(k, 2) for k in range(1, 16)], 1, 1))
-    groups.append(("dot1", [dot(k, 1) for k in range(7, 16)], 1, 1))
+    groups.append(("dot1", [dot(k, 1) for k in range(7, 14)], 1, 1))
     groups.append(("puff", [puff(True), puff(False)], 1, 1))
     groups.append(("star", [star(True), star(False)], 1, 1))
     groups.append(("flame", [flame(rng) for _ in range(4)], 1, 2))
     c = ["// made by tools/md/make_fx.py: do not edit", "#include <genesis.h>", ""]
-    c.append("const u16 fx_palette[9] = {" + ", ".join(f"0x{nine_bit(col):03X}" for col in FIRE) + "};")
+    c.append(f"const u16 fx_palette[{len(FIRE)}] = {{" + ", ".join(f"0x{nine_bit(col):03X}" for col in FIRE) + "};")
     for name, frames, w, h in groups:
         rows = []
         for f in frames:
