@@ -253,6 +253,9 @@ func _ready() -> void:
 var _script: Array = []
 var _trace_path := ""
 var _shots := ""
+## md: --map-log=path: the map tiles on screen at every shot (for the Mega Drive's v2 tiles)
+var _map_log_path := ""
+var _map_log: Array = []
 var _shot_every := 10
 var _smash := []                       # test: [handler arg, frame] - break it then
 var _destroy := []                     # test: [group, frame] - destroy the group then
@@ -323,6 +326,8 @@ func _parse_test_args() -> void:
 				seed(1)                        # replays come out the same every run
 			"trace":
 				_trace_path = kv[1]
+			"map-log":
+				_map_log_path = kv[1]
 			"shots":
 				_shots = kv[1]
 				DirAccess.make_dir_recursive_absolute(_shots)
@@ -405,6 +410,8 @@ func _physics_process(_delta: float) -> void:
 		if j < 0:
 			if _trace_path:
 				FileAccess.open(_trace_path, FileAccess.WRITE).store_string(JSON.stringify(_trace))
+			if _map_log_path:
+				FileAccess.open(_map_log_path, FileAccess.WRITE).store_string(JSON.stringify(_map_log))
 			if _profile:
 				_print_profile()
 			get_tree().quit()
@@ -508,6 +515,14 @@ func _physics_process(_delta: float) -> void:
 		if _shots and _frame % _shot_every == 0:
 			# no waiting for the draw: a hidden window never draws, which would stall the replay
 			get_viewport().get_texture().get_image().save_png(_shots.path_join("f%04d.png" % _frame))
+			if _map_log_path:
+				var cols := int(level.data.atlas_columns)
+				var ids := []
+				for row in 5:
+					for col in 10:
+						var a := map.get_cell_atlas_coords(Vector2i(col, row))
+						ids.append(a.y * cols + a.x)
+				_map_log.append({"f": _frame, "screen": screen, "tiles": ids})
 	_frame += 1
 	label.text = "%s screen %d  x %d y %d  pose %d  %s  progress %d" % [level.name, screen + 1,
 		player.x, player.y, player.view.pose,

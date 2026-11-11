@@ -131,6 +131,7 @@ def main():
             n += k
         a.input = Path(tempfile.mkdtemp()) / "random.json"
         a.input.write_text(json.dumps(script))
+    a.input = a.input.resolve()            # Godot reads it from its own folder
     script = json.loads(a.input.read_text())
     frames = joys(script)
     g = godot_trace(a.input, a.level, a.entrance)

@@ -10,8 +10,9 @@
 // colours (cached the same way), and go back to the picture's tile when they are as the
 // picture shows them.
 //
-// v2's lamp glows use shadow/highlight mode: sprites of palette line 3, colour 14 brighten
-// what is under them. The scenery is high priority, or that mode would draw it shadowed.
+// v2 animations: each map tile an animation shows in a place was captured from Godot's v2
+// drawing (capture_v2_tiles.py); those variants' tiles are loaded after the picture's.
+// The lamps' glows are part of the picture (owner's choice; no shadow/highlight).
 #include "display.h"
 #include "level.h"
 #include "player.h"
@@ -23,11 +24,10 @@ u16 look = 1;
 #define IMG_TILES TILE_USER_INDEX            // the captured picture (v2: up to ~700)
 #define C64_CACHE 260                        // C64 look: cached character tiles
 #define C64_CACHE_SIZE 760
-#define V2_CACHE 720                         // v2 look: cached character tiles
-#define V2_CACHE_SIZE 300
-#define GLOW_TILES 1030
-#define PLAYER_TILES 1400
-#define SHOT_TILES 1420                       // the shot or the sparkle (one at a time)
+// v2 look: the picture's tiles, then its variants', then cached character tiles up to:
+#define V2_END 1500
+#define PLAYER_TILES 1504                     // (over SGDK's font, which is not used)
+#define SHOT_TILES 1524                       // the shot or the sparkle (one at a time)
 
 #define PAL3_BASE 48                         // palette line 3: the player's slots
 enum { SLOT_OUTLINE = 1, SLOT_MC0, SLOT_MC1, SLOT_TOP, SLOT_LEGS, SLOT_SPRITE };
@@ -36,6 +36,7 @@ static const u8 SHOT_FRAMES[] = {0x65, 0x65, 0x3A, 0x3A, 0x64, 0x64};
 static const u32 *shown_shot;
 
 static const ScreenLooks *screens = level1_screens;
+static u16 v2_var_base, v2_cache_base;          // VRAM: the variants', the cached characters'
 static u16 shown_pose = 0xFFFF;
 static u16 plane[25][40];                    // a copy of the scenery plane's map
 static u8 cell_row[1000], cell_col[1000];      // (no divisions in the hot loop)
@@ -128,8 +129,8 @@ static u16 cell_entry(u8 ch, u8 colour, TransferMethod tm)
     u16 key = (ch << 4) | (colour & 15);
     if (cache[key])
         return cache[key];
-    u16 base = look ? V2_CACHE : C64_CACHE;
-    u16 size = look ? V2_CACHE_SIZE : C64_CACHE_SIZE;
+    u16 base = look ? v2_cache_base : C64_CACHE;
+    u16 size = look ? V2_END - v2_cache_base : C64_CACHE_SIZE;
     if (cache_used >= size)
         return look ? TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, 0) : TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, 0);
     u16 t = base + cache_used++;
@@ -145,6 +146,17 @@ static u16 cell_entry(u8 ch, u8 colour, TransferMethod tm)
     return cache[key] = TILE_ATTR_FULL(line, TRUE, FALSE, FALSE, t);
 }
 
+// v2: the captured v2 drawing of `tile` in place `ti`, or NULL
+static const V2Variant *v2_variant(u16 ti, u16 tile)
+{
+    const V2Tiles *vt = screens[screen].v2tiles;
+    const V2Variant *v = vt->variants;
+    for (u16 i = vt->variant_count; i; i--, v++)
+        if (v->ti == ti && v->tile == tile)
+            return v;
+    return NULL;
+}
+
 // The map entry a cell shows now: a door's or lift's character, or its map tile's; in the
 // v2 look the picture's own entry where the cell is as the picture shows it.
 static u16 entry_at(u16 cell, u16 ti)
@@ -158,7 +170,7 @@ static u16 entry_at(u16 cell, u16 ti)
         co = cell_colour[cell];
         if (look == 1)
         {
-            u16 orig = si->tiles[ti] << 4;
+            u16 orig = screens[screen].v2tiles->base[ti] << 4;
             if (ch == level->tile_chars[orig + k] && co == level->tile_colours[orig + k])
                 return v2_map[cell];
         }
@@ -166,8 +178,15 @@ static u16 entry_at(u16 cell, u16 ti)
     else
     {
         u16 tile = map_tiles[ti];
-        if (look == 1 && tile == si->tiles[ti])
-            return v2_map[cell];
+        if (look == 1)
+        {
+            const V2Tiles *vt = screens[screen].v2tiles;
+            if (tile == vt->base[ti])
+                return v2_map[cell];
+            const V2Variant *v = v2_variant(ti, tile);
+            if (v)
+                return v->e[k] + v2_var_base;
+        }
         ch = level->tile_chars[(tile << 4) + k];
         co = level->tile_colours[(tile << 4) + k];
     }
@@ -211,15 +230,22 @@ static const u16 *tile_entries(u16 tile)
 // A map tile's 16 cells, a row of 4 at a time straight into the plane.
 static void draw_tile(u16 ti)
 {
-    const ScreenInfo *si = &level->screen_info[screen];
     u16 tile = map_tiles[ti];
     u16 row = 5 + (ti / 10) * 4, col = (ti % 10) * 4;
     const u16 *src;
     u16 stride;
-    if (look == 1 && tile == si->tiles[ti])
+    u16 add = 0;
+    const V2Variant *v;
+    if (look == 1 && tile == screens[screen].v2tiles->base[ti])
     {
         src = v2_map + row * 40 + col;           // the picture's own
         stride = 40;
+    }
+    else if (look == 1 && (v = v2_variant(ti, tile)) != NULL)
+    {
+        src = v->e;                              // captured from Godot's v2
+        stride = 4;
+        add = v2_var_base;
     }
     else
     {
@@ -232,10 +258,10 @@ static void draw_tile(u16 ti)
     {
         u16 *p = &plane[row][col];
         *ctrl = VDP_WRITE_VRAM_ADDR((u32)(VDP_BG_A + ((row << planeWidthSft) + col) * 2));
-        *data = p[0] = src[0];
-        *data = p[1] = src[1];
-        *data = p[2] = src[2];
-        *data = p[3] = src[3];
+        *data = p[0] = src[0] + add;
+        *data = p[1] = src[1] + add;
+        *data = p[2] = src[2] + add;
+        *data = p[3] = src[3] + add;
     }
     if (tile_over[ti])
     {
@@ -274,7 +300,6 @@ void display_draw_screen(void)
             }
             VDP_setTileMapDataRow(BG_A, plane[row], row, 0, 40, CPU);
         }
-        VDP_setHilightShadow(FALSE);
         SYS_doVBlankProcess();
         PAL_setColors(0, s->c64->palette->data, 16, DMA);      // the status bar's
         PAL_setColors(16, c64_palette, 16, DMA);
@@ -291,11 +316,12 @@ void display_draw_screen(void)
         }
         MEM_free(tm);
         v2_colour_maps(s->v2);
-        VDP_loadTileData(s->glow_tiles, GLOW_TILES, *s->glow_tile_count, DMA);
+        v2_var_base = IMG_TILES + s->v2->tileset->numTile;
+        v2_cache_base = v2_var_base + s->v2tiles->tile_count;
+        VDP_loadTileData(s->v2tiles->tiles, v2_var_base, s->v2tiles->tile_count, DMA);
         // what differs from the picture (captured fresh): broken things, lifts, doors
         for (u16 i = 200; i < 1000; i++)
             put_entry(i, entry_at(i, tile_of_cell(i)));
-        VDP_setHilightShadow(TRUE);
         SYS_doVBlankProcess();
         PAL_setColors(0, s->v2->palette->data, 48, DMA);
     }
@@ -385,17 +411,6 @@ static void draw_sprites(void)
             PAL_setColor(PAL3_BASE + SLOT_SPRITE, c64_palette[colour & 15]);
             VDP_setSpriteFull(n, p->shot_x - 280, p->shot_y - 51 + TOP_BORDER, SPRITE_SIZE(3, 3),
                               TILE_ATTR_FULL(PAL3, TRUE, FALSE, flip, SHOT_TILES), n + 1);
-            n++;
-        }
-    }
-    if (look)
-    {
-        const ScreenLooks *s = &screens[screen];
-        for (u16 i = 0; i < *s->glow_sprite_count; i++)
-        {
-            const GlowSprite *g = &s->glow_sprites[i];
-            VDP_setSpriteFull(n, g->x, g->y + TOP_BORDER, SPRITE_SIZE(g->w, g->h),
-                              TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, GLOW_TILES + g->tile), n + 1);
             n++;
         }
     }
