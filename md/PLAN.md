@@ -42,3 +42,21 @@ emulator (Genesis Plus GX, BlastEm, PicoDrive; RetroArch on the Steam Deck).
 - v2's lighting, glow, see-through blood mist and CRT filter use a modern GPU.
   On the Mega Drive they'd become palette tricks (flashes, colour cycling),
   shadow/highlight mode, or be left out. Owner to choose per effect.
+
+## Progress
+
+### 2026-11-11: first test ROM (owner to check)
+- Toolchain checked: SGDK's hello-world builds and runs.
+- `tools/md/mdrun.py`: runs a ROM headless in Genesis Plus GX (the RetroArch core) with
+  scripted pad input, saves screenshots (like Godot's `--input/--shots`).
+- `tools/md/capture_screens.py`: has the Godot v2 build draw a screen in both looks
+  (`--smooth=0/1 --crt=0 --no-actors`) and shrinks the 960x600 shot to 320x200.
+- `tools/md/to_md_image.py`: turns a picture into Mega Drive colours: 9-bit colour,
+  tiles grouped into 3 palette lines of 15 colours (line 3 kept for sprites).
+  Level 1 screen 0: C64 look 9 colours / 223 tiles; v2 look 1277 colours -> 45 / 511 tiles.
+- `md/src/main.c`: shows level 1 screen 0, 12 lines down (320x200 in the 320x224 screen);
+  **pad C flips the look** (C64 <-> v2). Build: `sh tools/md/build.sh` -> `md/out/rom.bin`.
+- Known: v2's see-through glows (the capsule lights) come out as dark smudges: they
+  need their own treatment (owner to choose: leave out, or palette-flash lights).
+- These whole-screen pictures are a first step only: the real game needs the screen
+  built from tiles, so doors and breakables can change it.

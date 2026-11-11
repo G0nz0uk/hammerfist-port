@@ -7,3 +7,7 @@ dumps/
 __pycache__/
 unpacked/
 build/
+
+# Mega Drive build output and Godot captures (rebuilt by tools/md)
+md/out/
+md/capture/
