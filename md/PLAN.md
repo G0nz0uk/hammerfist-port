@@ -212,3 +212,7 @@ then the rest (enemies, smooth animation, tile in-betweens, v2 status bar, CRT).
   (headbutt thud, the engine's dents and wreck). ROM now 2.6 MB (the tune: 1.36 MB).
   `tools/md/mdrun.py --wav=out.wav` saves what the emulator plays. Speed: 130 of 150 on
   screen 0 (the Z80's bus).
+- Smoother player (Godot's smooth.gd / player.gd _present; display.c): the sprite glides
+  to the new position over the pose's delay (not over 40 pixels: jumps), carried along by
+  lifts; for the first half of an upright pose's delay the in-between (the old top on the
+  new legs, half-way) shows. Godot's per-pixel morph for the other poses is not done.

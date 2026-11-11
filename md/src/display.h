@@ -11,6 +11,7 @@ extern u16 look;            // 0 = C64, 1 = v2
 void display_init(void);
 void display_draw_screen(void);     // the whole screen anew (screen change, look change)
 void display_update(void);          // changed cells, sprites: once a frame
+void display_player_show(void);     // a pose shown (v2: glide, in-betweens)
 void display_effect(u8 kind, s16 ex, s16 ey);   // something struck or broken (v2: a blast)
 
 u8 display_v2_pixel(s16 x, s16 y, u8 *line);   // v2: a pixel as shown (0: none)

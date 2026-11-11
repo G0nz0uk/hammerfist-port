@@ -133,6 +133,7 @@ void (*player_on_effect)(u8 kind, s16 ex, s16 ey);
 void (*player_on_struck)(Rect box);
 void (*player_on_shot)(Rect box, bool up);
 void (*player_on_wall)(s16 x, s16 y, bool butt);
+void (*player_on_show)(void);
 
 void player_add_score(s16 points) { add_score(points); }
 void player_show_effect(u8 kind, s16 ex, s16 ey) { show_effect(kind, ex, ey); }
@@ -1476,6 +1477,8 @@ static void show(u8 pose, u8 frames)
     p->flash_fill = flash == 4 || flash == 5;
     p->facing_left = p->facing == LEFT;
     p->pose = pose;
+    if (player_on_show)                 // (display only: v2's glide and in-betweens)
+        player_on_show();
 }
 
 // --- collision against the screen's wall lists ($BA76, $BB61, $14CF) ---

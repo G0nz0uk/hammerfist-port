@@ -46,7 +46,79 @@ static const u32 *shown_shot;
 
 static const ScreenLooks *screens = level1_screens;
 static u16 v2_var_base, v2_cache_base;          // VRAM: the variants', the cached characters'
-static u16 shown_pose = 0xFFFF;
+static u16 shown_top = 0xFFFF, shown_legs = 0xFFFF;   // the player's halves' tiles loaded
+
+// v2: smoother animation (Godot's smooth.gd, player.gd _present), drawn over the C64's
+// timing (nothing in the game changes): the sprite glides to the player's new position
+// over the pose's delay, and for the first half of it an upright pose's in-between (the
+// old pose's top on the new pose's legs, half-way) shows.
+static s16 glide_x, glide_y, drawn_x, drawn_y, last_x, last_y;
+static u16 since, glide_delay;
+static s16 prev_pose = -1, cur_pose = -1;
+static bool cur_left, showed;
+static const u8 UPRIGHT[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0A, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x39};
+
+static bool upright(s16 pose)
+{
+    for (u16 i = 0; i < sizeof(UPRIGHT); i++)
+        if (UPRIGHT[i] == pose)
+            return TRUE;
+    return FALSE;
+}
+
+// (player.c show(): a pose and its delay)
+void display_player_show(void)
+{
+    Player *p = &player;
+    prev_pose = (p->pose != cur_pose && p->facing_left == cur_left) ? cur_pose : -1;
+    cur_pose = p->pose;
+    cur_left = p->facing_left;
+    glide_x = drawn_x;
+    glide_y = drawn_y;
+    glide_delay = p->delay;
+    since = 0;
+    showed = TRUE;
+}
+
+static void smooth_place(s16 *x, s16 *y)
+{
+    s16 px = *x, py = *y;
+    if (!showed && (px != last_x || py != last_y))
+    {
+        glide_x += px - last_x;            // moved without a new pose (a lift): carried along
+        glide_y += py - last_y;
+    }
+    showed = FALSE;
+    last_x = px;
+    last_y = py;
+    s16 ddx = px - glide_x, ddy = py - glide_y;
+    if (glide_delay && (s32)ddx * ddx + (s32)ddy * ddy <= 40 * 40)
+    {
+        u16 t = since + 1 < glide_delay ? since + 1 : glide_delay;
+        *x = glide_x + ddx * t / glide_delay;
+        *y = glide_y + ddy * t / glide_delay;
+    }
+    drawn_x = *x;
+    drawn_y = *y;
+}
+
+static bool differ(const u32 *a, const u32 *b, u16 n)   // (SGDK has no memcmp)
+{
+    while (n--)
+        if (*a++ != *b++)
+            return TRUE;
+    return FALSE;
+}
+
+// the in-between shows now: the first half of the delay, both halves changing
+static bool tween_now(void)
+{
+    bool on = prev_pose >= 0 && since < (glide_delay >> 1) && upright(prev_pose) && upright(cur_pose)
+              && differ(level->pose_tiles + prev_pose * 18 * 8, level->pose_tiles + cur_pose * 18 * 8, 9 * 8)
+              && differ(level->pose_tiles + (prev_pose * 18 + 9) * 8, level->pose_tiles + (cur_pose * 18 + 9) * 8, 9 * 8);
+    since++;
+    return on;
+}
 static u16 plane[25][40];                    // a copy of the scenery plane's map
 static u8 cell_row[1000], cell_col[1000];      // (no divisions in the hot loop)
 static u16 v2_map[40 * 25];                  // the v2 picture's tilemap
@@ -657,17 +729,35 @@ static void draw_sprites(void)
                               TILE_ATTR_FULL(fg[i].line, TRUE, FALSE, FALSE, fg[i].tile), n + 1);
     if (p->visible)
     {
-        if (p->pose != shown_pose)
+        // v2 (Godot's smooth.gd): glide and the in-between
+        s16 ax = p->x - 280, ay = p->y - 51;
+        u16 top = p->pose, legs = p->pose;
+        s16 dx = level->pose_dx[p->pose], dy = level->pose_dy[p->pose];
+        if (look == 1)
         {
-            VDP_loadTileData(level->pose_tiles + p->pose * 18 * 8, PLAYER_TILES, 18, DMA_QUEUE);
-            shown_pose = p->pose;
+            smooth_place(&ax, &ay);
+            if (tween_now())
+            {
+                top = prev_pose;
+                dx = (level->pose_dx[prev_pose] + dx) >> 1;
+                dy = (level->pose_dy[prev_pose] + dy) >> 1;
+            }
+        }
+        if (top != shown_top)
+        {
+            VDP_loadTileData(level->pose_tiles + top * 18 * 8, PLAYER_TILES, 9, DMA_QUEUE);
+            shown_top = top;
+        }
+        if (legs != shown_legs)
+        {
+            VDP_loadTileData(level->pose_tiles + (legs * 18 + 9) * 8, PLAYER_TILES + 9, 9, DMA_QUEUE);
+            shown_legs = legs;
         }
         PAL_setColor(PAL3_BASE + SLOT_OUTLINE, c64_palette[p->outline_colour]);
-        PAL_setColor(PAL3_BASE + SLOT_TOP, c64_palette[p->flash_fill ? 7 : level->pose_top_colour[p->pose]]);
-        PAL_setColor(PAL3_BASE + SLOT_LEGS, c64_palette[p->flash_fill ? 7 : level->pose_legs_colour[p->pose]]);
-        s16 dx = level->pose_dx[p->pose];
-        s16 sx = p->x - 280 + (p->facing_left ? -dx : dx);
-        s16 sy = p->y - 51 + level->pose_dy[p->pose] + TOP_BORDER;
+        PAL_setColor(PAL3_BASE + SLOT_TOP, c64_palette[p->flash_fill ? 7 : level->pose_top_colour[top]]);
+        PAL_setColor(PAL3_BASE + SLOT_LEGS, c64_palette[p->flash_fill ? 7 : level->pose_legs_colour[legs]]);
+        s16 sx = ax + (p->facing_left ? -dx : dx);
+        s16 sy = ay + dy + TOP_BORDER;
         // behind the scenery ($9925): the scenery's foreground pixels over him (draw_masks)
         bool front = TRUE;
         if (p->behind)
