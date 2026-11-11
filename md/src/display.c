@@ -17,6 +17,7 @@
 #include "level.h"
 #include "player.h"
 #include "screens.h"
+#include "fx.h"
 
 u16 look = 1;
 
@@ -26,8 +27,10 @@ u16 look = 1;
 #define C64_CACHE_SIZE 760
 // v2 look: the picture's tiles, then its variants', then cached character tiles up to:
 #define V2_END 1500
-#define PLAYER_TILES 1504                     // (over SGDK's font, which is not used)
+#define PLAYER_TILES 1504                     // (where SGDK's font was; it is not used)
 #define SHOT_TILES 1524                       // the shot or the sparkle (one at a time)
+// 1536-1711: the v2 effects' sprites (fx.c), where plane B's and the window's maps were:
+// display_init puts both on plane A's map (plane B then shows what A shows, under it)
 
 #define PAL3_BASE 48                         // palette line 3: the player's slots
 enum { SLOT_OUTLINE = 1, SLOT_MC0, SLOT_MC1, SLOT_TOP, SLOT_LEGS, SLOT_SPRITE };
@@ -43,9 +46,12 @@ static u8 cell_row[1000], cell_col[1000];      // (no divisions in the hot loop)
 static u16 v2_map[40 * 25];                  // the v2 picture's tilemap
 static u16 cache[256 * 16];                  // (char, colour) -> tile map entry (0 = none)
 static u16 cache_used;
+static u16 cache_key[V2_END];                  // which (char, colour) each cached tile is
 static u8 v2_index[3][16];                   // v2: per palette line, the nearest colour to each C64 colour
 
 static u32 tile_buf[40 * 8];
+static u16 fx_screen_shown = 0xFFFF;
+volatile u8 test_no_fx;                      // test (fx_speed.py): the v2 look without its effects
 static TransferMethod new_tiles = DMA_QUEUE_COPY;   // DMA while a whole screen is drawn
 
 static void make_cell_tile(u32 *out, u8 ch, u8 colour, const u8 *map)
@@ -329,8 +335,125 @@ void display_draw_screen(void)
     dirty_count = 0;
     memset(tile_dirty, 0, sizeof(tile_dirty));
     tile_count = 0;
+    broken_count = 0;
+    broken_batches = 0;
+    if (screen != fx_screen_shown)
+        fx_screen(screen);
+    else
+        fx_clear();
+    fx_screen_shown = screen;
     screen_new = FALSE;
     new_tiles = DMA_QUEUE_COPY;
+}
+
+// One pixel (x, y) of what a v2 map entry shows: the picture's or a variant's tile, or a
+// cached character's (`ch`, `co`: the character it shows, from the charset). 0 = none.
+static u8 entry_pixel(u16 e, u8 ch, u8 co, u16 x, u16 y)
+{
+    const ScreenLooks *s = &screens[screen];
+    u16 idx = e & 0x7FF;
+    if (e & 0x0800) x = 7 - x;
+    if (e & 0x1000) y = 7 - y;
+    const u32 *px = NULL;
+    if (idx >= IMG_TILES && idx < v2_var_base)
+        px = s->v2->tileset->tiles + (idx - IMG_TILES) * 8;
+    else if (idx >= v2_var_base && idx < v2_cache_base)
+        px = s->v2tiles->tiles + (idx - v2_var_base) * 8;
+    if (px)
+        return (px[y] >> (28 - 4 * x)) & 15;
+    if (idx < v2_cache_base || idx >= v2_cache_base + cache_used)
+        return 0;
+    const ScreenInfo *si = &level->screen_info[screen];
+    u8 bits = level->charsets[si->gfx_set * 2048 + ch * 8 + y];
+    const u8 *map = v2_index[(e >> 13) & 3];
+    if (co & 8)
+    {
+        u8 pair = (bits >> (6 - (x & 6))) & 3;
+        return map[pair == 3 ? co & 7 : si->colours[pair] & 15];
+    }
+    return (bits >> (7 - x)) & 1 ? map[co & 15] : map[si->colours[0] & 15];
+}
+
+// the character a cell of a smashed tile showed (`old`: the map tile before)
+static void old_char(u16 cell, u16 old, u8 *ch, u8 *co)
+{
+    if (cell_over[cell])
+    {
+        *ch = cell_char[cell];
+        *co = cell_colour[cell];
+        return;
+    }
+    u16 k = ((cell_row[cell] - 5) & 3) * 4 + (cell_col[cell] & 3);
+    *ch = level->tile_chars[(old << 4) + k];
+    *co = level->tile_colours[(old << 4) + k];
+}
+
+static void v2_smashed_one(u8 batch, u16 pieces)
+{
+    u16 cells[64], olds[64];
+    u16 n = 0;
+    s16 x0 = 320, y0 = 200, x1 = 0, y1 = 0;
+    for (u16 k = 0; k < broken_count; k++)
+    {
+        if (broken_batch[k] != batch)
+            continue;
+        u16 ti = broken_ti[k], old = broken_old[k] << 4, now = map_tiles[ti] << 4;
+        u16 row = 5 + (ti / 10) * 4, col = (ti % 10) * 4;
+        for (u16 c = 0; c < 16 && n < 64; c++)
+        {
+            u16 cell = (row + (c >> 2)) * 40 + col + (c & 3);
+            // (a door's or lift's character over it: not what broke)
+            if (cell_over[cell] || (level->tile_chars[old + c] == level->tile_chars[now + c]
+                                    && level->tile_colours[old + c] == level->tile_colours[now + c]))
+                continue;
+            olds[n] = broken_old[k];
+            cells[n++] = cell;
+            s16 x = cell_col[cell] * 8, y = cell_row[cell] * 8;
+            if (x < x0) x0 = x;
+            if (y < y0) y0 = y;
+            if (x + 8 > x1) x1 = x + 8;
+            if (y + 8 > y1) y1 = y + 8;
+        }
+    }
+    if (!n)
+        return;
+    s16 mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    for (u16 p = 0; p < pieces; p++)         // pieces from random cells of it
+    {
+        u16 i = random() % n;
+        u16 cell = cells[i];
+        u16 e = (&plane[0][0])[cell];
+        u8 ch, co;
+        old_char(cell, olds[i], &ch, &co);
+        for (u16 tries = 0; tries < 4; tries++)
+        {
+            u16 r = random();
+            u16 bx = (r & 3) * 2, by = ((r >> 2) & 3) * 2;
+            u8 c = entry_pixel(e, ch, co, bx, by);
+            if (c)
+            {
+                fx_shard(cell_col[cell] * 8 + bx, cell_row[cell] * 8 + by, mx, my, (e >> 13) & 3, c);
+                break;
+            }
+        }
+    }
+    u16 fires = 1 + (random() & 3);
+    for (u16 k = 0; k < fires && k < n; k++)
+    {
+        u16 cell = cells[random() % n];
+        fx_smoulder(cell_col[cell] * 8 + (random() & 7), cell_row[cell] * 8 + (random() & 7));
+    }
+    if (x1 - x0 >= 16 && y1 - y0 >= 16)
+        fx_wreck(x0, y0, x1, y1);
+
+}
+
+static void v2_smashed(void)
+{
+    u8 b0 = broken_batch[0], b1 = broken_batch[broken_count - 1];
+    u16 pieces = 16 / (b1 - b0 + 1);
+    for (u16 b = b0; b <= b1; b++)
+        v2_smashed_one(b, pieces);
 }
 
 // What the game changed since last frame: map tiles (the animations change several a
@@ -388,7 +511,10 @@ static void draw_sprites(void)
         bool flip = FALSE;
         if (p->shot_effect)
         {
-            if (player_effect_frame && level->frames_a_used[player_effect_frame])
+            // (v2: Godot draws its own blasts and stars instead, fx.c; not a panel's glint)
+            if (look == 1 && p->shot_effect != 7)
+                ;
+            else if (player_effect_frame && level->frames_a_used[player_effect_frame])
             {
                 tiles = level->frames_a + player_effect_frame * 72;
                 colour = player_effect_colour;
@@ -414,6 +540,8 @@ static void draw_sprites(void)
             n++;
         }
     }
+    if (look == 1 && !test_no_fx)
+        n = fx_draw(n, 80);
     if (n == 0)   // the list must hold at least one sprite: one off screen
         VDP_setSpriteFull(n++, -32, -32, SPRITE_SIZE(1, 1), 0, 1);
     VDP_setSpriteLink(n - 1, 0);
@@ -429,6 +557,11 @@ void display_init(void)
     }
     VDP_setScreenWidth320();
     VDP_setBackgroundColor(0);
+    // plane B and the window (neither used) onto plane A's map: frees VRAM for the
+    // effects' sprites (SGDK moves its font up, over which they go too)
+    VDP_setBGBAddress(VDP_BG_A);
+    VDP_setWindowAddress(VDP_BG_A);
+    fx_init();
     VDP_setVerticalScroll(BG_A, -TOP_BORDER);
     VDP_setVerticalScroll(BG_B, -TOP_BORDER);
 }
@@ -437,6 +570,21 @@ void display_update(void)
 {
     PAL_setColor(PAL3_BASE + SLOT_MC0, c64_palette[level->mc0]);
     PAL_setColor(PAL3_BASE + SLOT_MC1, c64_palette[level->mc1]);
+    if (look == 1 && !test_no_fx)
+    {
+        if (broken_count)
+            v2_smashed();
+        fx_tick();
+    }
+    broken_count = 0;
+    broken_batches = 0;
     draw_dirty();
     draw_sprites();
+}
+
+// the player's sparkle (player.c's show_effect): v2 draws Godot's blasts instead
+void display_effect(u8 kind, s16 ex, s16 ey)
+{
+    if (look == 1)
+        fx_effect(kind, ex, ey);
 }

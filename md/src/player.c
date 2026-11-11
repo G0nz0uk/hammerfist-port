@@ -128,6 +128,7 @@ static void show_effect(u8 kind, s16 ex, s16 ey);
 static void charge(void);
 
 void (*player_on_exit)(u8 entrance);
+void (*player_on_effect)(u8 kind, s16 ex, s16 ey);
 
 void player_add_score(s16 points) { add_score(points); }
 void player_show_effect(u8 kind, s16 ex, s16 ey) { show_effect(kind, ex, ey); }
@@ -179,6 +180,8 @@ static void show_effect(u8 kind, s16 ex, s16 ey)
     player.shot_x = ex;
     player.shot_y = ey;
     shot_time = clock;
+    if (player_on_effect)               // (display only: v2 draws a blast)
+        player_on_effect(kind, ex, ey);
 }
 
 static void effect_update(void)

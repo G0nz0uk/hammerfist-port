@@ -67,6 +67,8 @@ void player_tick(u8 input);
 // called (inside player_tick, as Godot's exit_zone signal) when the player leaves by an
 // exit zone or a door: the entrance to go to
 extern void (*player_on_exit)(u8 entrance);
+// called when a sparkle starts (show_effect): for the display
+extern void (*player_on_effect)(u8 kind, s16 ex, s16 ey);
 
 // for the level (LevelState's calls into Player)
 void player_add_score(s16 points);

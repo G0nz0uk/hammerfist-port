@@ -10,6 +10,7 @@
 #include "player.h"
 #include "display.h"
 #include "rng.h"
+#include "fx.h"
 
 // Test mode (tools/md/compare.py): the test sets test_magic and puts each game frame's
 // joystick byte in test_joy; the game writes its state to test_rec after every frame and
@@ -27,6 +28,8 @@ volatile u8 test_joy;
 volatile u16 test_frame;
 volatile u8 test_entrance;        // test: start here (+1; 0 = the level's start)
 volatile TestRec test_rec;
+volatile u8 test_smash;           // test: with test_wreck, only this breakable (+1) is hit till it breaks
+volatile u16 test_wreck;          // test: at this frame every group on the screen is smashed (Godot's --wreck-all)
 
 static void test_record(void)
 {
@@ -95,6 +98,8 @@ int main(bool hard)
     level_start(&level1_data, l1_mem);
     player_init();
     player_on_exit = on_exit;
+    player_on_effect = display_effect;
+    PAL_setColors(48 + 7, fx_palette, 9, DMA);     // the v2 effects' fire colours
     if (test_magic == 0x7E57 && test_entrance)
         go_to_entrance(test_entrance - 1);         // as Godot's --entrance=N
     else
@@ -142,6 +147,13 @@ int main(bool hard)
 
         player_tick(test_magic == 0x7E57 ? test_joy : joystick(pad));
         level_tick();
+        if (test_magic == 0x7E57 && test_wreck && test_frame == test_wreck)
+        {
+            if (test_smash)
+                level_smash(test_smash - 1);
+            else
+                level_wreck_all();
+        }
         test_record();
 
         if (screen_new)                            // a new screen

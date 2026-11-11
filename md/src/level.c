@@ -81,8 +81,11 @@ static u16 list_start(u16 kind, u16 n)
     return a;
 }
 
+u16 walls_version;
+
 void level_refresh_walls(void)
 {
+    walls_version++;
     for (u16 k = 0; k < 4; k++)
     {
         u16 a = list_start(k, screen);
@@ -123,12 +126,25 @@ u8 tile_dirty[50];
 u8 tile_over[50];
 u8 tile_list[50];
 u16 tile_count;
+// tiles changed by something being smashed (for the v2 look's pieces and fire): place, old tile
+u8 broken_ti[50];
+u16 broken_old[50];
+u16 broken_count;
+u8 broken_batch[50];
+u8 broken_batches;
+static bool breaking;
 
 static void put_tile(u16 col, u16 row, u16 tile)
 {
     u16 i = row * 10 + col;
     if (map_tiles[i] == tile)
         return;
+    if (breaking && broken_count < 50)
+    {
+        broken_batch[broken_count] = broken_batches;
+        broken_ti[broken_count] = i;
+        broken_old[broken_count++] = map_tiles[i];
+    }
     map_tiles[i] = tile;
     if (!tile_dirty[i])
     {
@@ -204,7 +220,12 @@ static u16 destroy_group(u8 g)
             mem_put(0x0100 + o->flag, 0xFF);
         }
     }
+    breaking = TRUE;
+    u16 before = broken_count;
     draw_overrides();
+    if (broken_count != before && broken_batches < 255)
+        broken_batches++;
+    breaking = FALSE;
     return fresh;
 }
 
@@ -1017,3 +1038,16 @@ void level_bench(u16 *out)
     out[0] = f1 - f0; out[1] = f2 - f1; out[2] = f3 - f2; out[3] = f4 - f3; out[4] = f5 - f4;
 }
 #endif
+
+// test (main.c test_wreck, as Godot's --wreck-all): every group on the screen smashed
+void level_smash(u8 x)
+{
+    breakable(x, 0xFF);                 // one blow of 63 (Godot's --smash hits 8 times; past
+                                        // the first, each bursts it again)
+}
+
+void level_wreck_all(void)
+{
+    for (u8 g = 0; g < 8; g++)
+        destroy_group(g);
+}

@@ -9,6 +9,7 @@ extern u16 look;            // 0 = C64, 1 = v2
 
 void display_init(void);
 void display_draw_screen(void);     // the whole screen anew (screen change, look change)
-void display_update(void);          // changed cells, sprites: once a frame
+void display_update(void);
+void display_effect(u8 kind, s16 ex, s16 ey);   // something struck or broken (v2: a blast)          // changed cells, sprites: once a frame
 
 #endif

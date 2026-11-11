@@ -80,6 +80,7 @@ typedef struct { Wall e[MAX_WALLS]; u16 n; } WallList;
 extern const LevelData *level;
 extern u16 screen;
 extern WallList walls[4];
+extern u16 walls_version;         // goes up each time the wall lists are made again
 extern u16 state_clock;
 extern u8 entrance;               // $79
 extern u8 ending;                 // $13DC
@@ -93,6 +94,11 @@ extern u8 tile_dirty[50];
 extern u8 tile_over[50];          // the tile has door or lift characters over it
 extern u8 tile_list[50];
 extern u16 tile_count;
+extern u8 broken_ti[50];          // map tiles just smashed (destroy_group): place, tile before
+extern u16 broken_old[50];
+extern u16 broken_count;          // (display.c empties it)
+extern u8 broken_batch[50];       // which smash (one per group destroyed)
+extern u8 broken_batches;
 extern u8 cell_char[1000], cell_colour[1000];
 extern u8 cell_over[1000];        // 1 = a door's or lift's character is drawn over the map
 extern u8 cell_dirty[1000];       // to be redrawn
@@ -103,6 +109,8 @@ extern bool screen_new;           // entered a new screen: draw it all
 void level_start(const LevelData *data, const u8 *mem_image);
 void level_enter_screen(u16 n);
 void level_tick(void);
+void level_wreck_all(void);       // test only
+void level_smash(u8 x);           // test only: breakable x hit till it breaks
 void level_refresh_walls(void);
 u8 mem_byte(u16 a);
 u16 mem_word(u16 a);

@@ -115,3 +115,28 @@ Owner: flip button C is fine; glows: "use the megadrive tricks that other games 
   crouch (down) and tap fire twice to take the gun, then fire + towards: the punch fires.
   The status bar doesn't show the weapon yet.
 - Checked: walk/punch test and a random run the same as Godot; full speed.
+
+### 2026-11-11 (late): explosions, pieces and fires in the v2 look (owner to check)
+- Owner: "there are no particals or fire when things get destroyed". Now, as Godot's v2
+  (blasts.gd, debris.gd), out of hardware sprites (`md/src/fx.c`), v2 look only:
+  - a smash: a white flash and a fireball (7 frames drawn ahead by `tools/md/make_fx.py`
+    with Godot's own fireball formula, 32x32 or 16x16); machinery (16x16 pixels or more)
+    goes up in a big one with smaller blasts across it after (wreck);
+  - embers and sparks flying (sparks skitter on the floors), smoke rising after;
+  - pieces of what broke in its own colours (read from the picture, or from the charset
+    for drawn characters), falling, bouncing once, lying on the floor a while;
+  - 1-4 small fires or crackles of sparks left where it broke, per screen (as Godot,
+    they burn while the player is there);
+  - a blow that doesn't break it: a hot star and sparks (Godot hides the C64's white
+    sparkle in v2; so does the ROM; a used panel's glint still uses the C64 sprite).
+- Room: plane B and the window (unused) now point at plane A's map, which frees tiles
+  1536-1711 for the effects (SGDK's font moves up, under them; it isn't used). Fire
+  colours: palette line 3 slots 7-15.
+- Limits (sprites and the 68000's time): 14 fireballs, 28 embers/sparks, 16 pieces at
+  once (Godot throws hundreds of pixels). The last bits flicker rather than vanish when
+  too many share lines. Cost (`tools/md/fx_speed.py`): a smash loses about 6 TV frames
+  in all (3 of them the v2 look's own redraw, without effects).
+- Tests: `tools/md/fx_shots.py OUT --smash=32` (one breakable hit, main.c test_smash /
+  test_wreck) or without --smash everything on the screen (Godot's --wreck-all).
+- Also: gameplay's random numbers apart from the v2 effects' in Godot (play_rng.gd, md
+  branch only): every random test now matches (the knock-back pose mismatch is gone).
