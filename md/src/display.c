@@ -22,6 +22,7 @@
 #include "lights.h"
 #include "displays.h"
 #include "foreground.h"
+#include "water.h"
 
 u16 look = 1;
 
@@ -321,6 +322,7 @@ void display_draw_screen(void)
         masks_reset(C64_CACHE + C64_CACHE_SIZE);          // (just past the C64 look's cache)
         arcs_screen(0xFFFF, NULL);
         displays_screen(0xFFFF);
+        water_screen(0xFFFF);
         // the status bar from the captured C64 picture, the play area from the characters
         VDP_drawImageEx(BG_A, s->c64, TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, IMG_TILES), 0, 0, FALSE, DMA);
         for (u16 row = 5; row < 25; row++)
@@ -355,6 +357,7 @@ void display_draw_screen(void)
         if (arcs_wrecked(screen))
             display_wreck(arcs_engine(screen));   // (its tiles into v2_map; drawn below)
         displays_screen(screen);                  // (the computer screens: likewise)
+        water_screen(screen);                     // (fish and bubbles' tiles)
         // what differs from the picture (captured fresh): broken things, lifts, doors
         for (u16 i = 200; i < 1000; i++)
             put_entry(i, entry_at(i, tile_of_cell(i)));
@@ -714,6 +717,7 @@ static void draw_sprites(void)
     if (look == 1 && !test_no_fx)
     {
         n = lights_draw(n, 80);                 // (after the player's: under him)
+        n = water_draw(n, 80);
         n = arcs_draw(n, 80);
         n = fx_draw(n, 80);
     }

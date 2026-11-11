@@ -11,6 +11,8 @@ const TILE := 32
 const SIZE := Vector2i(320, 160)
 ## How many colours the water is shaded in (the test option --water-shades sets it).
 static var shades := 6
+## md: where to save the water mask (the Mega Drive keeps its fish to the water's cells)
+static var md_mask_path := ""
 
 var _boxes := {}            # screen -> [[Rect2i, bed], ...]
 var _colour := Color.TRANSPARENT  # the level's water colour (v2/screens.json "water")
@@ -440,6 +442,8 @@ func _keep(key: int, e: Array) -> void:
 
 func _apply(e: Array) -> void:
 	_mask_image = e[1]
+	if md_mask_path:
+		(e[1] as Image).save_png(md_mask_path)
 	_mask.set_image(e[1])
 	_wet.set_image(e[2])
 	_base.set_image(e[3])
@@ -616,6 +620,8 @@ func _draw() -> void:
 
 
 func _draw_life() -> void:
+	if Arcs.md_capture:
+		return                                      # (md: the Mega Drive draws its own)
 	var t := _clock / 50.0
 	for s in _specks:                               # drifting specks
 		var p := Vector2(fposmod(s[0] + t * 1.5 + sin(t * 0.4 + s[2]) * 3, SIZE.x),

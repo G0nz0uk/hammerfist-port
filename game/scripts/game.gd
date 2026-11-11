@@ -371,6 +371,8 @@ func _parse_test_args() -> void:
 				lights._glow.visible = false
 			"md-capture":                      # md: arcs only rub out the C64's (no bolts,
 				Arcs.md_capture = true         # pulses, flash or glow: the ROM draws its own)
+			"water-mask":                      # md: save the water mask (Water._apply)
+				Water.md_mask_path = kv[1]
 			"wreck-engine":                    # md: this screen's engine starts wrecked
 				arcs.md_wreck(int(kv[1]))
 			"arc-log":                         # md: each arc tile's bolts, written on quit

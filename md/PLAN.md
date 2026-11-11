@@ -189,3 +189,10 @@ then the rest (enemies, smooth animation, tile in-betweens, v2 status bar, CRT).
   C64's foreground pixels (pairs 10, 11, hires 1s) of the cells round him are drawn over
   him as 8x8 sprites (32 kept masks): as the C64 and Godot. Both looks.
 - Speed: screen 0 idle 136 of 150 (the displays' DMA and the bolts).
+- The sea (Godot's water.gd; `md/src/water.c`, `tools/md/export_water.py`): its shading,
+  light and weed are in the picture (captured without the sea life: --md-capture now
+  leaves out water.gd's _draw_life too; screens 1-4, 7 recaptured, displays redone).
+  Fish (schools of small ones, medium, big; far ones dark and slow) and rising bubbles
+  are sprites moving as _draw_life moves them, from a list made with a seed per screen;
+  each shows only where every cell under it is water (Godot's mask: its md switch
+  --water-mask), so they slip out of sight at the window frames.
