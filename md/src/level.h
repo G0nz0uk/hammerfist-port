@@ -59,6 +59,8 @@ typedef struct
     u16 panel_count;
     u16 ovl_flagbase;
     const u8 *effect_frames;        // 18: the sparkle's table A frames ($999A)
+    const u32 *frames_b, *frames_a; // single sprite frames: 9 tiles (3x3 cells) each
+    const u8 *frames_b_used, *frames_a_used;   // 0 = an empty frame
     Tables t;
 } LevelData;
 

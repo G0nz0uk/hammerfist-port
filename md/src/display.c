@@ -27,9 +27,13 @@ u16 look = 1;
 #define V2_CACHE_SIZE 300
 #define GLOW_TILES 1030
 #define PLAYER_TILES 1400
+#define SHOT_TILES 1420                       // the shot or the sparkle (one at a time)
 
 #define PAL3_BASE 48                         // palette line 3: the player's slots
-enum { SLOT_OUTLINE = 1, SLOT_MC0, SLOT_MC1, SLOT_TOP, SLOT_LEGS };
+enum { SLOT_OUTLINE = 1, SLOT_MC0, SLOT_MC1, SLOT_TOP, SLOT_LEGS, SLOT_SPRITE };
+// the shot's frames (table B) by its direction ($BA28)
+static const u8 SHOT_FRAMES[] = {0x65, 0x65, 0x3A, 0x3A, 0x64, 0x64};
+static const u32 *shown_shot;
 
 static const ScreenLooks *screens = level1_screens;
 static u16 shown_pose = 0xFFFF;
@@ -347,6 +351,40 @@ static void draw_sprites(void)
         {
             VDP_setSpriteFull(n, sx, sy + half * 24, SPRITE_SIZE(3, 3),
                               TILE_ATTR_FULL(PAL3, front, FALSE, p->facing_left, PLAYER_TILES + half * 9), n + 1);
+            n++;
+        }
+    }
+    // the shot ($B8C2) or the sparkle where something was struck ($9923)
+    if (p->shot_y)
+    {
+        const u32 *tiles = NULL;
+        u8 colour = 7;
+        bool flip = FALSE;
+        if (p->shot_effect)
+        {
+            if (player_effect_frame && level->frames_a_used[player_effect_frame])
+            {
+                tiles = level->frames_a + player_effect_frame * 72;
+                colour = player_effect_colour;
+            }
+        }
+        else
+        {
+            u8 f = SHOT_FRAMES[p->shot_dir < 6 ? p->shot_dir : 0];
+            if (level->frames_b_used[f])
+                tiles = level->frames_b + f * 72;
+            flip = (p->shot_dir & 1) == 0;
+        }
+        if (tiles)
+        {
+            if (tiles != shown_shot)
+            {
+                VDP_loadTileData(tiles, SHOT_TILES, 9, DMA_QUEUE);
+                shown_shot = tiles;
+            }
+            PAL_setColor(PAL3_BASE + SLOT_SPRITE, c64_palette[colour & 15]);
+            VDP_setSpriteFull(n, p->shot_x - 280, p->shot_y - 51 + TOP_BORDER, SPRITE_SIZE(3, 3),
+                              TILE_ATTR_FULL(PAL3, TRUE, FALSE, flip, SHOT_TILES), n + 1);
             n++;
         }
     }

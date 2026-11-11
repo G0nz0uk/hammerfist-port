@@ -203,6 +203,27 @@ def main():
             L.append("    " + ", ".join(f"0x{w:08X}" for w in words[i:i + 8]) + ",")
     L.append("};")
 
+    # single sprite frames (tables B and A: shots, sparkles, later the enemies), one 3x3-cell
+    # sprite each; the sprite's own colour is slot 6 (set when shown), mc0 2, mc1 3
+    for tab in ("b", "a"):
+        frames = sprites["frames_" + tab]
+        L.append(f"static const u32 {p}_frames_{tab}[] = {{")
+        for fr in frames:
+            g = frame_pixels(fr, 6)
+            pic = [[(1 if v == 1 and fr and not fr["multi"] else v) for v in row] for row in g]
+            pic = [[(6 if v == 1 else v) for v in row] for row in pic] + [[0] * 24 for _ in range(3)]
+            words = []
+            for cx in range(3):
+                for cy in range(3):
+                    for y in range(8):
+                        v = 0
+                        for x in range(8):
+                            v = (v << 4) | pic[cy * 8 + y][cx * 8 + x]
+                        words.append(v)
+            L.append("    " + ", ".join(f"0x{w:08X}" for w in words) + ",")
+        L.append("};")
+        L.append(f"static const u8 {p}_frames_{tab}_used[] = {{{', '.join('1' if fr else '0' for fr in frames)}}};")
+
     # --- the level's tables, found in its code as level_state.gd's _find_tables does ---
     mem = (ROOT / "game/sprites" / name / "memory.bin").read_bytes()
     T = find_tables(mem)
@@ -289,6 +310,8 @@ def main():
     L.append(f"    .anims = {p}_anims, .anim_count = {len(anims)}, .anim_steps = {p}_anim_steps,")
     L.append(f"    .panels = {p}_panels, .panel_count = {len(pan)},")
     L.append(f"    .ovl_flagbase = {t['ovl_flagbase']}, .effect_frames = {p}_effect_frames,")
+    L.append(f"    .frames_b = {p}_frames_b, .frames_b_used = {p}_frames_b_used,")
+    L.append(f"    .frames_a = {p}_frames_a, .frames_a_used = {p}_frames_a_used,")
     L.append("    .t = {" + ", ".join(f".{k} = {v}" for k, v in T.items()) + "},")
     L.append(f"    .screens = {len(level['screens'])},")
     L.append(f"    .zones = {p}_zones, .zone_first = {p}_zone_first,")
