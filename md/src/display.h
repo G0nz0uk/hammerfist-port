@@ -2,6 +2,7 @@
 #ifndef DISPLAY_H
 #define DISPLAY_H
 #include <genesis.h>
+#include "arcs.h"
 
 #define TOP_BORDER 12       // the C64's 320x200 sits 12 lines down the Mega Drive's 224
 
@@ -9,7 +10,9 @@ extern u16 look;            // 0 = C64, 1 = v2
 
 void display_init(void);
 void display_draw_screen(void);     // the whole screen anew (screen change, look change)
-void display_update(void);
-void display_effect(u8 kind, s16 ex, s16 ey);   // something struck or broken (v2: a blast)          // changed cells, sprites: once a frame
+void display_update(void);          // changed cells, sprites: once a frame
+void display_effect(u8 kind, s16 ex, s16 ey);   // something struck or broken (v2: a blast)
 
+u8 display_v2_pixel(s16 x, s16 y, u8 *line);   // v2: a pixel as shown (0: none)
+void display_wreck(const Engine *e);            // v2: a wrecked engine's tiles in place
 #endif

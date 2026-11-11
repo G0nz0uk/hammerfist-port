@@ -140,3 +140,33 @@ Owner: flip button C is fine; glows: "use the megadrive tricks that other games 
   test_wreck) or without --smash everything on the screen (Godot's --wreck-all).
 - Also: gameplay's random numbers apart from the v2 effects' in Godot (play_rng.gd, md
   branch only): every random test now matches (the knock-back pose mismatch is gone).
+
+### 2026-11-11 (night): arcs as sprites, the engines, layering fixed (owner to check)
+- Owner: the effects "don't look layered" and leave gaps (the capsule tops); no fire or
+  debris; "the engine in the left corner doesn't blow up"; "lots missing from the v2".
+- Cause of the gaps: Godot's arcs (arcs.gd: bolts, and the shadows flashing lighter all
+  over the screen while they crackle) had been baked into the captured animation tiles.
+  Now Godot has an md switch `--md-capture` (arcs only rub out the C64's zigzags: no bolts,
+  pulse, flash or glow) and capture_v2_tiles.py uses it: clean picture and tiles.
+- The ROM draws the arcs itself (`md/src/arcs.c`, data `tools/md/capture_wrecks.py` ->
+  md/src/gen/l1_arcs.c): each bolt a 16x16 sprite, one of 8 shapes drawn ahead as arcs.gd
+  _shape does (drawn while playing they cost the 68000 most of a frame), a new one every
+  4 frames (Godot: 2); the shadows' flash done with the palette (all three channels up
+  the same step: with 8 levels a channel, fractions turned greys blue or red); the pipe's
+  energy pulse.
+- The engines (arcs.json "engines": screen 0's top left, screen 6's cylinders): shot from
+  below (screen 0) or hit (screen 6, "reach"), 3 dents wreck it: a flash, sparks, pieces,
+  fires, then puffs going off bit by bit; stays wrecked (lamps out, scorched, holed, pipe
+  snapped: captured from Godot with its md switch `--wreck-engine=S`), spitting sparks
+  and smoking. Godot's v2 stops the shot at the engine's underside (a gameplay change);
+  the ROM lets it play on as on the C64 (both looks must play the same) and hides it there.
+- Memory: the work RAM was full (SGDK needs ~9 KB heap at start, before main): the map
+  tiles' entry cache now uses 160 slots per screen (was one per level tile: 13 KB), the
+  v2 tilemap is read from the cartridge, SGDK's DMA buffer is 5 KB (was 8, or 14 on PAL).
+- Speed: screen 0 idle 142 of 150 (bolts' shape loads and sprites; 149 without them).
+- Still missing from Godot's v2 (asked the owner which first): smooth.gd (smoother
+  player animation), lights.gd (shadow under the player, light pools, glows on sprites),
+  shade.gd (blended shading), displays.gd (computer screens scrolling), tile_tweens.gd
+  (in-betweens for animated tiles), foreground.gd (pillars in front of the player),
+  water.gd (the sea outside the windows), crt.gd (TV filter), the v2 status bar, wall
+  dents/cracks and hanging wires, enemies (not ported at all yet), sound.

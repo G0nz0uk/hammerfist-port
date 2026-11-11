@@ -11,6 +11,7 @@
 #include "display.h"
 #include "rng.h"
 #include "fx.h"
+#include "arcs.h"
 
 // Test mode (tools/md/compare.py): the test sets test_magic and puts each game frame's
 // joystick byte in test_joy; the game writes its state to test_rec after every frame and
@@ -86,8 +87,14 @@ static u8 joystick(u16 pad)
     return j;
 }
 
+static void on_struck(Rect b) { arcs_struck(b.x0, b.y0, b.x1, b.y1); }
+static void on_shot(Rect b, bool up) { arcs_shot(b.x0, b.y0, b.x1, b.y1, up); }
+
 int main(bool hard)
 {
+    // SGDK's DMA copy buffer: 5 KB, not its 8 KB (14 KB on PAL machines): the work RAM
+    // is nearly all the game's (what is copied in one frame stays well under this)
+    DMA_initEx(0, 0xFFFF, 5 * 1024);
     display_init();
     setRandomSeed(1);
     rng_seed(1);                                   // as Godot's replays: seed(1)
@@ -99,6 +106,8 @@ int main(bool hard)
     player_init();
     player_on_exit = on_exit;
     player_on_effect = display_effect;
+    player_on_struck = on_struck;
+    player_on_shot = on_shot;
     PAL_setColors(48 + 7, fx_palette, 9, DMA);     // the v2 effects' fire colours
     if (test_magic == 0x7E57 && test_entrance)
         go_to_entrance(test_entrance - 1);         // as Godot's --entrance=N

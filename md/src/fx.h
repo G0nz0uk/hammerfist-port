@@ -16,6 +16,11 @@ void fx_wreck(s16 x0, s16 y0, s16 x1, s16 y1);
 void fx_shard(s16 x, s16 y, s16 mx, s16 my, u8 line, u8 colour);
 // a fire or a crackle of sparks left burning at a screen pixel
 void fx_smoulder(s16 x, s16 y);
+// a spark (fix16 position and velocity) / a fire or sparks spot / a puff of smoke
+void fx_flash(s16 x, s16 y);        // a small white-hot puff (no embers)
+void fx_spark(s16 x, s16 y, s16 vx, s16 vy, u8 life);
+void fx_smoulder_kind(s16 x, s16 y, bool fire);
+void fx_smoke(s16 x, s16 y);
 void fx_tick(void);
 // the sprites, from sprite number `n` on; returns the next free number
 u16 fx_draw(u16 n, u16 max);

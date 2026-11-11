@@ -18,6 +18,7 @@
 #include "player.h"
 #include "screens.h"
 #include "fx.h"
+#include "arcs.h"
 
 u16 look = 1;
 
@@ -46,7 +47,6 @@ static u8 cell_row[1000], cell_col[1000];      // (no divisions in the hot loop)
 static u16 v2_map[40 * 25];                  // the v2 picture's tilemap
 static u16 cache[256 * 16];                  // (char, colour) -> tile map entry (0 = none)
 static u16 cache_used;
-static u16 cache_key[V2_END];                  // which (char, colour) each cached tile is
 static u8 v2_index[3][16];                   // v2: per palette line, the nearest colour to each C64 colour
 
 static u32 tile_buf[40 * 8];
@@ -212,23 +212,31 @@ static inline void put_entry(u16 cell, u16 e)
 
 // Each map tile's 16 map entries, made once per screen (and look): redrawing a tile that
 // an animation changed is then 16 copies.
-#define MAX_TILES 410
-static u16 tentry[MAX_TILES][16];
-static u8 tvalid[MAX_TILES];
+#define MAX_TILES 512
+#define TSLOTS 160                           // (a screen uses far fewer map tiles than the level)
+static u16 tentry[TSLOTS][16];
+static u8 tslot[MAX_TILES];                  // map tile -> its slot + 1 (0: not made yet)
+static u16 tslots_used;
 
 static const u16 *tile_entries(u16 tile)
 {
-    u16 *e = tentry[tile];
-    if (!tvalid[tile])
+    u16 k = tslot[tile];
+    if (k)
+        return tentry[k - 1];
+    u16 *e;
+    if (tslots_used < TSLOTS)
     {
-        const u8 *ch = level->tile_chars + (tile << 4);
-        const u8 *co = level->tile_colours + (tile << 4);
-        for (u16 k = 0; k < 16; k++)
-        {
-            u16 v = cache[(ch[k] << 4) | (co[k] & 15)];
-            e[k] = v ? v : cell_entry(ch[k], co[k], new_tiles);
-        }
-        tvalid[tile] = 1;
+        tslot[tile] = ++tslots_used;
+        e = tentry[tslots_used - 1];
+    }
+    else
+        e = tentry[TSLOTS - 1];              // all in use: made again each time (in the last)
+    const u8 *ch = level->tile_chars + (tile << 4);
+    const u8 *co = level->tile_colours + (tile << 4);
+    for (u16 i = 0; i < 16; i++)
+    {
+        u16 v = cache[(ch[i] << 4) | (co[i] & 15)];
+        e[i] = v ? v : cell_entry(ch[i], co[i], new_tiles);
     }
     return e;
 }
@@ -290,11 +298,13 @@ void display_draw_screen(void)
     PAL_setColors(0, palette_black, 48, DMA);
     SYS_doVBlankProcess();
     memset(cache, 0, sizeof(cache));
-    memset(tvalid, 0, sizeof(tvalid));
+    memset(tslot, 0, sizeof(tslot));
+    tslots_used = 0;
     cache_used = 0;
     new_tiles = DMA;
     if (look == 0)
     {
+        arcs_screen(0xFFFF, NULL);
         // the status bar from the captured C64 picture, the play area from the characters
         VDP_drawImageEx(BG_A, s->c64, TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, IMG_TILES), 0, 0, FALSE, DMA);
         for (u16 row = 5; row < 25; row++)
@@ -314,17 +324,20 @@ void display_draw_screen(void)
     else
     {
         VDP_drawImageEx(BG_A, s->v2, TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, IMG_TILES), 0, 0, FALSE, DMA);
-        TileMap *tm = unpackTileMap(s->v2->tilemap, NULL);
+        // (stored uncompressed: read from the cartridge, no memory borrowed to unpack it)
+        const u16 *tm = s->v2->tilemap->tilemap;
         for (u16 i = 0; i < 40 * 25; i++)
         {
-            v2_map[i] = tm->tilemap[i] + TILE_ATTR_FULL(0, TRUE, FALSE, FALSE, IMG_TILES);
+            v2_map[i] = tm[i] + TILE_ATTR_FULL(0, TRUE, FALSE, FALSE, IMG_TILES);
             plane[i / 40][i % 40] = v2_map[i];
         }
-        MEM_free(tm);
         v2_colour_maps(s->v2);
         v2_var_base = IMG_TILES + s->v2->tileset->numTile;
         v2_cache_base = v2_var_base + s->v2tiles->tile_count;
         VDP_loadTileData(s->v2tiles->tiles, v2_var_base, s->v2tiles->tile_count, DMA);
+        arcs_screen(screen, s->v2->palette->data);
+        if (arcs_wrecked(screen))
+            display_wreck(arcs_engine(screen));   // (its tiles into v2_map; drawn below)
         // what differs from the picture (captured fresh): broken things, lifts, doors
         for (u16 i = 200; i < 1000; i++)
             put_entry(i, entry_at(i, tile_of_cell(i)));
@@ -504,7 +517,8 @@ static void draw_sprites(void)
         }
     }
     // the shot ($B8C2) or the sparkle where something was struck ($9923)
-    if (p->shot_y)
+    // (v2: a shot up into the engine is hidden there, as Godot's stops at its underside)
+    if (p->shot_y && !(look == 1 && !p->shot_effect && arcs_hides(p->shot_x - 280 + 12, p->shot_y - 51 + 10)))
     {
         const u32 *tiles = NULL;
         u8 colour = 7;
@@ -541,7 +555,10 @@ static void draw_sprites(void)
         }
     }
     if (look == 1 && !test_no_fx)
+    {
+        n = arcs_draw(n, 80);
         n = fx_draw(n, 80);
+    }
     if (n == 0)   // the list must hold at least one sprite: one off screen
         VDP_setSpriteFull(n++, -32, -32, SPRITE_SIZE(1, 1), 0, 1);
     VDP_setSpriteLink(n - 1, 0);
@@ -562,6 +579,8 @@ void display_init(void)
     VDP_setBGBAddress(VDP_BG_A);
     VDP_setWindowAddress(VDP_BG_A);
     fx_init();
+    arcs_init();
+    arcs_load();
     VDP_setVerticalScroll(BG_A, -TOP_BORDER);
     VDP_setVerticalScroll(BG_B, -TOP_BORDER);
 }
@@ -574,6 +593,7 @@ void display_update(void)
     {
         if (broken_count)
             v2_smashed();
+        arcs_tick();
         fx_tick();
     }
     broken_count = 0;
@@ -582,9 +602,39 @@ void display_update(void)
     draw_sprites();
 }
 
+// v2: one pixel of the screen as shown (colour index, palette line), for pieces flying off
+u8 display_v2_pixel(s16 x, s16 y, u8 *line)
+{
+    if (x < 0 || x >= 320 || y < 40 || y >= 200)
+        return 0;
+    u16 cell = (y >> 3) * 40 + (x >> 3);
+    u16 e = (&plane[0][0])[cell];
+    u8 ch, co;
+    state_get_char(cell, &ch, &co);
+    *line = (e >> 13) & 3;
+    return entry_pixel(e, ch, co, x & 7, y & 7);
+}
+
+// v2: a wrecked engine's cells (captured from Godot) in place of the picture's
+void display_wreck(const Engine *e)
+{
+    if (!e || look != 1 || cache_used + e->tile_count > V2_END - v2_cache_base)
+        return;
+    u16 base = v2_cache_base + cache_used;
+    cache_used += e->tile_count;
+    VDP_loadTileData(e->tiles, base, e->tile_count, new_tiles == DMA ? DMA : DMA_QUEUE_COPY);
+    for (u16 i = 0; i < e->cell_count; i++)
+    {
+        u16 cell = e->cells[i * 2];
+        v2_map[cell] = 0x8000 | (e->cells[i * 2 + 1] + base);
+        if (new_tiles != DMA)                  // (a whole screen being drawn puts them itself)
+            put_entry(cell, entry_at(cell, tile_of_cell(cell)));
+    }
+}
+
 // the player's sparkle (player.c's show_effect): v2 draws Godot's blasts instead
 void display_effect(u8 kind, s16 ex, s16 ey)
 {
-    if (look == 1)
+    if (look == 1 && !(kind != 1 && arcs_hides(ex - 280 + 12, ey - 51 + 10)))
         fx_effect(kind, ex, ey);
 }

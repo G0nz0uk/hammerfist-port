@@ -129,6 +129,8 @@ static void charge(void);
 
 void (*player_on_exit)(u8 entrance);
 void (*player_on_effect)(u8 kind, s16 ex, s16 ey);
+void (*player_on_struck)(Rect box);
+void (*player_on_shot)(Rect box, bool up);
 
 void player_add_score(s16 points) { add_score(points); }
 void player_show_effect(u8 kind, s16 ex, s16 ey) { show_effect(kind, ex, ey); }
@@ -840,6 +842,8 @@ static void attack_step(void)
         pr = a->probe_b;
     else
         return;
+    if (player_on_struck)                       // (display only: player.gd's struck signal)
+        player_on_struck(probe_box(pr));
     if (wall_hit)
         return;
     u8 damage = a->damage;
@@ -1012,6 +1016,8 @@ static void shot_update(void)
     }
     if (!hit && nx != p->shot_x)
         hit = shot_wall(nx, ny);
+    if (player_on_shot)                         // (display only: player.gd's struck signal)
+        player_on_shot(shot_box(nx, ny), p->shot_dir >= 4);
     if (hit)
     {
         if (state_hit_entry(hit->addr, 0x84))

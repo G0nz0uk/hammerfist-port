@@ -252,6 +252,44 @@ void fx_shard(s16 x, s16 y, s16 mx, s16 my, u8 line, u8 colour)
     b->age = rnd(12);
 }
 
+void fx_flash(s16 x, s16 y)
+{
+    add_ball(x, y, FALSE, 0);
+}
+
+void fx_spark(s16 x, s16 y, s16 vx, s16 vy, u8 life)
+{
+    Bit *b = add_bit(SPARK);
+    if (!b)
+        return;
+    b->x = x;
+    b->y = y;
+    b->vx = vx;
+    b->vy = vy;
+    b->life = life;
+    b->colour = (u8[]){WHITE, HOT, YELLOW, ORANGE}[rnd(4)];
+}
+
+void fx_smoke(s16 x, s16 y)
+{
+    Bit *b = add_bit(SMOKEPUFF);
+    if (!b)
+        return;
+    b->x = FP(x);
+    b->y = FP(y);
+    b->vx = rrange(-4, 4);
+    b->vy = -rrange(12, 20);
+    b->colour = 0;
+    b->life = rrange(40, 60);
+}
+
+void fx_smoulder_kind(s16 x, s16 y, bool fire)
+{
+    fx_smoulder(x, y);
+    if (here < SCREENS && spot_count[here])
+        spots[here][spot_count[here] - 1].fire = fire;
+}
+
 void fx_smoulder(s16 x, s16 y)
 {
     if (here >= SCREENS || spot_count[here] >= SPOTS)

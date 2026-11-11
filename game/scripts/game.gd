@@ -255,6 +255,7 @@ var _trace_path := ""
 var _shots := ""
 ## md: --map-log=path: the map tiles on screen at every shot (for the Mega Drive's v2 tiles)
 var _map_log_path := ""
+var _arc_log_path := ""
 var _map_log: Array = []
 var _shot_every := 10
 var _smash := []                       # test: [handler arg, frame] - break it then
@@ -368,6 +369,12 @@ func _parse_test_args() -> void:
 				actors.enabled = false
 			"no-glow":                         # md: capture v2 scenery without its lamps' glow
 				lights._glow.visible = false
+			"md-capture":                      # md: arcs only rub out the C64's (no bolts,
+				Arcs.md_capture = true         # pulses, flash or glow: the ROM draws its own)
+			"wreck-engine":                    # md: this screen's engine starts wrecked
+				arcs.md_wreck(int(kv[1]))
+			"arc-log":                         # md: each arc tile's bolts, written on quit
+				_arc_log_path = kv[1]
 			"open-door":
 				state.open_door(int(kv[1]))
 				state.door_timer(int(kv[1]))
@@ -413,6 +420,8 @@ func _physics_process(_delta: float) -> void:
 				FileAccess.open(_trace_path, FileAccess.WRITE).store_string(JSON.stringify(_trace))
 			if _map_log_path:
 				FileAccess.open(_map_log_path, FileAccess.WRITE).store_string(JSON.stringify(_map_log))
+			if _arc_log_path:
+				FileAccess.open(_arc_log_path, FileAccess.WRITE).store_string(JSON.stringify(arcs.md_log()))
 			if _profile:
 				_print_profile()
 			get_tree().quit()

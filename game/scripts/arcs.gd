@@ -9,6 +9,8 @@ extends Node2D
 const DATA := "res://v2/arcs.json"
 const TILE := 32
 const RESHAPE := 2          # frames between new bolt shapes
+## md: capturing the scenery for the Mega Drive: only the rub-outs are drawn
+static var md_capture := false
 
 var _plain := {}            # LevelData.tile_key of an arc tile -> the plain tile under it
 var _level: LevelData
@@ -423,6 +425,12 @@ func _pulse_at(pipe: Array, k: int) -> float:
 func _draw() -> void:
 	for r in _rub:
 		draw_rect(Rect2(r[0], Vector2.ONE), r[1])
+	if md_capture:
+		for b in _bolts:
+			for e in b[2]:
+				draw_rect(Rect2(e[0], Vector2.ONE), e[1])
+		_draw_wreck()                     # (only what stays: no sparks, smoke, arcing)
+		return
 	_draw_burst()
 	_draw_wreck()
 	if _pipes.has(_screen):
@@ -466,6 +474,8 @@ func _draw() -> void:
 
 
 func _draw_glow() -> void:
+	if md_capture:
+		return
 	_draw_burst_glow()
 	if _pipes.has(_screen):
 		for k in _pipes[_screen].size():
@@ -519,7 +529,7 @@ func is_arc_tile(ts: TileSet, at: Vector2i) -> bool:
 
 
 func _draw_flash() -> void:
-	if _bolts.is_empty() or map == null:
+	if _bolts.is_empty() or map == null or md_capture:
 		return
 	# how much lighter: up to about half again, jumping with the bolt
 	_flash.draw_texture_rect(_white, Rect2(Vector2.ZERO, Vector2(320, 160)), false,
@@ -564,7 +574,7 @@ func _draw_wreck() -> void:
 	var area := Rect2(e.box[0], e.box[1], e.box[2] - e.box[0], e.box[3] - e.box[1])
 	for l in e.lamps:
 		draw_rect(Rect2(l[0] - 1, l[1], 3, 2), Color(0.08, 0.06, 0.04))
-		if randf() < 0.01:                               # a dying lamp flickers once in a while
+		if randf() < 0.01 and not md_capture:                               # a dying lamp flickers once in a while
 			draw_rect(Rect2(l[0], l[1], 1, 1), Color(1, 0.9, 0.5))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _screen * 31 + 7
@@ -583,12 +593,14 @@ func _draw_wreck() -> void:
 			draw_rect(Rect2(float(pipe[0]) - 2, gy, 5, 5), Color(0.05, 0.04, 0.02))
 			draw_rect(Rect2(float(pipe[0]) - 1, gy - 1, 3, 1), Color(0.6, 0.5, 0.35))
 			draw_rect(Rect2(float(pipe[0]) - 1, gy + 5, 3, 1), Color(0.6, 0.5, 0.35))
-			if (_clock / 3) % 5 < 2:
+			if (_clock / 3) % 5 < 2 and not md_capture:
 				var a := Vector2(float(pipe[0]) + 0.5, gy - 0.5)
 				var b := Vector2(float(pipe[0]) + 0.5, gy + 5.5)
 				var mid := (a + b) / 2 + Vector2(randf_range(-2, 2), 0).round()
 				draw_line(a, mid, Color(0.85, 0.95, 1.0), 1.0)
 				draw_line(mid, b, Color(0.85, 0.95, 1.0), 1.0)
+	if md_capture:
+		return
 	if (_clock % 50) < 4 and randf() < 0.7:
 		var from := area.position + Vector2(randf() * area.size.x, area.size.y * randf_range(0.5, 0.9))
 		for k in 4:
@@ -764,3 +776,22 @@ func _draw_burst_glow() -> void:
 			_glow.draw_circle(at, g, Color(1, 0.6, 0.25, 0.05 * k))
 		if t < 3:                                        # the flash lights the whole sky
 			_glow.draw_rect(Rect2(0, 0, 320, 160), Color(1, 0.75, 0.5, 0.12))
+
+
+## md: the bolts of every arc tile seen: {"tile id": [[path [x, y, ...], colour [r, g, b]], ...]}
+func md_log() -> Dictionary:
+	var out := {}
+	for key in _found:
+		var bolts := []
+		for b in _found[key]:
+			var pts := []
+			for q in b[0]:
+				pts.append_array([q.x, q.y])
+			bolts.append([pts, [b[1].r, b[1].g, b[1].b]])
+		out[str(key[1])] = bolts
+	return out
+
+
+## md: start with this screen's engine wrecked (to capture how it looks)
+func md_wreck(screen: int) -> void:
+	_wrecked[screen] = true

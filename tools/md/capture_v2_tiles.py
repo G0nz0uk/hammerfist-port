@@ -76,7 +76,7 @@ def capture(level: int, screen: int, frames: int, tmp: Path):
     log = tmp / "log.json"
     shots = tmp / "shots"
     subprocess.run([str(GODOT), "--path", str(ROOT / "game"), "res://game.tscn", "--",
-                    f"--level={level}", f"--screen={screen}", "--smooth=1", "--crt=0", "--no-actors",
+                    f"--level={level}", f"--screen={screen}", "--smooth=1", "--crt=0", "--no-actors", "--md-capture",
                     f"--input={inp}", f"--shots={shots}", "--shot-every=1", f"--map-log={log}"],
                    capture_output=True, check=False)
     return json.loads(log.read_text()), shots

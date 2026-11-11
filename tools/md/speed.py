@@ -10,7 +10,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from compare import Ram, Runner, symbols  # noqa: E402
 
-rom = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "md/out/rom.bin"
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+poke = [a[7:] for a in sys.argv[1:] if a.startswith("--poke=")]   # --poke=symbol,value: set each frame
+rom = Path(args[0]) if args else Path(__file__).resolve().parents[2] / "md/out/rom.bin"
 s = symbols(rom)
 r = Runner(rom)
 ram = Ram(r)
@@ -19,6 +21,9 @@ marks = []
 for i in range(300):
     ram.put_word(s["test_magic"], 0x7E57)
     ram.put(s["test_joy"], 0xFF if i < 150 else 0xF7)
+    for pk in poke:
+        name, v = pk.split(",")
+        ram.put(s[name], int(v))
     r.run("")
     if i in (60, 150, 299):
         marks.append(ram.word(s["test_frame"]))

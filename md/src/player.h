@@ -69,6 +69,9 @@ void player_tick(u8 input);
 extern void (*player_on_exit)(u8 entrance);
 // called when a sparkle starts (show_effect): for the display
 extern void (*player_on_effect)(u8 kind, s16 ex, s16 ey);
+// called at each attack's striking step with its box (v2: the engines take blows)
+extern void (*player_on_struck)(Rect box);
+extern void (*player_on_shot)(Rect box, bool up);   // the shot's box at each step
 
 // for the level (LevelState's calls into Player)
 void player_add_score(s16 points);
