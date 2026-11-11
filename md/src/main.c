@@ -9,6 +9,7 @@
 #include "level.h"
 #include "player.h"
 #include "display.h"
+#include "rng.h"
 
 // Test mode (tools/md/compare.py): the test sets test_magic and puts each game frame's
 // joystick byte in test_joy; the game writes its state to test_rec after every frame and
@@ -24,6 +25,7 @@ typedef struct
 volatile u16 test_magic;
 volatile u8 test_joy;
 volatile u16 test_frame;
+volatile u8 test_entrance;        // test: start here (+1; 0 = the level's start)
 volatile TestRec test_rec;
 
 static void test_record(void)
@@ -85,6 +87,7 @@ int main(bool hard)
 {
     display_init();
     setRandomSeed(1);
+    rng_seed(1);                                   // as Godot's replays: seed(1)
     // give a test (compare.py) 10 frames to switch test mode on before play starts
     for (u16 i = 0; i < 10 && test_magic != 0x7E57; i++)
         SYS_doVBlankProcess();
@@ -92,8 +95,13 @@ int main(bool hard)
     level_start(&level1_data, l1_mem);
     player_init();
     player_on_exit = on_exit;
-    go_to_entrance(0);
-    player.riding = TRUE;                          // $69C7: beamed in at the level start
+    if (test_magic == 0x7E57 && test_entrance)
+        go_to_entrance(test_entrance - 1);         // as Godot's --entrance=N
+    else
+    {
+        go_to_entrance(0);
+        player.riding = TRUE;                      // $69C7: beamed in at the level start
+    }
 
 #ifdef BENCH
     display_draw_screen();

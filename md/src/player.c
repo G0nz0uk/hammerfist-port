@@ -4,6 +4,7 @@
 // panels, lifts, sound, the sparkle effects' frames, v2 gliding.
 #include "player.h"
 #include "level.h"
+#include "rng.h"
 
 Player player;
 bool unlimited_energy;
@@ -118,7 +119,7 @@ static void add_score(s16 points)
     player.score = s < 0 ? 0 : (s > 999999 ? 999999 : s);
 }
 
-static u16 rnd(void) { return random(); }
+static u16 rnd(void) { return rng_randi(); }
 
 // TODO when ported: sound, enemies
 static void sound_effect(u8 n) { (void)n; }

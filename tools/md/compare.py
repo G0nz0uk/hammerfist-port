@@ -33,11 +33,13 @@ def joys(script):
     return out
 
 
-def godot_trace(script_path: Path, level: int):
+def godot_trace(script_path: Path, level: int, entrance: int = -1):
     out = Path(tempfile.mkdtemp()) / "trace.json"
-    subprocess.run([str(GODOT), "--headless", "--path", str(ROOT / "game"), "res://game.tscn", "--",
-                    f"--level={level}", f"--input={script_path}", f"--trace={out}", "--no-actors"],
-                   capture_output=True, check=False)
+    args = [str(GODOT), "--headless", "--path", str(ROOT / "game"), "res://game.tscn", "--",
+            f"--level={level}", f"--input={script_path}", f"--trace={out}", "--no-actors", "--smooth=0"]
+    if entrance >= 0:
+        args.append(f"--entrance={entrance}")
+    subprocess.run(args, capture_output=True, check=False)
     return [{k: r[k] for k in FIELDS} for r in json.loads(out.read_text())]
 
 
@@ -78,7 +80,7 @@ class Ram:
         self.put(a + 1, v)
 
 
-def rom_trace(rom: Path, frames: list):
+def rom_trace(rom: Path, frames: list, entrance: int = -1):
     syms = symbols(rom)
     r = Runner(rom)
     ram = Ram(r)
@@ -90,6 +92,7 @@ def rom_trace(rom: Path, frames: list):
     while len(out) < len(frames) and guard < len(frames) * 4 + 200:
         guard += 1
         ram.put_word(magic, 0x7E57)
+        ram.put(syms["test_entrance"], entrance + 1)
         n = ram.word(syms["test_frame"])
         ram.put(syms["test_joy"], frames[n] if n < len(frames) else 0xFF)
         r.run("")
@@ -109,15 +112,29 @@ def rom_trace(rom: Path, frames: list):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("input", type=Path)
+    ap.add_argument("input", type=Path, nargs="?")
+    ap.add_argument("--entrance", type=int, default=-1)
+    ap.add_argument("--random", help="seed,frames: random input (held 2-40 frames each) instead of INPUT")
     ap.add_argument("--level", type=int, default=1)
     ap.add_argument("--rom", type=Path, default=ROOT / "md/out/rom.bin")
     ap.add_argument("--show", type=int, default=6)
     a = ap.parse_args()
+    if a.random:
+        import random
+        seed, total = (int(v) for v in a.random.split(","))
+        rng = random.Random(seed)
+        choices = [255, 255, 251, 247, 254, 253, 239, 238, 237, 235, 231, 250, 246, 249, 245]
+        script, n = [], 0
+        while n < total:
+            k = rng.randint(2, 40)
+            script.append([k, rng.choice(choices)])
+            n += k
+        a.input = Path(tempfile.mkdtemp()) / "random.json"
+        a.input.write_text(json.dumps(script))
     script = json.loads(a.input.read_text())
     frames = joys(script)
-    g = godot_trace(a.input, a.level)
-    m = rom_trace(a.rom, frames)
+    g = godot_trace(a.input, a.level, a.entrance)
+    m = rom_trace(a.rom, frames, a.entrance)
     n = min(len(g), len(m))
     bad = [i for i in range(n) if g[i] != m[i]]
     print(f"Godot {len(g)} frames, ROM {len(m)} frames, compared {n}")

@@ -1,5 +1,8 @@
 class_name StatusBar
 extends Node2D
+## md: the bar's own random numbers (blinks, sparks), so they don't use up gameplay's
+## (a replay then matches the Mega Drive version's, which has no such extras).
+var _rng := RandomNumberGenerator.new()
 ## The status bar (character rows 0-4), drawn from the game's own screen codes, colours and
 ## charset in the level's memory image, and updated by ports of the C64 routines:
 ## energy meters and portraits ($C0FE, level 1), score counter ($1731), ammo / power
@@ -264,11 +267,11 @@ func _v2_tick() -> void:
 		_next_blink[x] -= 1
 		if _next_blink[x] <= 0:
 			_blink[x] = 6
-			_next_blink[x] = randi_range(120, 260) if randf() > 0.15 else 14   # now and then twice
+			_next_blink[x] = _rng.randi_range(120, 260) if _rng.randf() > 0.15 else 14   # now and then twice
 		_glance_time[x] -= 1
 		if _glance_time[x] <= 0:
-			_glance[x] = [-1, 1, 0, 0][randi() % 4]
-			_glance_time[x] = randi_range(50, 160)
+			_glance[x] = [-1, 1, 0, 0][_rng.randi() % 4]
+			_glance_time[x] = _rng.randi_range(50, 160)
 		var e: int = player.energy[1 - x] if player else 0     # left face is Metalisis (1)
 		if _last_energy[x] >= 0 and e < _last_energy[x]:
 			_hurt[x] = 10
@@ -426,12 +429,12 @@ const HAMMER_HEAD := Rect2i(9, 4, 15, 8)
 func _flame() -> void:
 	_v2_over.draw_rect(Rect2(FLAME), Color.BLACK)
 	var base := Vector2(16.5, 17)
-	var tall := 15.0 + 1.5 * sin(clock * 0.31) + randf() * 1.2
+	var tall := 15.0 + 1.5 * sin(clock * 0.31) + _rng.randf() * 1.2
 	for row in int(tall):
 		var t := row / tall
 		var sway := sin(clock * 0.17 + t * 3.0) * t * 1.6
 		# a teardrop: round at the bottom, licking up to a point
-		var half := 5.5 * sqrt(1.0 - t) * minf(1.0, 0.45 + t * 3.0) * (0.85 + 0.3 * randf())
+		var half := 5.5 * sqrt(1.0 - t) * minf(1.0, 0.45 + t * 3.0) * (0.85 + 0.3 * _rng.randf())
 		var cx := base.x + sway
 		var y := base.y - row
 		for x in range(int(cx - half), int(cx + half) + 1):
@@ -455,8 +458,8 @@ func _hammer() -> void:
 		var gx := HAMMER_HEAD.position.x + 288 + t * 1.4
 		for k in 3:
 			_v2_over.draw_rect(Rect2(gx + k, HAMMER_HEAD.position.y + 5 - k * 2, 1, 2), Color(1, 1, 1, 0.75))
-	if randf() < (0.08 if on else 0.02):
-		_sparks.append([Vector2(288 + randf_range(10, 22), 4), Vector2(randf_range(-0.5, 0.5), -randf_range(0.6, 1.2)), 0])
+	if _rng.randf() < (0.08 if on else 0.02):
+		_sparks.append([Vector2(288 + _rng.randf_range(10, 22), 4), Vector2(_rng.randf_range(-0.5, 0.5), -_rng.randf_range(0.6, 1.2)), 0])
 	var keep := []
 	for sp in _sparks:
 		sp[2] += 1
@@ -468,9 +471,9 @@ func _hammer() -> void:
 	_sparks = keep
 	# steam curling off the hot head, out to the sides and up
 	if clock % 5 == 0:
-		var side := -1.0 if randf() < 0.5 else 1.0
-		_steam.append([Vector2(288 + 16 + side * 7, randf_range(5, 9)),
-			Vector2(side * randf_range(0.12, 0.3), -randf_range(0.08, 0.2)), 0])
+		var side := -1.0 if _rng.randf() < 0.5 else 1.0
+		_steam.append([Vector2(288 + 16 + side * 7, _rng.randf_range(5, 9)),
+			Vector2(side * _rng.randf_range(0.12, 0.3), -_rng.randf_range(0.08, 0.2)), 0])
 	keep = []
 	for st in _steam:
 		st[2] += 1
@@ -517,7 +520,7 @@ func _v2_draw_glow() -> void:
 			_v2_glow.draw_rect(p.grow(g), Color(c, 0.07 * throb))
 	var w: int = player.weapon if player else 0
 	# the flame lights its panel; the hammer's head glows hot
-	var fl := 0.8 + 0.2 * randf()
+	var fl := 0.8 + 0.2 * _rng.randf()
 	for g in [6, 4, 2]:
 		_v2_glow.draw_rect(Rect2(FLAME).grow(g - 3), Color(1, 0.6, 0.2, (0.05 if w == 1 else 0.03) * fl))
 	var heat := (0.5 + 0.5 * sin(clock * 0.06)) * (1.0 if w == 2 else 0.5)
