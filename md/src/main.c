@@ -13,6 +13,7 @@
 #include "fx.h"
 #include "arcs.h"
 #include "marks.h"
+#include "sound.h"
 
 // Test mode (tools/md/compare.py): the test sets test_magic and puts each game frame's
 // joystick byte in test_joy; the game writes its state to test_rec after every frame and
@@ -98,6 +99,7 @@ int main(bool hard)
     // is nearly all the game's (what is copied in one frame stays well under this)
     DMA_initEx(0, 0xFFFF, 5 * 1024);
     display_init();
+    sound_init();
     setRandomSeed(1);
     rng_seed(1);                                   // as Godot's replays: seed(1)
     // give a test (compare.py) 10 frames to switch test mode on before play starts
@@ -145,6 +147,7 @@ int main(bool hard)
         while (TRUE) SYS_doVBlankProcess();
     }
 #endif
+    sound_music(0);                                // the game's tune
     u16 last = 0;
     bool redraw = TRUE;
     while (TRUE)
@@ -155,6 +158,8 @@ int main(bool hard)
             look ^= 1;
             redraw = TRUE;
         }
+        if ((pad & BUTTON_START) && !(last & BUTTON_START))
+            sound_cycle_mode();                    // the C64's F1: music, effects, silence
         last = pad;
 
         player_tick(test_magic == 0x7E57 ? test_joy : joystick(pad));
@@ -178,6 +183,7 @@ int main(bool hard)
             redraw = FALSE;
         }
         display_update();
+        sound_tick();
         SYS_doVBlankProcess();
     }
     return 0;

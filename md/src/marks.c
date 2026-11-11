@@ -14,6 +14,7 @@
 #include "display.h"
 #include "level.h"
 #include "fx.h"
+#include "sound.h"
 
 #define SCREENS 16
 #define MARKS 10                         // a screen's marks
@@ -284,6 +285,8 @@ void marks_wall(s16 gx, s16 gy, bool butt)
 {
     if (look != 1 || here == 0xFFFF || !cell_base)
         return;
+    if (butt)
+        sound_effect(SFX_THUD);               // (Godot's v2: her head thuds on the wall)
     s16 x = gx - 280, y = gy - 51;
     if (!butt)
     {

@@ -203,3 +203,12 @@ then the rest (enemies, smooth animation, tile in-betweens, v2 status bar, CRT).
   what is under it (else greys turn pink); kept per screen. Smashed things may leave 1-2
   wires swinging (a damped pendulum), redrawn only when their angle changes.
   Test: `fx_shots.py OUT --entrance=5 --at=30 --mark=400,215[,butt]`.
+- Sound (`md/src/sound.c`, md/res/audio.res): the C64's own music and effects as Godot
+  plays them (rendered from the SID player), as 8-bit samples at 13.3 kHz through SGDK's
+  XGM2 driver (the Z80): three channels, as the SID's three voices. One mode at a time
+  ($13B3): music (the game tune's intro once, then its loop), effects ($32DA: a free voice,
+  else the last whose effect has no higher priority) or silence; pad Start cycles them
+  (the C64's F1). Every JSR $32DA call is in (player.c, level.c), and Godot's v2 ones
+  (headbutt thud, the engine's dents and wreck). ROM now 2.6 MB (the tune: 1.36 MB).
+  `tools/md/mdrun.py --wav=out.wav` saves what the emulator plays. Speed: 130 of 150 on
+  screen 0 (the Z80's bus).

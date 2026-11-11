@@ -16,6 +16,7 @@
 #include "display.h"
 #include "level.h"
 #include "player.h"
+#include "sound.h"
 
 #define TILE 32
 #define BOLT_TILES 1712                 // 12 bolts x 4 tiles (16x16 sprites)
@@ -217,6 +218,7 @@ static void wreck(void)
     const Engine *e = engine;
     s16 x0 = e->box[0], y0 = e->box[1], x1 = e->box[2], y1 = e->box[3];
     wrecked[here] = TRUE;
+    sound_effect(SFX_BREAK);
     display_wreck(e);                                          // lamps out, scorched, holed
     burst_area(x0, y0, x1, y1, 16);
     for (u16 k = 0; k < 4; k++)                                // it keeps burning and crackling
@@ -248,6 +250,7 @@ void arcs_struck(s16 gx0, s16 gy0, s16 gx1, s16 gy1)
     s16 ay = ((hy0 > by0 ? hy0 : by0) + (hy1 < by1 ? hy1 : by1)) / 2;
     if (ay > e->box[3]) ay = e->box[3];
     sparks_at(ax, ay, 10);
+    sound_effect(SFX_HURT);
     if (++dents[here] >= e->hits)
         wreck();
 }
@@ -273,6 +276,7 @@ void arcs_shot(s16 gx0, s16 gy0, s16 gx1, s16 gy1, bool up)
     }
     sparks_at((hx0 + hx1) / 2, e->underside, 10);
     fx_effect(0x0A, ((hx0 + hx1) / 2) - 12 + 280, e->underside - 10 + 51);   // its spark
+    sound_effect(SFX_HURT);
     if (++dents[here] >= e->hits)
         wreck();
 }
@@ -329,6 +333,7 @@ void arcs_tick(void)
             if (pops[k] && clock == pops[k])
             {
                 pops[k] = 0;
+                sound_effect(SFX_HURT);
                 fx_flash(pop_x[k], pop_y[k]);
                 sparks_at(pop_x[k], pop_y[k], 8);
                 burst_area(pop_x[k] - 6, pop_y[k] - 6, pop_x[k] + 6, pop_y[k] + 6, 4);

@@ -5,6 +5,7 @@
 #include "player.h"
 #include "level.h"
 #include "rng.h"
+#include "sound.h"
 
 Player player;
 bool unlimited_energy;
@@ -123,7 +124,6 @@ static void add_score(s16 points)
 static u16 rnd(void) { return rng_randi(); }
 
 // TODO when ported: sound, enemies
-static void sound_effect(u8 n) { (void)n; }
 static bool actors_player_attack(Rect b, u8 damage) { (void)b; (void)damage; return FALSE; }
 static void show_effect(u8 kind, s16 ex, s16 ey);
 static void charge(void);
@@ -508,7 +508,7 @@ static void check_morph(void)
     {
         p->morph = 6;
         p->hold = TRUE;
-        sound_effect(0);
+        sound_effect(SFX_MORPH);
     }
     p->edges &= ~J_UP;
 }
@@ -590,7 +590,7 @@ static void fall(void)
     {
         p->y = floor_y - FEET;
         p->falling = FALSE;
-        sound_effect(0);                                    // $AEEE
+        sound_effect(SFX_THUD);                                    // $AEEE
         p->hold = FALSE;
         start(ACT_CROUCH);
         s16 d = (p->y - p->fall_start) / 8 + 8;
@@ -783,7 +783,7 @@ static void flip_down(void)
     flip_drop = FALSE;
     p->y = floor_y - PROBE_BOTTOM[probe] - 1;
     show(0x52, 5);
-    sound_effect(0);
+    sound_effect(SFX_THUD);
     show_effect(0x0A, p->x + (p->facing == RIGHT ? 10 : -10), p->y + PROBE_BOTTOM[probe] - 8);
     if (hist_n < HISTORY)
     {
@@ -854,7 +854,7 @@ static void attack_step(void)
                     harmful_wall(a->up ? p->facing ^ 1 : 0);
                 else
                 {
-                    sound_effect(0);                        // $8D96
+                    sound_effect(SFX_THUD);                        // $8D96
                     state_hit_entry(w->addr, 0x44);               // $803F / $8043
                 }
                 dented = TRUE;                              // (v2: player.gd wall_struck)
@@ -928,7 +928,7 @@ static void fire_shot(u8 dir, s16 dx, s16 dy)
         return;
     if (!unlimited_energy)
         p->ammo--;
-    sound_effect(0);
+    sound_effect(SFX_SHOT);
     p->shot_dir = dir;
     p->shot_x = p->x + ((dir & 1) ? dx : -dx);
     p->shot_y = (p->y + dy) & 0xFF;
@@ -999,7 +999,7 @@ static Wall *shot_line(s16 sx, s16 old_y, s16 new_y)
 static void shot_spark(s16 sx, s16 sy)
 {
     Player *p = &player;
-    sound_effect(0);
+    sound_effect(SFX_SHOT_HIT);
     if (p->shot_dir >= 4)
     {
         p->shot_dir = (p->shot_dir & 1) | 2;
@@ -1105,7 +1105,7 @@ static Wall *probe_wall(u8 pr, bool up)
 static void harmful_wall(u8 side)
 {
     Player *p = &player;
-    sound_effect(0);
+    sound_effect(SFX_KNOCKED);
     p->hit_dir = (rnd() & 2) | (side & 1);
     p->hit_steps = 2;
     add_score(-10);
@@ -1138,6 +1138,7 @@ static void check_energy(void)
         return;
     p->morph = 6;
     p->hold = TRUE;
+    sound_effect(SFX_MORPH);
 }
 
 // $945F
@@ -1285,7 +1286,7 @@ static void use(void)
             u8 prm = z->param;
             if (prm < 0x40)
             {
-                sound_effect(0);
+                sound_effect(SFX_THUD);
                 door = state_terminal_door(prm);
             }
             if (prm >= 0x40)
@@ -1417,7 +1418,7 @@ static void charge(void)
     if (p->morph < 1)
     {
         p->morph = 4;
-        sound_effect(0);
+        sound_effect(SFX_CHARGE);
     }
     add_score(-2);
     u8 other = p->character ^ 1;
@@ -1426,7 +1427,7 @@ static void charge(void)
     u16 e = p->energy[p->character] + 2;
     if (e >= 0xE1)
     {
-        sound_effect(0);
+        sound_effect(SFX_EXPLODE);
         show_effect(1, p->x, p->y + 8);
         p->character ^= 1;
         p->energy[other ^ 1] = 0;

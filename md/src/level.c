@@ -2,6 +2,7 @@
 // (level 1 addresses in comments). What is drawn is kept as characters (cell_char /
 // cell_colour) for display.c; changed cells are marked dirty.
 #include "level.h"
+#include "sound.h"
 #include "player.h"
 
 const LevelData *level;
@@ -351,6 +352,8 @@ void state_door_timer(u8 i)
 void state_open_door(u8 i)
 {
     u8 s = door_state_rw(i, -1);
+    if ((s & 0x1F) == 0 && (s & 0x40) == 0)
+        sound_effect(SFX_DOOR);
     door_state_rw(i, (s & 0x1F) | 0x60);
 }
 
@@ -360,7 +363,11 @@ void state_close_door(u8 i)
     u8 s = door_state_rw(i, -1);
     u8 f = s & 0x1F;
     if (f != 0 && f == mem_byte(0x1260 + first_door + i))
+    {
+        if (f >= 4)
+            sound_effect(SFX_DOOR);
         door_state_rw(i, f | 0xA0);
+    }
 }
 
 // $BFE1
@@ -915,10 +922,12 @@ static bool breakable(u8 x, u8 code)
     {
         mem_put(b + 1, hp);
         player_show_effect(0x0A, at_x, at_y);
+        sound_effect(SFX_HURT);
         return TRUE;
     }
     mem_put(b + 1, 0);
     player_show_effect(1, at_x, at_y);
+    sound_effect(SFX_BREAK);
     mem_put(0x1200 + mem_byte(info + 1), 0xFF);
     destroy_group(mem_byte(info));
     player_add_score((mem_byte(b + 3) >> 4) * 100);
@@ -945,6 +954,7 @@ static bool strong_door(u16 a, u8 arg, u8 code)
     u16 x = first_door + arg;
     mem_put(0x1240 + x, mem_byte(0x1260 + x) | 0x20);
     player_show_effect(1, at_x, at_y);
+    sound_effect(SFX_SIREN);
     return TRUE;
 }
 
@@ -997,11 +1007,13 @@ bool state_use_panel(s16 px, s16 py)
         }
         if (destroy_group(p->action))
         {
+            sound_effect(SFX_BREAK);
             add_progress(p->param);
             if (screen == 0)
                 mem_put(0x1240, mem_byte(0x1240) | 0x20);
             return TRUE;
         }
+        sound_effect(SFX_THUD);
         return FALSE;
     }
     return FALSE;

@@ -45,6 +45,8 @@ class Runner:
         self.pixfmt = 1  # 0 = 0RGB1555, 1 = XRGB8888, 2 = RGB565
         self.frame = None
         self.pressed = set()
+        self.audio = bytearray()          # stereo 16-bit samples, if keep_audio
+        self.keep_audio = False
         sysdir = C.c_char_p(str(Path(os.environ.get("TEMP", ".")) / "mdrun").encode())
         os.makedirs(sysdir.value.decode(), exist_ok=True)
         self._sysdir = sysdir
@@ -78,7 +80,7 @@ class Runner:
             return 1 if bid in self.pressed else 0
 
         self._cbs = [ENV_CB(env), VIDEO_CB(video), AUDIO_CB(lambda l, r: None),
-                     AUDIO_BATCH_CB(lambda d, n: n), POLL_CB(lambda: None), STATE_CB(state)]
+                     AUDIO_BATCH_CB(self._batch), POLL_CB(lambda: None), STATE_CB(state)]
         c = self.core
         c.retro_set_environment(self._cbs[0])
         c.retro_init()
@@ -94,6 +96,11 @@ class Runner:
         if not c.retro_load_game(C.byref(info)):
             sys.exit("core refused the ROM")
 
+    def _batch(self, data, frames):
+        if self.keep_audio:
+            self.audio += C.string_at(data, frames * 4)
+        return frames
+
     def run(self, buttons: str):
         self.pressed = {MD_TO_RETRO[b] for b in buttons}
         self.core.retro_run()
@@ -106,9 +113,11 @@ def main():
     ap.add_argument("--input", type=Path)
     ap.add_argument("--shots", type=Path)
     ap.add_argument("--every", type=int, default=0)
+    ap.add_argument("--wav", type=Path, help="save the sound to this .wav")
     a = ap.parse_args()
     script = json.loads(a.input.read_text()) if a.input else [[a.frames, ""]]
     r = Runner(a.rom)
+    r.keep_audio = bool(a.wav)
     if a.shots:
         a.shots.mkdir(parents=True, exist_ok=True)
     n = 0
@@ -120,6 +129,14 @@ def main():
                 r.frame.save(a.shots / f"f{n:05d}.png")
     if a.shots and r.frame:
         r.frame.save(a.shots / "last.png")
+    if a.wav:
+        import wave
+        w = wave.open(str(a.wav), "wb")
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(bytes(r.audio))
+        w.close()
     print(f"ran {n} frames", r.frame.size if r.frame else "no video")
 
 
