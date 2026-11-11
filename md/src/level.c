@@ -1,0 +1,1019 @@
+// A level's memory image and live state: level_state.gd's gameplay, function by function
+// (level 1 addresses in comments). What is drawn is kept as characters (cell_char /
+// cell_colour) for display.c; changed cells are marked dirty.
+#include "level.h"
+#include "player.h"
+
+const LevelData *level;
+u16 screen;
+WallList walls[4];
+u16 state_clock;
+u8 entrance;
+u8 ending;
+static u8 first_door, end_door;           // $99, $9A
+static u16 door_clock;
+static u16 lift_clock;                    // $13BA
+#define SPEED_DOORS 5
+
+u16 map_tiles[50];
+u8 cell_char[1000], cell_colour[1000];
+u8 cell_over[1000];
+u8 cell_dirty[1000];
+u16 dirty_count;
+bool screen_new;
+
+// --- the level's 64 KB memory image ---
+// The image is in ROM. The game writes to a few parts of it (switches, doors, object
+// records, ...); a page (256 bytes) that is written to is copied into RAM first, and from
+// then on read from there. 32 pages (8 KB) is far more than a level uses.
+#define RAM_PAGES 32
+static const u8 *image;
+static u8 page_slot[256];                 // 0xFF = still in ROM
+static u8 pages[RAM_PAGES][256];
+static u16 pages_used;
+
+u8 mem_byte(u16 a)
+{
+    u8 s = page_slot[a >> 8];
+    return s == 0xFF ? image[a] : pages[s][a & 0xFF];
+}
+
+u16 mem_word(u16 a)
+{
+    return mem_byte(a) | (mem_byte(a + 1) << 8);
+}
+
+void mem_put(u16 a, u8 v)
+{
+    u8 s = page_slot[a >> 8];
+    if (s == 0xFF)
+    {
+        if (pages_used >= RAM_PAGES)
+            SYS_die("level memory: out of RAM pages");
+        s = pages_used++;
+        memcpy(pages[s], image + (a & 0xFF00), 256);
+        page_slot[a >> 8] = s;
+    }
+    pages[s][a & 0xFF] = v;
+}
+
+// --- switches, walls, destroyed groups ---
+
+bool level_switch_on(u8 i)
+{
+    return mem_byte(0x1200 + i) != 0;
+}
+
+bool level_solid(u8 flags)
+{
+    return (flags & 0x3F) == 0 || !level_switch_on(flags & 0x3F);
+}
+
+static u16 list_start(u16 kind, u16 n)
+{
+    u16 a = level->walls[kind];
+    for (u16 s = 0; s < n; s++)
+    {
+        while (mem_byte(a) != 0xFF)
+            a += 4;
+        a++;
+    }
+    return a;
+}
+
+void level_refresh_walls(void)
+{
+    for (u16 k = 0; k < 4; k++)
+    {
+        u16 a = list_start(k, screen);
+        WallList *l = &walls[k];
+        l->n = 0;
+        while (mem_byte(a) != 0xFF && l->n < MAX_WALLS)
+        {
+            Wall *w = &l->e[l->n++];
+            w->a = mem_byte(a);
+            w->b = mem_byte(a + 1);
+            w->c = mem_byte(a + 2);
+            w->flags = mem_byte(a + 3);
+            w->addr = a;
+            a += 4;
+        }
+    }
+}
+
+static u8 group(u8 i) { return mem_byte(0x02C0 + (i & 0x3F)); }
+static void set_group(u8 i, u8 v) { mem_put(0x02C0 + (i & 0x3F), v); }
+
+// --- the screen's characters ---
+
+u16 dirty_list[800];
+
+static void mark(u16 cell)
+{
+    if (!cell_dirty[cell] && dirty_count < 800)
+    {
+        cell_dirty[cell] = 1;
+        dirty_list[dirty_count++] = cell;
+    }
+}
+
+// A map tile changes: only its number is kept; display.c redraws the tile's 16 cells
+// (cells with a door's or lift's character over them keep it).
+u8 tile_dirty[50];
+u8 tile_over[50];
+u8 tile_list[50];
+u16 tile_count;
+
+static void put_tile(u16 col, u16 row, u16 tile)
+{
+    u16 i = row * 10 + col;
+    if (map_tiles[i] == tile)
+        return;
+    map_tiles[i] = tile;
+    if (!tile_dirty[i])
+    {
+        tile_dirty[i] = 1;
+        tile_list[tile_count++] = i;
+    }
+}
+
+// _char_at: a door's or lift's character, or the map's
+void state_get_char(u16 cell, u8 *ch, u8 *col)
+{
+    if (cell < 200)
+    {
+        *ch = 0;
+        *col = 0;
+        return;
+    }
+    if (cell_over[cell])
+    {
+        *ch = cell_char[cell];
+        *col = cell_colour[cell];
+        return;
+    }
+    u16 row = cell / 40 - 5, c = cell % 40;
+    u16 tile = map_tiles[(row / 4) * 10 + c / 4];
+    *ch = level->tile_chars[tile * 16 + (row % 4) * 4 + c % 4];
+    *col = level->tile_colours[tile * 16 + (row % 4) * 4 + c % 4];
+}
+
+static void set_char(u16 cell, u8 ch, u8 col)
+{
+    if (cell >= 1000)
+        return;
+    if (cell_over[cell] && cell_char[cell] == ch && cell_colour[cell] == col)
+        return;
+    if (cell >= 200)
+        tile_over[((cell / 40 - 5) >> 2) * 10 + ((cell % 40) >> 2)] = 1;
+    cell_over[cell] = 1;
+    cell_char[cell] = ch;
+    cell_colour[cell] = col;
+    mark(cell);
+}
+
+static u8 group_of(const Override *o)
+{
+    return o->flag - mem_byte(level->ovl_flagbase + screen);
+}
+
+// Map tiles of destroyed groups (the screen draw at $C68A does the same).
+static void draw_overrides(void)
+{
+    const ScreenInfo *s = &level->screen_info[screen];
+    for (u16 i = 0; i < s->ovl_count; i++)
+    {
+        const Override *o = &level->overrides[s->ovl_first + i];
+        if (mem_byte(0x0100 + o->flag))
+            put_tile(o->col, o->row, o->tile);
+    }
+}
+
+static u16 destroy_group(u8 g)
+{
+    const ScreenInfo *s = &level->screen_info[screen];
+    u16 fresh = 0;
+    set_group(g, 0);
+    for (u16 i = 0; i < s->ovl_count; i++)
+    {
+        const Override *o = &level->overrides[s->ovl_first + i];
+        if (group_of(o) == g)
+        {
+            if (mem_byte(0x0100 + o->flag) == 0)
+                fresh++;
+            mem_put(0x0100 + o->flag, 0xFF);
+        }
+    }
+    draw_overrides();
+    return fresh;
+}
+
+// $A0AF
+static void groups_enter(void)
+{
+    const ScreenInfo *s = &level->screen_info[screen];
+    for (u16 i = 0; i < 64; i++)
+        set_group(i, 0xE0);
+    for (u16 i = 0; i < s->ovl_count; i++)
+    {
+        const Override *o = &level->overrides[s->ovl_first + i];
+        if (mem_byte(0x0100 + o->flag))
+            set_group(group_of(o) & 0x3F, 0);
+    }
+}
+
+// --- tile animations ---
+
+#define MAX_ANIMS 24
+typedef struct { const Anim *a; s16 cur; u16 timer; } AnimState;
+static AnimState anims[MAX_ANIMS];
+static u16 anim_n;
+
+static void anims_enter(void)
+{
+    anim_n = 0;
+    for (u16 i = 0; i < level->anim_count && anim_n < MAX_ANIMS; i++)
+        if (level->anims[i].screen == screen)
+        {
+            anims[anim_n].a = &level->anims[i];
+            anims[anim_n].cur = -1;
+            anims[anim_n].timer = state_clock;
+            anim_n++;
+        }
+}
+
+// $C5AA
+static bool anim_next(AnimState *s)
+{
+    const AnimStep *st = level->anim_steps + s->a->first;
+    if (st[s->cur].flags & STEP_LAST)
+    {
+        u8 link = s->a->link;
+        if ((link & 0x80) && group(link & 0x3F) == 0)
+        {
+            s->cur = -1;
+            return FALSE;
+        }
+        s->cur = 0;
+        return TRUE;
+    }
+    s->cur++;
+    return TRUE;
+}
+
+static void anims_tick(void)
+{
+    for (u16 i = 0; i < anim_n; i++)
+    {
+        AnimState *s = &anims[i];
+        u8 link = s->a->link;
+        const AnimStep *steps = level->anim_steps + s->a->first;
+        if ((link & 0x40) && (group(link & 0x3F) & 0xC0) == 0)
+            continue;
+        u16 hold;
+        if (s->cur < 0)
+        {
+            if ((link & 0x80) && group(link & 0x3F) == 0)
+                continue;
+            s->cur = 0;
+            hold = (state_clock - s->timer) & 0xFF;
+        }
+        else
+        {
+            hold = steps[s->cur].delay;
+            if (((state_clock - s->timer) & 0xFF) < hold)
+                continue;
+            if (!anim_next(s))
+                continue;
+        }
+        while (steps[s->cur].delay == 0)
+        {
+            if (steps[s->cur].flags & STEP_LAST)
+                break;
+            if (!anim_next(s))
+                break;
+        }
+        const AnimStep *st = &steps[s->cur];
+        if (st->delay == 0)
+            continue;
+        u8 cell = s->a->cell;
+        put_tile(cell / 5, cell % 5, st->tile);
+        s->timer = s->timer + hold;
+        if ((st->flags & STEP_FLAG40) && link)
+            set_group(link & 0x3F, (s->cur + 1) | (group(link & 0x3F) & 0xE0));
+    }
+}
+
+// --- doors ---
+
+static u8 door_state_rw(u8 i, s16 v)
+{
+    u16 a = 0x1240 + first_door + i;
+    if (v >= 0)
+        mem_put(a, v);
+    return mem_byte(a);
+}
+
+u8 state_door_state(u8 i) { return door_state_rw(i, -1); }
+
+bool state_door_open(u8 i)
+{
+    return (door_state_rw(i, -1) & 0x1F) == mem_byte(0x1260 + first_door + i);
+}
+
+void state_door_timer(u8 i)
+{
+    mem_put(0x1280 + first_door + i, (state_clock & 0xFF) ? (state_clock & 0xFF) : 0xFF);
+}
+
+// $87A2
+void state_open_door(u8 i)
+{
+    u8 s = door_state_rw(i, -1);
+    door_state_rw(i, (s & 0x1F) | 0x60);
+}
+
+// $87B6
+void state_close_door(u8 i)
+{
+    u8 s = door_state_rw(i, -1);
+    u8 f = s & 0x1F;
+    if (f != 0 && f == mem_byte(0x1260 + first_door + i))
+        door_state_rw(i, f | 0xA0);
+}
+
+// $BFE1
+static void doors_enter(void)
+{
+    const Tables *t = &level->t;
+    u16 x = 0;
+    while (x < t->door_count && mem_byte(t->doors + x * 8) < screen)
+        x++;
+    first_door = x;
+    while (x < t->door_count && mem_byte(t->doors + x * 8) == screen)
+    {
+        u8 type = mem_byte(t->doors + x * 8 + 1);
+        mem_put(0x1260 + x, mem_byte(t->door_frames + type));
+        mem_put(0x1240 + x, mem_byte(0x1240 + x) | 0x20);
+        x++;
+    }
+    end_door = x;
+}
+
+static bool doorway_busy(u16 x)
+{
+    u16 e = level->t.doors + x * 8;
+    u8 off = mem_byte(e + 6);
+    if (off == 0xFF)
+        return FALSE;
+    u16 w = list_start(1, screen) + off;
+    s16 x0 = mem_byte(w);
+    s16 x1 = x0 + 2;
+    s16 y0 = mem_byte(w + 1);
+    s16 y1 = (mem_byte(w + 2) + 8) & 0xFF;
+    Rect p = player_probe_box(player_current_probe());
+    s16 px0 = (p.x0 - 256) >> 1;
+    s16 px1 = (p.x1 - 256) >> 1;
+    if (px1 >= x0 && px0 < x1 && p.y1 >= y0 && p.y0 < y1)
+        return TRUE;
+    // TODO actors in the doorway
+    return FALSE;
+}
+
+// $B5E4
+static void doors_move(void)
+{
+    for (u16 x = first_door; x < end_door; x++)
+    {
+        u8 s = mem_byte(0x1240 + x);
+        u8 mode = s & 0xC0;
+        if (mode == 0x80)
+        {
+            if (doorway_busy(x))
+            {
+                u8 timer = (mem_byte(0x1280 + x) + 0x32) & 0xFF;
+                mem_put(0x1280 + x, timer ? timer : 0xFF);
+                mem_put(0x1240 + x, (s & 0x1F) | 0x60);
+                continue;
+            }
+            u8 f = s & 0x1F;
+            if (f == 0)
+                mem_put(0x1240 + x, 0);
+            else
+            {
+                f--;
+                if (f == 0)
+                    mem_put(0x1280 + x, 0);
+                mem_put(0x1240 + x, f | 0xA0);
+            }
+        }
+        else if (mode == 0x40)
+        {
+            u8 f = s & 0x1F;
+            if (f != mem_byte(0x1260 + x))
+                mem_put(0x1240 + x, (f + 1) | 0x60);
+        }
+    }
+}
+
+// $B899
+static void doors_auto_close(void)
+{
+    for (u16 x = first_door; x < end_door; x++)
+    {
+        u8 timer = mem_byte(0x1280 + x);
+        if (timer && (mem_byte(0x1240 + x) & 0xC0) == 0x40 && ((state_clock - timer) & 0xFF) >= 0x96)
+            state_close_door(x - first_door);
+    }
+}
+
+// $B707
+static void doors_redraw(void)
+{
+    const Tables *t = &level->t;
+    bool changed = FALSE;
+    for (u16 x = first_door; x < end_door; x++)
+    {
+        u8 s = mem_byte(0x1240 + x);
+        if ((s & 0x20) == 0)
+            continue;
+        mem_put(0x1240 + x, s & 0xDF);
+        changed = TRUE;
+        u16 e = t->doors + x * 8;
+        u8 type = mem_byte(e + 1);
+        u8 ch = mem_byte(e + 2);
+        u8 colour = mem_byte(e + 3);
+        s16 cell = mem_word(e + 4) - 0x0400 - 1;
+        u8 rows = mem_byte(0x1260 + x);
+        u8 frame = s & 0x1F;
+        u8 v = ((6 - frame) * 8) & 0xFF;
+        u8 offs[2] = {mem_byte(e + 6), mem_byte(e + 7)};
+        u8 kinds[2] = {1, 0};
+        for (u16 k = 0; k < 2; k++)
+            if (offs[k] != 0xFF)
+            {
+                u16 w = list_start(kinds[k], screen) + offs[k];
+                mem_put(w + 2, mem_byte(w + 1) + v);
+            }
+        u8 width = mem_byte(t->door_widths + type);
+        s16 src = -1;
+        if (type == 3 || type == 6 || type == 8 || type == 11)
+            src = ch + width * frame;
+        for (u16 r = 0; r < rows; r++)
+        {
+            u16 remaining = rows - r;
+            if (frame >= remaining)
+            {
+                if (type < 2)
+                {
+                    u8 c0, col0;
+                    state_get_char(cell, &c0, &col0);
+                    set_char(cell + 1, c0, col0);
+                }
+                else
+                    for (u16 k = 0; k < width; k++)
+                    {
+                        u8 c0, col0;
+                        state_get_char(cell + 1 + k, &c0, &col0);
+                        set_char(cell + 1 + k, 0, col0);
+                    }
+            }
+            else
+                for (u16 k = 0; k < width; k++)
+                {
+                    u8 code = ch;
+                    if (src >= 0)
+                    {
+                        code = mem_byte(t->door_chars + src);
+                        src++;
+                    }
+                    set_char(cell + 1 + k, code, colour);
+                }
+            cell += 40;
+        }
+    }
+    if (changed)
+        level_refresh_walls();
+}
+
+// --- lifts ($6BAA, 17 bytes each) ---
+
+static u16 lift_list[16];
+static u16 lift_n;
+
+static void lifts_of_screen(void)
+{
+    lift_n = 0;
+    for (u16 x = 0; x < level->t.lifts_end && lift_n < 16; x += 0x11)
+        if (mem_byte(level->t.lifts + x) == screen)
+            lift_list[lift_n++] = level->t.lifts + x;
+}
+
+// $B2BD: the lift's 4 rows; returns the cell under it
+static u16 lift_draw(u16 e)
+{
+    const Tables *t = &level->t;
+    u16 w = t->lift_width;
+    u8 pos = mem_byte(e + 6);
+    s16 cell = (pos >> 1) * 40 + mem_word(e + 8) - 0x0400;
+    u16 src = (pos & 1) ? 4 * w : 0;
+    for (u16 r = 0; r < 4; r++)
+    {
+        if (cell >= 1000)
+            break;
+        if (cell >= 200)
+            for (u16 k = 0; k < w; k++)
+                set_char(cell + k, mem_byte(t->lift_chars + src + k), mem_byte(t->lift_colours + src + k));
+        src += w;
+        cell += 40;
+    }
+    return cell;
+}
+
+// $B24B
+static void lifts_enter(void)
+{
+    const Tables *t = &level->t;
+    lift_clock = state_clock;
+    lifts_of_screen();
+    for (u16 i = 0; i < lift_n; i++)
+    {
+        u16 e = lift_list[i];
+        u16 cell = lift_draw(e);
+        u16 p = mem_byte(e + 6) & 0xFE;
+        while (p + 2 < mem_byte(e + 2) && cell < 0x400)
+        {
+            p += 2;
+            for (u16 k = 0; k < t->lift_width; k++)
+                set_char(cell + k, mem_byte(t->shaft_chars + k), mem_byte(t->shaft_colours + k));
+            cell += 40;
+        }
+    }
+}
+
+// $7FFE: bit 0 when the player stands on the lift's floor, bit 1 on another floor
+static u8 on_lift(u16 e)
+{
+    u16 addrs[MAX_WALLS];
+    u16 n = player_floors_under(addrs, MAX_WALLS);
+    u8 on = 0;
+    for (u16 i = 0; i < n; i++)
+    {
+        if (addrs[i] == mem_word(e + 10))
+            on |= 1;
+        else if (addrs[i] != level->t.lift_floor_skip)
+            on |= 2;
+    }
+    return on;
+}
+
+// $9A31
+void state_lifts_flip_start(void)
+{
+    for (u16 i = 0; i < lift_n; i++)
+        if (on_lift(lift_list[i]) & 1)
+            mem_put(lift_list[i] + 16, 0xFF);
+}
+
+static bool under_lift(u16 e)
+{
+    u16 f = mem_word(e + 10);
+    Rect b = player_body_box();
+    return b.x1 >= mem_byte(f) && b.x0 < mem_byte(f + 2) && b.y1 >= mem_byte(f + 1) && b.y0 < mem_byte(f + 1);
+}
+
+// $B349
+static void lifts_tick(void)
+{
+    if (((state_clock - lift_clock) & 0xFF) < 4)
+        return;
+    lift_clock = state_clock;
+    bool moved = FALSE;
+    for (u16 i = 0; i < lift_n; i++)
+    {
+        u16 e = lift_list[i];
+        u8 on = on_lift(e);
+        u8 dir = mem_byte(e + 7);
+        bool flipping = player.action == ACT_FLIP;
+        if (flipping && ((on & 1) || mem_byte(e + 16)))
+        {
+            mem_put(e + 16, 0xFF);
+            dir |= 0x80;
+        }
+        else
+        {
+            if (!flipping)
+                mem_put(e + 16, 0);
+            if (on == 3)
+                dir |= 0x80;
+            else if (on == 1)
+                dir = player.morph >= 1 ? 0x80 : player.character;
+            else
+                dir &= 0x7F;
+        }
+        mem_put(e + 7, dir);
+        if (dir & 0x80)
+            continue;
+        u8 pos = mem_byte(e + 6);
+        bool down = dir == 0;
+        if (dir != 0)
+        {
+            if (pos <= mem_byte(e + 1))
+                dir = 0;
+            else if (on == 1)
+            {
+                if (!player_ceiling_above(4))
+                    pos--;
+            }
+            else if (under_lift(e))
+            {
+                dir = 0;
+                down = TRUE;
+            }
+            else
+                pos--;
+        }
+        if (down)
+        {
+            if (pos < mem_byte(e + 2))
+                pos++;
+            else
+                dir = 1;
+        }
+        mem_put(e + 6, pos);
+        mem_put(e + 7, dir);
+        // $B442: the lift's lines follow it, and so does the player standing on it
+        u8 y = (pos * 4 + 0x3A) & 0xFF;
+        mem_put(mem_word(e + 10) + 1, y);
+        mem_put(mem_word(e + 12) + 1, y);
+        mem_put(mem_word(e + 14) + 1, y);
+        if (on == 1)
+            player.y = (y - 0x2A) & 0xFF;
+        lift_draw(e);
+        moved = TRUE;
+    }
+    if (moved)
+        level_refresh_walls();
+}
+
+// --- screens ---
+
+// $69C1: what the level resets when it starts.
+void level_start(const LevelData *data, const u8 *mem_image)
+{
+    const Tables *t = &data->t;
+    level = data;
+    image = mem_image;
+    memset(page_slot, 0xFF, sizeof(page_slot));
+    pages_used = 0;
+    state_clock = 0;
+    door_clock = 0;
+    ending = 0;
+    for (u16 i = 0; i < 0x70; i++)
+        mem_put(0x0100 + i, 0);              // destroyed groups
+    for (u16 i = 0; i < 0x20; i++)
+    {
+        mem_put(0x1240 + i, 0);              // doors
+        mem_put(0x1260 + i, 0);
+        mem_put(0x1280 + i, 0);
+    }
+    for (u16 x = 0; x < t->lifts_end; x += 0x11)
+    {
+        mem_put(t->lifts + 6 + x, mem_byte(t->lifts + 4 + x));
+        mem_put(t->lifts + 7 + x, mem_byte(t->lifts + 5 + x));
+    }
+    for (u16 i = 0; i < 0x40; i++)
+        mem_put(0x1200 + i, 0);              // switches
+    for (u16 i = 0; i < 4; i++)
+        mem_put(0xBC30 + i, 0);              // level flags (level 1's address)
+    for (u16 x = 0; x < t->breakables_end; x += 4)
+        mem_put(t->breakables + 1 + x, mem_byte(t->breakables + x) & 0x3F);
+    for (u16 x = 0; x < mem_byte(t->object_count); x += 3)
+    {
+        u16 rec = mem_word(t->objects + x);
+        for (u16 k = 0; k < 3; k++)
+            mem_put(rec + 11 + k, mem_byte(rec + 7 + k));
+        mem_put(rec + 14, mem_byte(rec + 10) & 3);
+        u8 flags = mem_byte(rec);
+        mem_put(rec, (flags & 0xC7) | ((flags & 0x04) ? 0x08 : 0));
+        mem_put(rec + 0x1C, 0);
+    }
+    for (u16 x = 0; x < t->triggers_end; x += 7)
+        mem_put(mem_word(t->triggers + 2 + x), mem_byte(t->triggers + 4 + x));
+    for (u16 i = 0; i < 8; i++)
+        mem_put(0x0194 + i, 0);              // progress counters
+}
+
+static void on_enter(void)
+{
+    const ScreenInfo *s = &level->screen_info[screen];
+    if (level->number != 1)
+        return;                               // TODO levels 2-4
+    if (s->on_enter == 0x7F40)
+    {
+        if ((mem_byte(0x0140) & mem_byte(0x0141)) == 0)
+            door_state_rw(1, door_state_rw(1, -1) & 0xDF);
+    }
+    else if (s->on_enter == 0x7F53)
+        set_group(1, (state_door_open(4) && !level_switch_on(8)) ? 0xE0 : 0);
+}
+
+void level_enter_screen(u16 n)
+{
+    screen = n;
+    memset(cell_over, 0, sizeof(cell_over));
+    memset(tile_over, 0, sizeof(tile_over));
+    memset(cell_dirty, 0, sizeof(cell_dirty));
+    dirty_count = 0;
+    memset(tile_dirty, 0, sizeof(tile_dirty));
+    tile_count = 0;
+    const ScreenInfo *s = &level->screen_info[screen];
+    memcpy(map_tiles, s->tiles, sizeof(map_tiles));
+    level_refresh_walls();
+    draw_overrides();
+    groups_enter();
+    anims_enter();
+    doors_enter();
+    on_enter();
+    lifts_enter();
+    level_refresh_walls();
+    // the whole screen is drawn anew
+    memset(cell_dirty, 0, sizeof(cell_dirty));
+    dirty_count = 0;
+    memset(tile_dirty, 0, sizeof(tile_dirty));
+    tile_count = 0;
+    screen_new = TRUE;
+}
+
+static void start_ending(void)
+{
+    // TODO actors go, music stops (Sound), the closing explosions
+    ending = 1;
+}
+
+// $7F70 etc.: level 1's screen update routines
+static void on_update(void)
+{
+    if (level->number != 1)
+        return;                               // TODO levels 2-4
+    s16 hx = (player.x - 256) >> 1;
+    bool busy = player.action == ACT_ENTER || player.action == ACT_LEAVE;
+    switch (level->screen_info[screen].on_update)
+    {
+    case 0x7F70:
+        // screen 0: the door on the right opens once the capsules are gone ($BC30)
+        if (hx >= 0x87)
+        {
+            if (mem_byte(0xBC30))
+            {
+                state_open_door(0);
+                mem_put(0x1280 + first_door, 0);
+            }
+        }
+        else
+            state_close_door(0);
+        break;
+    case 0x7F89:
+        if (busy || mem_byte(0x1280 + first_door))
+            return;
+        if (player.y >= 0xA0 && hx >= 0x32 && hx < 0x47)
+        {
+            if (mem_byte(0xBC31))
+                state_open_door(0);
+        }
+        else
+            state_close_door(0);
+        break;
+    case 0x7FB6:
+        if (busy)
+            return;
+        if (player.y < 0x70 && hx < 0x44)
+            state_open_door(0);
+        else
+            state_close_door(0);
+        break;
+    case 0x7FD5:
+        // screen 7: the last door stays open; switch 8 ends the level ($A19A)
+        if (state_door_open(4) && !level_switch_on(8))
+        {
+            mem_put(0x1280 + first_door + 4, 0);
+            set_group(1, 0xE0);
+        }
+        if (level_switch_on(8) && ending == 0)
+            start_ending();
+        break;
+    }
+}
+
+void level_tick(void)
+{
+    state_clock++;
+    anims_tick();
+    door_clock++;
+    if (door_clock >= SPEED_DOORS)
+    {
+        door_clock = 0;
+        doors_move();
+    }
+    lifts_tick();
+    on_update();
+    doors_auto_close();
+    doors_redraw();
+}
+
+// $9925
+bool level_behind(s16 hx, s16 y)
+{
+    for (u16 i = level->box_first[screen]; i < level->box_first[screen + 1]; i++)
+    {
+        const ScreenBox *b = &level->boxes[i];
+        if (hx >= b->x0 && hx < b->x1 && y >= b->y0 && y < b->y1)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+const Zone *level_zone_at(s16 px, s16 py, bool doors, bool leave)
+{
+    s16 hx = px < 256 ? 0 : (px - 256) >> 1;
+    for (u16 i = level->zone_first[screen]; i < level->zone_first[screen + 1]; i++)
+    {
+        const Zone *z = &level->zones[i];
+        bool door = (z->type & 0x80) != 0;
+        if (door != (doors || leave))
+            continue;
+        if (hx >= z->x0 && hx < z->x1 && py >= z->y0 && py < z->y1)
+            return z;
+    }
+    return NULL;
+}
+
+// --- breakable objects and progress ---
+
+// $B0FA
+static void add_progress(u8 amount)
+{
+    const Tables *t = &level->t;
+    u8 old = mem_byte(0x0194 + screen);
+    u16 now16 = old + amount;
+    u8 now = now16 > 0xFF ? 0xFF : now16;
+    mem_put(0x0194 + screen, now);
+    for (u16 x = 0; x < t->triggers_end; x += 7)
+    {
+        u16 e = t->triggers + x;
+        if (mem_byte(e) != screen)
+            continue;
+        u8 at = mem_byte(e + 1);
+        if (now >= at && old < at)
+        {
+            mem_put(mem_word(e + 2), mem_byte(e + 5));
+            // TODO status bar: SECURITY BREACHED when mem_byte(e + 6) < 0x80
+        }
+    }
+    level_refresh_walls();
+}
+
+// $B1C2
+static bool breakable(u8 x, u8 code)
+{
+    const Tables *t = &level->t;
+    u16 b = t->breakables + x;
+    u16 info = t->break_info + x;
+    if ((code & mem_byte(b) & 0xC0) == 0)
+        return FALSE;
+    u8 needs = mem_byte(b + 2);
+    if (needs < 0x80 && !level_switch_on(needs))
+    {
+        player_show_effect(0x0A, mem_byte(info + 2) * 2 + 256, mem_byte(info + 3));
+        return TRUE;
+    }
+    s16 at_x = mem_byte(info + 2) * 2 + 256;
+    s16 at_y = mem_byte(info + 3);
+    s16 hp = mem_byte(b + 1) - (code & 0x3F);
+    if (hp > 0)
+    {
+        mem_put(b + 1, hp);
+        player_show_effect(0x0A, at_x, at_y);
+        return TRUE;
+    }
+    mem_put(b + 1, 0);
+    player_show_effect(1, at_x, at_y);
+    mem_put(0x1200 + mem_byte(info + 1), 0xFF);
+    destroy_group(mem_byte(info));
+    player_add_score((mem_byte(b + 3) >> 4) * 100);
+    add_progress((mem_byte(b + 3) & 0x0F) * 2);
+    level_refresh_walls();
+    return TRUE;
+}
+
+// $9771 (level 3's $93E1 too): blows add up until the door bursts open
+static bool strong_door(u16 a, u8 arg, u8 code)
+{
+    u16 counter = mem_word(a + 1);
+    s16 at_x = mem_byte(a + 0x1F) | (mem_byte(a + 0x23) << 8);
+    s16 at_y = mem_byte(a + 0x27);
+    u8 hits = mem_byte(counter);
+    if (hits < mem_byte(a + 4))
+    {
+        if (code & 0x80)
+            return FALSE;
+        mem_put(counter, hits + (code & 0x3F));
+        player_show_effect(0x0E, at_x, at_y);
+        return TRUE;
+    }
+    u16 x = first_door + arg;
+    mem_put(0x1240 + x, mem_byte(0x1260 + x) | 0x20);
+    player_show_effect(1, at_x, at_y);
+    return TRUE;
+}
+
+// $803F..$804B: an attack probe hit wall entry `addr`: run the screen's handler for it.
+bool state_hit_entry(u16 addr, u8 code)
+{
+    const ScreenInfo *s = &level->screen_info[screen];
+    for (u16 i = 0; i < s->hnd_count; i++)
+    {
+        const Handler *h = &level->handlers[s->hnd_first + i];
+        if (h->key0 != addr && h->key1 != addr)
+            continue;
+        switch (h->kind)
+        {
+        case HK_BREAKABLE:
+            return breakable(h->arg, code);
+        case HK_KICK_DOOR:
+            if ((code & 0x80) == 0)
+            {
+                state_open_door(h->arg);
+                state_door_timer(h->arg);
+            }
+            return FALSE;
+        case HK_OPEN_DOOR:
+            state_open_door(h->arg);
+            state_door_timer(h->arg);
+            return FALSE;
+        case HK_STRONG_DOOR:
+            return strong_door(h->addr, h->arg, code);
+        default:
+            return FALSE;                     // TODO level 2's tank
+        }
+    }
+    return FALSE;
+}
+
+// $A8B1: a panel under the player
+bool state_use_panel(s16 px, s16 py)
+{
+    s16 hx = (px - 256) >> 1;
+    for (u16 i = 0; i < level->panel_count; i++)
+    {
+        const Panel *p = &level->panels[i];
+        if (p->screen != screen || hx < p->x0 || hx >= p->x1 || py < p->y0 || py >= p->y1)
+            continue;
+        if (p->action & 0x80)
+        {
+            player.charging = TRUE;           // $A904: the energy machine
+            return FALSE;
+        }
+        if (destroy_group(p->action))
+        {
+            add_progress(p->param);
+            if (screen == 0)
+                mem_put(0x1240, mem_byte(0x1240) | 0x20);
+            return TRUE;
+        }
+        return FALSE;
+    }
+    return FALSE;
+}
+
+// $90C2: a terminal opens its door
+bool state_terminal_door(u8 param)
+{
+    u8 d = param & 0x3F;
+    if (level->number == 1 && first_door + d == 0x13 && (mem_byte(0x0140) & mem_byte(0x0141)) == 0)
+        return TRUE;
+    if (level->number == 3 && first_door + d == 3 && mem_byte(0x013D) == 0)
+        return FALSE;
+    // TODO level 2's tank terminal
+    state_door_timer(d);
+    state_open_door(d);
+    return TRUE;
+}
+
+#ifdef BENCH
+void level_bench(u16 *out)
+{
+    u32 f0 = vtimer;
+    for (u16 i = 0; i < 100; i++) { state_clock++; anims_tick(); }
+    u32 f1 = vtimer;
+    for (u16 i = 0; i < 100; i++) doors_move();
+    u32 f2 = vtimer;
+    for (u16 i = 0; i < 100; i++) { lifts_tick(); on_update(); }
+    u32 f3 = vtimer;
+    for (u16 i = 0; i < 100; i++) { doors_auto_close(); doors_redraw(); }
+    u32 f4 = vtimer;
+    for (u16 i = 0; i < 100; i++) put_tile(i % 10, 2, 66 + (i & 3));
+    u32 f5 = vtimer;
+    out[0] = f1 - f0; out[1] = f2 - f1; out[2] = f3 - f2; out[3] = f4 - f3; out[4] = f5 - f4;
+}
+#endif

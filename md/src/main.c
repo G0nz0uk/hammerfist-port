@@ -1,68 +1,149 @@
 // Hammerfist for the Mega Drive ("md"). See md/PLAN.md.
-// Test: level 1 screen 0 in both looks; pad C flips between the C64 look and v2.
-// v2's lamp glows use shadow/highlight mode: sprites of palette line 3, colour 14
-// brighten what is under them. The scenery's tiles are high priority, or that mode
-// would draw them shadowed (darker).
+//
+// Pad: D-pad moves (as the C64 joystick), A or B = fire, C = flip the look (C64 <-> v2).
+//
+// Each frame runs as game.gd's _physics_process: the player, (the actors: to do), the
+// level; then what is on screen.
 #include <genesis.h>
-#include "resources.h"
-#include "glow.h"
+#include "level1.h"
+#include "level.h"
+#include "player.h"
+#include "display.h"
 
-// The C64 picture is 320x200; the Mega Drive shows 320x224: 12 lines of border top and bottom.
-#define TOP_BORDER 12
-// VRAM: scenery tiles from TILE_USER_INDEX (at most 40x25 = 1000), glow tiles after them
-#define GLOW_TILES (TILE_USER_INDEX + 1000)
-
-static const Image *const looks[2] = { &l1s0_c64, &l1s0_v2 };
-static u16 look = 1;          // 0 = C64, 1 = v2 (v2 to start, as in the Godot v2 build)
-
-static void show_glow(bool on)
+// Test mode (tools/md/compare.py): the test sets test_magic and puts each game frame's
+// joystick byte in test_joy; the game writes its state to test_rec after every frame and
+// counts frames in test_frame. Field order is fixed: compare.py reads them by offset.
+typedef struct
 {
-    VDP_setHilightShadow(on);
-    u16 n = on ? l1s0_glow_sprite_count : 0;
-    for (u16 i = 0; i < n; i++)
-    {
-        const GlowSprite *s = &l1s0_glow_sprites[i];
-        VDP_setSpriteFull(i, s->x, s->y + TOP_BORDER, SPRITE_SIZE(s->w, s->h),
-                          TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, GLOW_TILES + s->tile),
-                          (i + 1 < n) ? i + 1 : 0);
-    }
-    if (n == 0)   // one sprite off screen: the list must hold at least one
-        VDP_setSpriteFull(0, -32, -32, SPRITE_SIZE(1, 1), 0, 0);
-    VDP_updateSprites(n ? n : 1, DMA);
+    u16 frame;
+    s16 x, y;
+    u8 pose, act, step, face, phase, chr, morph, dly, screen, visible;
+    u8 energy0, energy1;
+    u16 t_player, t_level, t_display;   // BENCH: TV frames per 100 calls
+} TestRec;
+volatile u16 test_magic;
+volatile u8 test_joy;
+volatile u16 test_frame;
+volatile TestRec test_rec;
+
+static void test_record(void)
+{
+    if (test_magic != 0x7E57)
+        return;
+    test_rec.frame = test_frame;
+    test_rec.x = player.x;
+    test_rec.y = player.y;
+    test_rec.pose = player.pose;
+    test_rec.act = player.action;
+    test_rec.step = player.step;
+    test_rec.face = player.facing;
+    test_rec.phase = player.phase;
+    test_rec.chr = player.character;
+    test_rec.morph = player.morph;
+    test_rec.dly = player.delay;
+    test_rec.screen = screen;
+    test_rec.visible = player.visible;
+    test_rec.energy0 = player.energy[0];
+    test_rec.energy1 = player.energy[1];
+    test_frame++;
 }
 
-static void show_look(void)
+// $AFF5 / _go_to_entrance (the level's end not done yet)
+static void go_to_entrance(u16 n)
 {
-    const Image *img = looks[look];
-    // black first, so the tiles changing over a frame or two don't show
-    PAL_setColors(0, palette_black, 64, DMA);
-    SYS_doVBlankProcess();
-    VDP_drawImageEx(BG_A, img, TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, TILE_USER_INDEX),
-                    0, 0, FALSE, DMA);
-    show_glow(look == 1);
-    SYS_doVBlankProcess();
-    PAL_setColors(0, img->palette->data, 64, DMA);
+    if (n >= level->entrance_count)
+        return;
+    const Entrance *e = &level->entrances[n];
+    entrance = n;                                  // $A7A2
+    level_enter_screen(e->screen);
+    player.x = e->x;
+    player.y = e->y;
+}
+
+// _on_exit: a door keeps playing its walk-out
+static void on_exit(u8 n)
+{
+    u8 keep = player.action, keep_step = player.step;
+    go_to_entrance(n);
+    player.action = keep;
+    player.step = keep_step;
+}
+
+// The pad as the C64's $DC00 joystick byte (active low): A or B is fire.
+static u8 joystick(u16 pad)
+{
+    u8 j = 0xFF;
+    if (pad & BUTTON_UP) j &= ~J_UP;
+    if (pad & BUTTON_DOWN) j &= ~J_DOWN;
+    if (pad & BUTTON_LEFT) j &= ~J_LEFT;
+    if (pad & BUTTON_RIGHT) j &= ~J_RIGHT;
+    if (pad & (BUTTON_A | BUTTON_B)) j &= ~J_FIRE;
+    return j;
 }
 
 int main(bool hard)
 {
-    VDP_setScreenWidth320();
-    VDP_setBackgroundColor(0);
-    VDP_setVerticalScroll(BG_A, -TOP_BORDER);
-    VDP_setVerticalScroll(BG_B, -TOP_BORDER);
-    VDP_loadTileData(l1s0_glow_tiles, GLOW_TILES, l1s0_glow_tile_count, DMA);
-    show_look();
+    display_init();
+    setRandomSeed(1);
+    // give a test (compare.py) 10 frames to switch test mode on before play starts
+    for (u16 i = 0; i < 10 && test_magic != 0x7E57; i++)
+        SYS_doVBlankProcess();
 
+    level_start(&level1_data, l1_mem);
+    player_init();
+    player_on_exit = on_exit;
+    go_to_entrance(0);
+    player.riding = TRUE;                          // $69C7: beamed in at the level start
+
+#ifdef BENCH
+    display_draw_screen();
+    {
+        u32 f0 = vtimer;
+        for (u16 i = 0; i < 100; i++) player_tick(0xFF);
+        u32 f1 = vtimer;
+        for (u16 i = 0; i < 100; i++) level_tick();
+        u32 f2 = vtimer;
+        for (u16 i = 0; i < 100; i++) display_update();
+        u32 f3 = vtimer;
+        for (u16 i = 0; i < 100; i++) { level_tick(); display_update(); }
+        u32 f4 = vtimer;
+        test_rec.t_player = f1 - f0;
+        test_rec.t_level = f2 - f1;
+        test_rec.t_display = f3 - f2;
+        test_rec.frame = f4 - f3;
+        extern void level_bench(u16 *out);
+        u16 lb[5];
+        level_bench(lb);
+        test_rec.x = lb[0]; test_rec.y = lb[1];
+        test_rec.pose = lb[2]; test_rec.act = lb[3]; test_rec.step = lb[4];
+        test_magic = 0xBE;
+        while (TRUE) SYS_doVBlankProcess();
+    }
+#endif
     u16 last = 0;
+    bool redraw = TRUE;
     while (TRUE)
     {
         u16 pad = JOY_readJoypad(JOY_1);
         if ((pad & BUTTON_C) && !(last & BUTTON_C))
         {
             look ^= 1;
-            show_look();
+            redraw = TRUE;
         }
         last = pad;
+
+        player_tick(test_magic == 0x7E57 ? test_joy : joystick(pad));
+        level_tick();
+        test_record();
+
+        if (screen_new)                            // a new screen
+            redraw = TRUE;
+        if (redraw)
+        {
+            display_draw_screen();
+            redraw = FALSE;
+        }
+        display_update();
         SYS_doVBlankProcess();
     }
     return 0;

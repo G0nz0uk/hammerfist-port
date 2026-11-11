@@ -1,0 +1,125 @@
+// A level's data (export_level.py) and live state (level_state.gd, level 1 addresses).
+#ifndef LEVEL_H
+#define LEVEL_H
+#include <genesis.h>
+
+typedef struct { u16 x0, x1, y0, y1, type, param; } Zone;   // half-x units, raster lines
+typedef struct { u16 x0, x1, y0, y1; } ScreenBox;
+typedef struct { u8 screen; u16 x, y; } Entrance;
+typedef struct
+{
+    u16 tiles[50];                  // 10 x 5 map tiles, row by row
+    u8 colours[3];                  // $40-$42: background colours below the status bar
+    u8 gfx_set;
+    u16 on_enter, on_update;        // the screen's routines (level 1 addresses)
+    u16 ovl_first, ovl_count;
+    u16 hnd_first, hnd_count;
+} ScreenInfo;
+typedef struct { u8 flag, col, row; u16 tile; } Override;   // a destroyed group's map tile
+enum { HK_NONE, HK_BREAKABLE, HK_KICK_DOOR, HK_OPEN_DOOR, HK_STRONG_DOOR, HK_TANK };
+typedef struct { u16 key0, key1; u8 kind, arg; u16 addr; } Handler;
+typedef struct { u8 screen, cell, link; u16 first, count; } Anim;
+enum { STEP_FLAG40 = 1, STEP_LAST = 2 };
+typedef struct { u16 tile; u8 delay, flags; } AnimStep;
+typedef struct { u8 screen; u16 x0, x1, y0, y1; u8 action, param; } Panel;
+
+// tables found in the level's code (level_state.gd _find_tables)
+typedef struct
+{
+    u16 lifts, lifts_end, breakables, breakables_end, object_count, objects, triggers, triggers_end;
+    u16 handler_breakable, break_info, door_count, doors, door_frames, door_widths, door_chars;
+    u16 lift_width, lift_colours, lift_chars, shaft_chars, shaft_colours, lift_floor_skip;
+} Tables;
+
+typedef struct
+{
+    u16 number;
+    u16 screens;
+    const Zone *zones;
+    const u16 *zone_first;          // per screen, +1 at the end
+    const ScreenBox *boxes;
+    const u16 *box_first;
+    const Entrance *entrances;
+    u16 entrance_count;
+    u16 walls[4];                   // wall list tables: left, right, floors, ceilings
+    u16 pose_count;
+    const s8 *pose_dx, *pose_dy;
+    const u8 *pose_top_colour, *pose_legs_colour;
+    const u32 *pose_tiles;          // 18 tiles (2 sprites of 3x3) per pose
+    u8 mc0, mc1;
+    const u8 *tile_chars, *tile_colours;   // 16 each per map tile (4x4 chars)
+    const u8 *charsets;                    // 2 KB per gfx set
+    const ScreenInfo *screen_info;
+    const Override *overrides;
+    const Handler *handlers;
+    const Anim *anims;
+    u16 anim_count;
+    const AnimStep *anim_steps;
+    const Panel *panels;
+    u16 panel_count;
+    u16 ovl_flagbase;
+    const u8 *effect_frames;        // 18: the sparkle's table A frames ($999A)
+    Tables t;
+} LevelData;
+
+extern const LevelData level1_data;
+extern const u16 c64_palette[16];
+
+// wall kinds
+enum { WALL_LEFT, WALL_RIGHT, WALL_FLOOR, WALL_CEILING };
+
+// One wall entry as the game stores it: 4 bytes. Walls: x, y0, y1, flags;
+// floors and ceilings: x0, y, x1, flags. `addr` is where it lives in memory.
+typedef struct { u8 a, b, c, flags; u16 addr; } Wall;
+
+#define MAX_WALLS 48
+typedef struct { Wall e[MAX_WALLS]; u16 n; } WallList;
+
+extern const LevelData *level;
+extern u16 screen;
+extern WallList walls[4];
+extern u16 state_clock;
+extern u8 entrance;               // $79
+extern u8 ending;                 // $13DC
+
+// The screen: the map's tiles (10 x 5, each 4 x 4 characters; changed ones listed in
+// tile_list), and the characters doors and lifts draw over them (cell_over set: their
+// cells in cell_char / cell_colour; changed ones listed in dirty_list).
+// Cells are 40 x 25; rows 0-4 are the status bar.
+extern u16 map_tiles[50];
+extern u8 tile_dirty[50];
+extern u8 tile_over[50];          // the tile has door or lift characters over it
+extern u8 tile_list[50];
+extern u16 tile_count;
+extern u8 cell_char[1000], cell_colour[1000];
+extern u8 cell_over[1000];        // 1 = a door's or lift's character is drawn over the map
+extern u8 cell_dirty[1000];       // to be redrawn
+extern u16 dirty_list[800];       // which, in the order they changed
+extern u16 dirty_count;
+extern bool screen_new;           // entered a new screen: draw it all
+
+void level_start(const LevelData *data, const u8 *mem_image);
+void level_enter_screen(u16 n);
+void level_tick(void);
+void level_refresh_walls(void);
+u8 mem_byte(u16 a);
+u16 mem_word(u16 a);
+void mem_put(u16 a, u8 v);
+bool level_solid(u8 flags);
+bool level_switch_on(u8 i);
+bool level_behind(s16 hx, s16 y);
+const Zone *level_zone_at(s16 px, s16 py, bool doors, bool leave);
+
+// for the player (player.gd's calls into LevelState)
+bool state_hit_entry(u16 addr, u8 code);
+bool state_door_open(u8 d);
+u8 state_door_state(u8 d);
+void state_open_door(u8 d);
+void state_close_door(u8 d);
+void state_door_timer(u8 d);
+bool state_terminal_door(u8 param);
+bool state_use_panel(s16 px, s16 py);
+void state_lifts_flip_start(void);
+void state_get_char(u16 cell, u8 *ch, u8 *col);
+
+#endif

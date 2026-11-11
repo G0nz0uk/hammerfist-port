@@ -75,3 +75,27 @@ Owner: flip button C is fine; glows: "use the megadrive tricks that other games 
   captured without glow (no more dark smudges).
 - To do: lamps the C64 flashes (or smashed ones) should switch their glow sprite
   on/off, once the game runs.
+
+### 2026-11-11 (afternoon, owner out: "carry on ... get this running"): the game starts
+- **Pad:** D-pad = joystick, A or B = fire, C = flip the look.
+- **Player** (`md/src/player.c`): player.gd rebuilt in C function by function: walking,
+  turning, stepping back, punches, kicks, uppercut, low punch, handsprings and somersault,
+  crouching, weapons, shots, falling, character change, knock-backs, facing the screen,
+  doors, terminals, panels, the energy machine. Not yet: enemies, sound.
+- **Level** (`md/src/level.c`): level_state.gd's gameplay: the memory image (in ROM; pages
+  the game writes to are copied to RAM on first write), switches, wall lists, doors
+  (move, auto-close, redraw, walls resize), destroyed groups and map overrides, tile
+  animations, lifts, breakables, strong doors, progress and triggers, panels, terminals,
+  level 1's screen routines. Not yet: the level's end, levels 2-4's screen routines.
+- **Display** (`md/src/display.c`): C64 look: the play area built from the level's own
+  characters (as the C64 does), so doors, lifts, animations and broken things show
+  exactly; v2 look: the captured picture, with changed cells drawn as characters in the
+  picture's nearest colours. Status bar: still the captured picture (not live yet).
+- **Checked against Godot** (`tools/md/compare.py`): the same input in both, the player
+  compared frame by frame (x, y, pose, action, step, facing, phase, character, morph,
+  delay, screen): `md/tests/l1_walk_punch.json` 447 frames the same.
+- **Speed** (`tools/md/speed.py`): full speed (150 of 150). Lessons: SGDK's BEST
+  compression took seconds to unpack (pictures now uncompressed); per-cell work in C is
+  ~300 cycles on the 68000, so screen 0's 19 tile animations needed map-tile-level
+  redraws with cached map entries written straight to the VDP.
+- Next: enemies (actors.gd), status bar (status_bar.gd), sound, the level's end, levels 2-4.

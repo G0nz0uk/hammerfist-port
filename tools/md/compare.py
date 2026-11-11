@@ -1,0 +1,134 @@
+"""Play the same input in the Godot game and the Mega Drive ROM; compare the player frame by frame.
+
+    uv run tools/md/compare.py INPUT.json [--level=1] [--show=N] [--rom=md/out/rom.bin]
+
+INPUT.json is Godot's --input format: [[frames, joy], ...], joy an active-low $DC00 byte
+(255 idle, 251 left, 247 right, 239 fire, 238 fire+up, 231 fire+right).
+The ROM is run in test mode (main.c: test_magic): one joystick byte per game frame,
+its state read back from RAM after each frame (test_rec).
+Prints the first frames that differ (or "same").
+"""
+import argparse
+import ctypes as C
+import json
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).parent))
+from mdrun import Runner  # noqa: E402
+from capture_screens import GODOT  # noqa: E402
+
+FIELDS = ["x", "y", "pose", "act", "st", "face", "ph", "char", "morph", "dly", "screen"]
+
+
+def joys(script):
+    out = []
+    for frames, j in script:
+        out += [int(j)] * int(frames)
+    return out
+
+
+def godot_trace(script_path: Path, level: int):
+    out = Path(tempfile.mkdtemp()) / "trace.json"
+    subprocess.run([str(GODOT), "--headless", "--path", str(ROOT / "game"), "res://game.tscn", "--",
+                    f"--level={level}", f"--input={script_path}", f"--trace={out}", "--no-actors"],
+                   capture_output=True, check=False)
+    return [{k: r[k] for k in FIELDS} for r in json.loads(out.read_text())]
+
+
+def symbols(rom: Path):
+    syms = {}
+    for line in (rom.parent / "symbol.txt").read_text().splitlines():
+        m = re.match(r"([0-9a-f]{8}) \w (\w+)", line)
+        if m:
+            syms[m.group(2)] = int(m.group(1), 16) & 0xFFFF
+    return syms
+
+
+class Ram:
+    """The Mega Drive's 64 KB work RAM through the core (byte order found by test)."""
+
+    def __init__(self, runner):
+        core = runner.core
+        core.retro_get_memory_data.restype = C.c_void_p
+        core.retro_get_memory_size.restype = C.c_size_t
+        self.ptr = core.retro_get_memory_data(2)
+        self.size = core.retro_get_memory_size(2)
+        self.swap = None
+
+    def raw(self, a, n):
+        return C.string_at(self.ptr + a, n)
+
+    def byte(self, a):
+        return C.string_at(self.ptr + (a ^ (1 if self.swap else 0)), 1)[0]
+
+    def put(self, a, v):
+        C.memset(self.ptr + (a ^ (1 if self.swap else 0)), v & 0xFF, 1)
+
+    def word(self, a):
+        return self.byte(a) << 8 | self.byte(a + 1)
+
+    def put_word(self, a, v):
+        self.put(a, v >> 8)
+        self.put(a + 1, v)
+
+
+def rom_trace(rom: Path, frames: list):
+    syms = symbols(rom)
+    r = Runner(rom)
+    ram = Ram(r)
+    ram.swap = True             # Genesis Plus GX keeps RAM as 16-bit words, byte-swapped on x86
+    magic, rec_at = syms["test_magic"], syms["test_rec"]
+    out = []
+    last = -1
+    guard = 0
+    while len(out) < len(frames) and guard < len(frames) * 4 + 200:
+        guard += 1
+        ram.put_word(magic, 0x7E57)
+        n = ram.word(syms["test_frame"])
+        ram.put(syms["test_joy"], frames[n] if n < len(frames) else 0xFF)
+        r.run("")
+        if ram.word(syms["test_frame"]) != n:
+            b = bytes(ram.byte(rec_at + i) for i in range(20))
+            frame, x, y = struct.unpack(">Hhh", b[:6])
+            pose, act, st, face, ph, ch, morph, dly, scr, vis, e0, e1 = b[6:18]
+            if frame != last + 1:
+                print(f"warning: ROM frame {frame} after {last}")
+            last = frame
+            out.append(dict(x=x, y=y, pose=pose, act=act, st=st, face=face, ph=ph, char=ch,
+                            morph=morph, dly=dly, screen=scr))
+    if not out:
+        sys.exit("ROM test mode not answering")
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("input", type=Path)
+    ap.add_argument("--level", type=int, default=1)
+    ap.add_argument("--rom", type=Path, default=ROOT / "md/out/rom.bin")
+    ap.add_argument("--show", type=int, default=6)
+    a = ap.parse_args()
+    script = json.loads(a.input.read_text())
+    frames = joys(script)
+    g = godot_trace(a.input, a.level)
+    m = rom_trace(a.rom, frames)
+    n = min(len(g), len(m))
+    bad = [i for i in range(n) if g[i] != m[i]]
+    print(f"Godot {len(g)} frames, ROM {len(m)} frames, compared {n}")
+    if not bad:
+        print("same")
+        return
+    print(f"{len(bad)} frames differ; first at {bad[0]}")
+    for i in range(max(0, bad[0] - 2), min(n, bad[0] + a.show)):
+        diff = {k: (g[i][k], m[i][k]) for k in FIELDS if g[i][k] != m[i][k]}
+        print(i, "joy", frames[i] if i < len(frames) else "-", "godot", g[i], "\n    diff", diff)
+
+
+if __name__ == "__main__":
+    main()

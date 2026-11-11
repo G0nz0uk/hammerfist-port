@@ -10,9 +10,4 @@ typedef struct
     u16 tile;        // first tile in the glow's tile data
 } GlowSprite;
 
-extern const u16 l1s0_glow_tile_count;
-extern const u32 l1s0_glow_tiles[];
-extern const u16 l1s0_glow_sprite_count;
-extern const GlowSprite l1s0_glow_sprites[];
-
 #endif

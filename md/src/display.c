@@ -1,0 +1,389 @@
+// What is on screen.
+//
+// C64 look: the play area (rows 5-24) is built from the level's own characters, as the C64
+// draws it: each (character, colour) pair's 8x8 tile is made from the charset once per
+// screen and kept in VRAM (the tile cache), so a changed cell only needs its map entry.
+// Pixels are C64 colour numbers; palette line 0 is the C64 palette. Rows 0-4 (the status
+// bar) come from the captured picture for now.
+// v2 look: the captured v2 picture (make_screens.py). Cells the game changes (doors,
+// lifts, animations, broken things) get a character tile in the nearest of the picture's
+// colours (cached the same way), and go back to the picture's tile when they are as the
+// picture shows them.
+//
+// v2's lamp glows use shadow/highlight mode: sprites of palette line 3, colour 14 brighten
+// what is under them. The scenery is high priority, or that mode would draw it shadowed.
+#include "display.h"
+#include "level.h"
+#include "player.h"
+#include "screens.h"
+
+u16 look = 1;
+
+// VRAM tiles
+#define IMG_TILES TILE_USER_INDEX            // the captured picture (v2: up to ~700)
+#define C64_CACHE 260                        // C64 look: cached character tiles
+#define C64_CACHE_SIZE 760
+#define V2_CACHE 720                         // v2 look: cached character tiles
+#define V2_CACHE_SIZE 300
+#define GLOW_TILES 1030
+#define PLAYER_TILES 1400
+
+#define PAL3_BASE 48                         // palette line 3: the player's slots
+enum { SLOT_OUTLINE = 1, SLOT_MC0, SLOT_MC1, SLOT_TOP, SLOT_LEGS };
+
+static const ScreenLooks *screens = level1_screens;
+static u16 shown_pose = 0xFFFF;
+static u16 plane[25][40];                    // a copy of the scenery plane's map
+static u8 cell_row[1000], cell_col[1000];      // (no divisions in the hot loop)
+static u16 v2_map[40 * 25];                  // the v2 picture's tilemap
+static u16 cache[256 * 16];                  // (char, colour) -> tile map entry (0 = none)
+static u16 cache_used;
+static u8 v2_index[3][16];                   // v2: per palette line, the nearest colour to each C64 colour
+
+static u32 tile_buf[40 * 8];
+static TransferMethod new_tiles = DMA_QUEUE_COPY;   // DMA while a whole screen is drawn
+
+static void make_cell_tile(u32 *out, u8 ch, u8 colour, const u8 *map)
+{
+    const ScreenInfo *s = &level->screen_info[screen];
+    const u8 *cs = level->charsets + s->gfx_set * 2048 + ch * 8;
+    u8 c[4] = {map[s->colours[0] & 15], map[s->colours[1] & 15], map[s->colours[2] & 15], map[colour & 7]};
+    for (u16 y = 0; y < 8; y++)
+    {
+        u8 bits = cs[y];
+        u32 row = 0;
+        if (colour & 8)
+            for (u16 k = 0; k < 4; k++)
+            {
+                u8 v = c[(bits >> (6 - 2 * k)) & 3];
+                row = (row << 8) | (v << 4) | v;
+            }
+        else
+            for (u16 k = 0; k < 8; k++)
+                row = (row << 4) | (((bits >> (7 - k)) & 1) ? map[colour & 15] : c[0]);
+        out[y] = row;
+    }
+}
+
+static const u8 identity[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+
+static u16 dist(u16 a, u16 b)
+{
+    s16 dr = ((a >> 1) & 7) - ((b >> 1) & 7);
+    s16 dg = ((a >> 5) & 7) - ((b >> 5) & 7);
+    s16 db = ((a >> 9) & 7) - ((b >> 9) & 7);
+    return 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+}
+
+// v2: the nearest colour of each palette line to each C64 colour
+static void v2_colour_maps(const Image *img)
+{
+    const u16 *pal = img->palette->data;
+    for (u16 c = 0; c < 16; c++)
+        for (u16 l = 0; l < 3; l++)
+        {
+            u16 bi = 0, be = 0xFFFF;
+            for (u16 i = 0; i < 16; i++)
+            {
+                u16 e = dist(c64_palette[c], pal[l * 16 + i]);
+                if (e < be)
+                {
+                    be = e;
+                    bi = i;
+                }
+            }
+            v2_index[l][c] = bi;
+        }
+}
+
+// v2: the palette line that draws a cell's colours best
+static u16 v2_cell_line(u8 colour)
+{
+    const ScreenInfo *s = &level->screen_info[screen];
+    u8 used[4] = {s->colours[0] & 15, s->colours[1] & 15, s->colours[2] & 15,
+                  (colour & 8) ? colour & 7 : colour & 15};
+    u16 best = 0, best_err = 0xFFFF;
+    const u16 *pal = screens[screen].v2->palette->data;
+    for (u16 l = 0; l < 3; l++)
+    {
+        u16 e = 0;
+        for (u16 k = 0; k < 4; k++)
+            e += dist(c64_palette[used[k]], pal[l * 16 + v2_index[l][used[k]]]);
+        if (e < best_err)
+        {
+            best_err = e;
+            best = l;
+        }
+    }
+    return best;
+}
+
+// The tile map entry for a character in a colour: made and loaded on first use.
+static u16 cell_entry(u8 ch, u8 colour, TransferMethod tm)
+{
+    u16 key = (ch << 4) | (colour & 15);
+    if (cache[key])
+        return cache[key];
+    u16 base = look ? V2_CACHE : C64_CACHE;
+    u16 size = look ? V2_CACHE_SIZE : C64_CACHE_SIZE;
+    if (cache_used >= size)
+        return look ? TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, 0) : TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, 0);
+    u16 t = base + cache_used++;
+    u16 line = 1;                            // C64 look: the C64 palette is line 1
+    if (look)
+    {
+        line = v2_cell_line(colour);
+        make_cell_tile(tile_buf, ch, colour, v2_index[line]);
+    }
+    else
+        make_cell_tile(tile_buf, ch, colour, identity);
+    VDP_loadTileData(tile_buf, t, 1, tm);
+    return cache[key] = TILE_ATTR_FULL(line, TRUE, FALSE, FALSE, t);
+}
+
+// The map entry a cell shows now: a door's or lift's character, or its map tile's; in the
+// v2 look the picture's own entry where the cell is as the picture shows it.
+static u16 entry_at(u16 cell, u16 ti)
+{
+    const ScreenInfo *si = &level->screen_info[screen];
+    u16 k = ((cell_row[cell] - 5) & 3) * 4 + (cell_col[cell] & 3);
+    u8 ch, co;
+    if (cell_over[cell])
+    {
+        ch = cell_char[cell];
+        co = cell_colour[cell];
+        if (look == 1)
+        {
+            u16 orig = si->tiles[ti] << 4;
+            if (ch == level->tile_chars[orig + k] && co == level->tile_colours[orig + k])
+                return v2_map[cell];
+        }
+    }
+    else
+    {
+        u16 tile = map_tiles[ti];
+        if (look == 1 && tile == si->tiles[ti])
+            return v2_map[cell];
+        ch = level->tile_chars[(tile << 4) + k];
+        co = level->tile_colours[(tile << 4) + k];
+    }
+    u16 e = cache[(ch << 4) | (co & 15)];
+    return e ? e : cell_entry(ch, co, new_tiles);
+}
+
+static inline void put_entry(u16 cell, u16 e)
+{
+    u16 *p = &plane[0][0] + cell;
+    if (*p == e)
+        return;
+    *p = e;
+    *(vu32 *)VDP_CTRL_PORT = VDP_WRITE_VRAM_ADDR((u32)(VDP_BG_A + ((cell_row[cell] << planeWidthSft) + cell_col[cell]) * 2));
+    *(vu16 *)VDP_DATA_PORT = e;
+}
+
+// Each map tile's 16 map entries, made once per screen (and look): redrawing a tile that
+// an animation changed is then 16 copies.
+#define MAX_TILES 410
+static u16 tentry[MAX_TILES][16];
+static u8 tvalid[MAX_TILES];
+
+static const u16 *tile_entries(u16 tile)
+{
+    u16 *e = tentry[tile];
+    if (!tvalid[tile])
+    {
+        const u8 *ch = level->tile_chars + (tile << 4);
+        const u8 *co = level->tile_colours + (tile << 4);
+        for (u16 k = 0; k < 16; k++)
+        {
+            u16 v = cache[(ch[k] << 4) | (co[k] & 15)];
+            e[k] = v ? v : cell_entry(ch[k], co[k], new_tiles);
+        }
+        tvalid[tile] = 1;
+    }
+    return e;
+}
+
+// A map tile's 16 cells, a row of 4 at a time straight into the plane.
+static void draw_tile(u16 ti)
+{
+    const ScreenInfo *si = &level->screen_info[screen];
+    u16 tile = map_tiles[ti];
+    u16 row = 5 + (ti / 10) * 4, col = (ti % 10) * 4;
+    const u16 *src;
+    u16 stride;
+    if (look == 1 && tile == si->tiles[ti])
+    {
+        src = v2_map + row * 40 + col;           // the picture's own
+        stride = 40;
+    }
+    else
+    {
+        src = tile_entries(tile);
+        stride = 4;
+    }
+    vu32 *ctrl = (vu32 *)VDP_CTRL_PORT;
+    vu16 *data = (vu16 *)VDP_DATA_PORT;
+    for (u16 r = 0; r < 4; r++, row++, src += stride)
+    {
+        u16 *p = &plane[row][col];
+        *ctrl = VDP_WRITE_VRAM_ADDR((u32)(VDP_BG_A + ((row << planeWidthSft) + col) * 2));
+        *data = p[0] = src[0];
+        *data = p[1] = src[1];
+        *data = p[2] = src[2];
+        *data = p[3] = src[3];
+    }
+    if (tile_over[ti])
+    {
+        u16 cell = 200 + (ti / 10) * 160 + col;
+        for (u16 r = 0; r < 4; r++, cell += 36)
+            for (u16 c = 0; c < 4; c++, cell++)
+                if (cell_over[cell])
+                    put_entry(cell, entry_at(cell, ti));
+    }
+}
+
+static u16 tile_of_cell(u16 cell)
+{
+    return ((cell_row[cell] - 5) >> 2) * 10 + (cell_col[cell] >> 2);
+}
+
+void display_draw_screen(void)
+{
+    const ScreenLooks *s = &screens[screen];
+    PAL_setColors(0, palette_black, 48, DMA);
+    SYS_doVBlankProcess();
+    memset(cache, 0, sizeof(cache));
+    memset(tvalid, 0, sizeof(tvalid));
+    cache_used = 0;
+    new_tiles = DMA;
+    if (look == 0)
+    {
+        // the status bar from the captured C64 picture, the play area from the characters
+        VDP_drawImageEx(BG_A, s->c64, TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, IMG_TILES), 0, 0, FALSE, DMA);
+        for (u16 row = 5; row < 25; row++)
+        {
+            for (u16 col = 0; col < 40; col++)
+            {
+                u16 cell = row * 40 + col;
+                plane[row][col] = entry_at(cell, tile_of_cell(cell));
+            }
+            VDP_setTileMapDataRow(BG_A, plane[row], row, 0, 40, CPU);
+        }
+        VDP_setHilightShadow(FALSE);
+        SYS_doVBlankProcess();
+        PAL_setColors(0, s->c64->palette->data, 16, DMA);      // the status bar's
+        PAL_setColors(16, c64_palette, 16, DMA);
+        PAL_setColors(32, s->c64->palette->data + 32, 16, DMA);
+    }
+    else
+    {
+        VDP_drawImageEx(BG_A, s->v2, TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, IMG_TILES), 0, 0, FALSE, DMA);
+        TileMap *tm = unpackTileMap(s->v2->tilemap, NULL);
+        for (u16 i = 0; i < 40 * 25; i++)
+        {
+            v2_map[i] = tm->tilemap[i] + TILE_ATTR_FULL(0, TRUE, FALSE, FALSE, IMG_TILES);
+            plane[i / 40][i % 40] = v2_map[i];
+        }
+        MEM_free(tm);
+        v2_colour_maps(s->v2);
+        VDP_loadTileData(s->glow_tiles, GLOW_TILES, *s->glow_tile_count, DMA);
+        // what differs from the picture (captured fresh): broken things, lifts, doors
+        for (u16 i = 200; i < 1000; i++)
+            put_entry(i, entry_at(i, tile_of_cell(i)));
+        VDP_setHilightShadow(TRUE);
+        SYS_doVBlankProcess();
+        PAL_setColors(0, s->v2->palette->data, 48, DMA);
+    }
+    memset(cell_dirty, 0, sizeof(cell_dirty));
+    dirty_count = 0;
+    memset(tile_dirty, 0, sizeof(tile_dirty));
+    tile_count = 0;
+    screen_new = FALSE;
+    new_tiles = DMA_QUEUE_COPY;
+}
+
+// What the game changed since last frame: map tiles (the animations change several a
+// frame), and cells under doors and lifts. Map entries are written straight into the
+// plane through the VDP's ports.
+static void draw_dirty(void)
+{
+    for (u16 i = 0; i < tile_count; i++)
+    {
+        u16 ti = tile_list[i];
+        tile_dirty[ti] = 0;
+        draw_tile(ti);
+    }
+    tile_count = 0;
+    for (u16 i = 0; i < dirty_count; i++)
+    {
+        u16 cell = dirty_list[i];
+        cell_dirty[cell] = 0;
+        put_entry(cell, entry_at(cell, tile_of_cell(cell)));
+    }
+    dirty_count = 0;
+}
+
+static void draw_sprites(void)
+{
+    Player *p = &player;
+    u16 n = 0;
+    if (p->visible)
+    {
+        if (p->pose != shown_pose)
+        {
+            VDP_loadTileData(level->pose_tiles + p->pose * 18 * 8, PLAYER_TILES, 18, DMA_QUEUE);
+            shown_pose = p->pose;
+        }
+        PAL_setColor(PAL3_BASE + SLOT_OUTLINE, c64_palette[p->outline_colour]);
+        PAL_setColor(PAL3_BASE + SLOT_TOP, c64_palette[p->flash_fill ? 7 : level->pose_top_colour[p->pose]]);
+        PAL_setColor(PAL3_BASE + SLOT_LEGS, c64_palette[p->flash_fill ? 7 : level->pose_legs_colour[p->pose]]);
+        s16 dx = level->pose_dx[p->pose];
+        s16 sx = p->x - 280 + (p->facing_left ? -dx : dx);
+        s16 sy = p->y - 51 + level->pose_dy[p->pose] + TOP_BORDER;
+        // behind the scenery ($9925): low priority, under the (high priority) scenery's pixels
+        bool front = !p->behind;
+        for (u16 half = 0; half < 2; half++)
+        {
+            VDP_setSpriteFull(n, sx, sy + half * 24, SPRITE_SIZE(3, 3),
+                              TILE_ATTR_FULL(PAL3, front, FALSE, p->facing_left, PLAYER_TILES + half * 9), n + 1);
+            n++;
+        }
+    }
+    if (look)
+    {
+        const ScreenLooks *s = &screens[screen];
+        for (u16 i = 0; i < *s->glow_sprite_count; i++)
+        {
+            const GlowSprite *g = &s->glow_sprites[i];
+            VDP_setSpriteFull(n, g->x, g->y + TOP_BORDER, SPRITE_SIZE(g->w, g->h),
+                              TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, GLOW_TILES + g->tile), n + 1);
+            n++;
+        }
+    }
+    if (n == 0)   // the list must hold at least one sprite: one off screen
+        VDP_setSpriteFull(n++, -32, -32, SPRITE_SIZE(1, 1), 0, 1);
+    VDP_setSpriteLink(n - 1, 0);
+    VDP_updateSprites(n, DMA_QUEUE);
+}
+
+void display_init(void)
+{
+    for (u16 i = 0; i < 1000; i++)
+    {
+        cell_row[i] = i / 40;
+        cell_col[i] = i % 40;
+    }
+    VDP_setScreenWidth320();
+    VDP_setBackgroundColor(0);
+    VDP_setVerticalScroll(BG_A, -TOP_BORDER);
+    VDP_setVerticalScroll(BG_B, -TOP_BORDER);
+}
+
+void display_update(void)
+{
+    PAL_setColor(PAL3_BASE + SLOT_MC0, c64_palette[level->mc0]);
+    PAL_setColor(PAL3_BASE + SLOT_MC1, c64_palette[level->mc1]);
+    draw_dirty();
+    draw_sprites();
+}
