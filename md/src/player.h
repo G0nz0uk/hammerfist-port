@@ -79,6 +79,8 @@ extern void (*player_on_show)(void);
 
 // for the level (LevelState's calls into Player)
 void player_add_score(s16 points);
+void player_knocked(u8 direction, u8 damage);    // an enemy's blow
+void player_collect(u8 item, s16 points);
 void player_show_effect(u8 kind, s16 ex, s16 ey);
 u8 player_current_probe(void);
 Rect player_probe_box(u8 probe);

@@ -25,6 +25,7 @@
 #include "water.h"
 #include "marks.h"
 #include "status.h"
+#include "actors.h"
 
 u16 look = 1;
 
@@ -121,7 +122,9 @@ static bool tween_now(void)
     return on;
 }
 static u16 plane[25][40];                    // a copy of the scenery plane's map
-static u8 cell_row[1000], cell_col[1000];      // (no divisions in the hot loop)
+// (no divisions in the hot loop; in the cartridge, not the work RAM)
+const u8 cell_row[1000] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24};
+const u8 cell_col[1000] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39};
 static u16 v2_map[40 * 25];                  // the v2 picture's tilemap
 static u16 cache[256 * 16];                  // (char, colour) -> tile map entry (0 = none)
 static u16 cache_used;
@@ -130,6 +133,8 @@ static u8 v2_index[3][16];                   // v2: per palette line, the neares
 static u32 tile_buf[40 * 8];
 static u16 fx_screen_shown = 0xFFFF;
 static void build_foreground(void);
+static void actors_tiles_reset(u16 base, u16 n);
+#define AC_MAX 24                             // actors: (frame, colour) tiles kept (at most)
 static void masks_reset(u16 base);
 // the status bar's cells (draw_status)
 #define ST_TILES 64
@@ -404,6 +409,7 @@ void display_draw_screen(void)
         fg_count = 0;
         mask_n = 64;
         masks_reset(C64_CACHE + C64_CACHE_SIZE);          // (just past the C64 look's cache)
+        actors_tiles_reset(C64_CACHE + C64_CACHE_SIZE + MASKS + ST_TILES, AC_MAX);   // (then the actors')
         st_vram = C64_CACHE + C64_CACHE_SIZE + MASKS;      // (and the status bar's after them)
         st_used = 0;
         arcs_screen(0xFFFF, NULL);
@@ -453,6 +459,13 @@ void display_draw_screen(void)
         for (u16 i = 200; i < 1000; i++)
             put_entry(i, entry_at(i, tile_of_cell(i)));
         build_foreground();
+        {
+            // as many as leave the masks their 64 (fewer thrash) and room for 120 changed
+            // cells; at least 3 (up to AC_MAX)
+            u16 f = test_vram_free_now();
+            u16 an = f > 120 + 64 + 9 * 3 ? (f - 120 - 64) / 9 : 3;
+            actors_tiles_reset(display_alloc_tiles(an * 9), an);
+        }
         mask_n = test_vram_free_now() >= 64 + 80 ? 64 : 32;   // (leaving room for the characters)
         masks_reset(display_alloc_tiles(mask_n));
         st_vram = display_alloc_tiles(ST_TILES);
@@ -888,18 +901,18 @@ static s16 cell_mask(u16 cell, u16 *budget)
     return k;
 }
 
-static u16 draw_masks(u16 n, s16 sx, s16 sy)
+// the masks of the cells under w x h cells from screen pixel (sx, sy); `budget`: how many
+// masks it may make (each costs)
+static u16 draw_masks_area(u16 n, s16 sx, s16 sy, u16 w, u16 h, u16 *budget)
 {
-    mask_clock++;
-    u16 budget = test_mask_budget ? test_mask_budget : 4;   // (cells made a frame: each costs)
     s16 x0 = sx >> 3, y0 = (sy - TOP_BORDER) >> 3;
-    for (s16 cy = y0; cy <= y0 + 6; cy++)
-        for (s16 cx = x0; cx <= x0 + 3; cx++)
+    for (s16 cy = y0; cy < y0 + (s16)h; cy++)
+        for (s16 cx = x0; cx < x0 + (s16)w; cx++)
         {
             if (cy < 5 || cy > 24 || cx < 0 || cx > 39 || n >= 70)
                 continue;
             u16 cell = cy * 40 + cx;
-            s16 k = cell_mask(cell, &budget);
+            s16 k = cell_mask(cell, budget);
             if (k < 0 || mask_used[k] != 2)
                 continue;
             u16 line = look == 1 ? ((&plane[0][0])[cell] >> 13) & 3 : 1;
@@ -910,14 +923,309 @@ static u16 draw_masks(u16 n, s16 sx, s16 sy)
     return n;
 }
 
+static u16 draw_masks(u16 n, s16 sx, s16 sy)
+{
+    u16 budget = test_mask_budget ? test_mask_budget : 4;   // (cells made a frame: each costs)
+    return draw_masks_area(n, sx, sy, 4, 7, &budget);
+}
+
+// The actors' pieces (actors.c): each a 24x21 sprite (3x3 tiles) of the level's table A
+// frames, in the piece's colour (and the sprite multicolours). Their tiles: a cache of
+// (frame, colour, letter) made when first needed. C64 look: exact colours in palette line 3
+// (ac_slot); v2 (or no slot free): the palette line with the nearest colours.
+
+static u16 ac_vram, ac_n, ac_used, ac_next;
+static u16 ac_key[AC_MAX];
+static u8 ac_line[AC_MAX];
+
+// C64 look: palette line 3's slots 7-13 (the v2 fire colours, unused in this look) hold the
+// actors' own colours, one slot per C64 colour as needed (mc0, mc1: slots 2, 3, as the
+// player's); kept till the screen is drawn again
+#define AC_SLOT0 7
+#define AC_SLOTS 7
+static u8 ac_slot_of[16], ac_slot_n;
+// an actor's masks, kept (actor_masks)
+#define AM_MAX 16
+typedef struct { s16 x0, y0; u8 w, h, n; bool ok; u16 cell[AM_MAX], e[AM_MAX]; u8 k[AM_MAX]; } ActorMasks;
+static ActorMasks am[MAX_ACTORS];
+
+// per palette line 0-2 and C64 colour: the nearest of the line's own colours (slots 1-15)
+// and how far it is (0xFFFF: not worked out yet this screen)
+static u8 ac_near[3][16];
+static u16 ac_err[3][16];
+volatile u16 test_ac_miss, test_ac_n;          // test: actor tile conversions, cache size
+
+static void actors_tiles_reset(u16 base, u16 n)
+{
+    ac_vram = base;
+    ac_n = n > AC_MAX ? AC_MAX : n;
+    test_ac_n = ac_n;
+    ac_used = 0;
+    ac_next = 0;
+    memset(ac_slot_of, 0, sizeof(ac_slot_of));
+    ac_slot_n = 0;
+    memset(ac_err, 0xFF, sizeof(ac_err));
+    memset(am, 0, sizeof(am));                       // (the masks are made again too)
+    if (look == 1)
+        PAL_setColors(PAL3_BASE + AC_SLOT0, fx_palette, AC_SLOTS, DMA);   // (the fires' again)
+}
+
+// the line 3 slot showing C64 colour c (0: none free)
+static u8 ac_slot(u8 c)
+{
+    if (c == level->mc0)
+        return SLOT_MC0;
+    if (c == level->mc1)
+        return SLOT_MC1;
+    if (!ac_slot_of[c])
+    {
+        if (ac_slot_n == AC_SLOTS)
+            return 0;
+        ac_slot_of[c] = AC_SLOT0 + ac_slot_n++;
+        PAL_setColor(PAL3_BASE + ac_slot_of[c], c64_palette[c]);
+    }
+    return ac_slot_of[c];
+}
+
+// the palette line li's nearest own colour to C64 colour c (ac_near / ac_err)
+static void ac_nearest(u16 li, u8 c)
+{
+    if (ac_err[li][c] != 0xFFFF)
+        return;
+    // C64 look: line 1 is the C64's 16 colours (its black is slot 0, see-through: a black
+    // piece takes the picture's line 0 or 2, with a black of its own); v2: the picture's
+    const u16 *pal = look == 1 ? screens[screen].v2->palette->data + li * 16
+                   : li == 1 ? c64_palette : screens[screen].c64->palette->data + li * 16;
+    u16 want = c64_palette[c], bd = 0xFFFE;
+    u8 bj = 1;
+    for (u16 j = 1; j < 16; j++)
+    {
+        u16 d = dist(want, pal[j]);
+        if (d < bd)
+        {
+            bd = d;
+            bj = j;
+        }
+    }
+    ac_near[li][c] = bj;
+    ac_err[li][c] = bd;
+}
+
+// the tiles of table A frame `frame` in `colour`: their first tile number (0: none)
+static u16 actor_tiles(u8 frame, u8 colour, u8 letter, u16 *line)
+{
+    u16 key = frame | ((colour & 15) << 8) | (letter << 12);
+    for (u16 k = 0; k < ac_used; k++)
+        if (ac_key[k] == key)
+        {
+            *line = ac_line[k];
+            return ac_vram + k * 9;
+        }
+    if (!ac_vram || !ac_n || !level->frames_a_used[frame])
+        return 0;
+    test_ac_miss++;
+    u16 k;
+    if (ac_used < ac_n)
+        k = ac_used++;
+    else
+    {
+        k = ac_next;                             // (full: the oldest goes)
+        ac_next = ac_next + 1 == ac_n ? 0 : ac_next + 1;
+    }
+    const u32 *src = letter ? level->lettered + (letter - 1) * 72 : level->frames_a + frame * 72;
+    u8 uses = letter ? level->lettered_slots[letter - 1] : level->frames_a_slots[frame];
+    // the slots it draws with (2 mc0, 3 mc1, 6 its own) -> C64 colours -> slots of a line
+    static const u8 SLOT[3] = {2, 3, 6};
+    u8 c64[3] = {level->mc0, level->mc1, colour & 15};
+    u8 to[16] = {0};
+    u16 l = 1;
+    if (look == 0 && (to[6] = ac_slot(c64[2])))
+    {
+        to[2] = SLOT_MC0;                        // (exact: line 3, as the player)
+        to[3] = SLOT_MC1;
+        l = 3;
+    }
+    else
+    {
+        static const u8 order[3] = {1, 0, 2};   // (a tie: the C64's own line first)
+        u32 best = 0xFFFFFFFF;
+        for (u16 o = 0; o < 3; o++)
+        {
+            u16 li = order[o];
+            u32 e = 0;
+            for (u16 i = 0; i < 3; i++)
+                if (uses & (1 << i))
+                {
+                    ac_nearest(li, c64[i]);
+                    e += ac_err[li][c64[i]];
+                }
+            if (e < best)
+            {
+                best = e;
+                l = li;
+            }
+        }
+        for (u16 i = 0; i < 3; i++)
+        {
+            ac_nearest(l, c64[i]);
+            to[SLOT[i]] = ac_near[l][c64[i]];
+        }
+    }
+    // two pixels a byte, through a table (only slots 0, 2, 3 and 6 are drawn: 16 bytes)
+    u8 tab[256];                                 // (on the stack: the work RAM is tight)
+    static const u8 SL[4] = {0, 2, 3, 6};
+    for (u16 hi = 0; hi < 4; hi++)
+        for (u16 lo = 0; lo < 4; lo++)
+            tab[(SL[hi] << 4) | SL[lo]] = (to[SL[hi]] << 4) | to[SL[lo]];
+    u8 *buf = (u8 *)tile_buf;                    // (sent with a copy: free again at once)
+    const u8 *in = (const u8 *)src;
+    for (u16 i = 0; i < 72 * 4; i++)
+        buf[i] = tab[in[i]];
+    VDP_loadTileData(tile_buf, ac_vram + k * 9, 9, DMA_QUEUE_COPY);
+    ac_key[k] = key;
+    ac_line[k] = l;
+    *line = l;
+    return ac_vram + k * 9;
+}
+
+// An actor's masks, kept: looking each cell up every frame cost the 68000 ~1400 cycles a
+// cell (screen 6's soldiers: half a frame). Looked up again only when its area moves to
+// other cells, or a kept one is no longer good (its slot reused, the cell changed), or not
+// all could be made yet.
+
+static u16 actor_masks(u16 n, u16 i, s16 x0, s16 y0, s16 x1, s16 y1, u16 *budget)
+{
+    ActorMasks *m = &am[i];
+    u8 w = (x1 - x0 + 7) >> 3, h = (y1 - y0 + 7) >> 3;
+    if (!m->ok || m->x0 != x0 || m->y0 != y0 || m->w != w || m->h != h)
+    {
+        m->x0 = x0;
+        m->y0 = y0;
+        m->w = w;
+        m->h = h;
+        m->n = 0;
+        m->ok = TRUE;
+        s16 cx0 = x0 >> 3, cy0 = y0 >> 3;
+        for (s16 cy = cy0; cy < cy0 + h; cy++)
+            for (s16 cx = cx0; cx < cx0 + w; cx++)
+            {
+                if (cy < 5 || cy > 24 || cx < 0 || cx > 39)
+                    continue;
+                u16 cell = cy * 40 + cx;
+                s16 k = cell_mask(cell, budget);
+                if (k < 0)
+                {
+                    m->ok = !mask_base;                  // (none made yet: try again)
+                    continue;
+                }
+                if (mask_used[k] != 2)
+                    continue;
+                if (m->n == AM_MAX)
+                {
+                    m->ok = FALSE;
+                    continue;
+                }
+                m->cell[m->n] = cell;
+                m->e[m->n] = (&plane[0][0])[cell];
+                m->k[m->n++] = k;
+            }
+    }
+    for (u16 j = 0; j < m->n && n < 70; j++)
+    {
+        u16 cell = m->cell[j], k = m->k[j], e = m->e[j];
+        if ((&plane[0][0])[cell] != e || mask_entry[k] != e || mask_used[k] != 2)
+        {
+            m->ok = FALSE;                               // (look again next frame)
+            continue;
+        }
+        mask_stamp[k] = mask_clock;
+        u16 line = look == 1 ? (e >> 13) & 3 : 1;
+        VDP_setSpriteFull(n, cell_col[cell] * 8, cell_row[cell] * 8 + TOP_BORDER, SPRITE_SIZE(1, 1),
+                          TILE_ATTR_FULL(line, TRUE, FALSE, FALSE, mask_base + k), n + 1);
+        n++;
+    }
+    return n;
+}
+
+static u16 draw_actors(u16 n, u16 max)
+{
+    u16 budget = 3;                              // (masks made a frame, all the actors together)
+    for (u16 o = 0; o < actor_order_n; o++)
+    {
+        Actor *a = &actors[actor_order[o]];
+        if (!a->used)
+            continue;
+        ActorPiece pc[6];
+        u16 np = actors_pieces(a, pc, 6);
+        // v2: an explosion is Godot's fireball (fx.c), not the C64's sprites
+        if (look == 1 && a->state >= 0xF4 && a->state <= 0xF7)
+        {
+            if (!a->blasted && np)
+            {
+                a->blasted = TRUE;
+                s16 x0 = 999, y0 = 999, x1 = -999, y1 = -999;
+                for (u16 i = 0; i < np; i++)
+                {
+                    if (pc[i].x < x0) x0 = pc[i].x;
+                    if (pc[i].y < y0) y0 = pc[i].y;
+                    if (pc[i].x + 24 > x1) x1 = pc[i].x + 24;
+                    if (pc[i].y + 21 > y1) y1 = pc[i].y + 21;
+                }
+                fx_blast(x0, y0, x1, y1);
+            }
+            continue;
+        }
+        // behind the scenery ($9925): its foreground pixels over the pieces in a box, as the
+        // player's (one area round them all)
+        if (!test_no_masks)
+        {
+            s16 x0 = 999, y0 = 999, x1 = -999, y1 = -999;
+            for (u16 i = 0; i < np; i++)
+                if (pc[i].behind)
+                {
+                    s16 b = pc[i].y + (pc[i].below >= 0 ? 42 : 21);
+                    if (pc[i].x < x0) x0 = pc[i].x;
+                    if (pc[i].y < y0) y0 = pc[i].y;
+                    if (pc[i].x + 24 > x1) x1 = pc[i].x + 24;
+                    if (b > y1) y1 = b;
+                }
+            if (x1 > x0)
+                n = actor_masks(n, actor_order[o], x0 & ~7, y0 & ~7, x1, y1, &budget);
+            else
+                am[actor_order[o]].ok = FALSE;
+        }
+        for (u16 i = 0; i < np && n < max; i++)
+        {
+            for (u16 h = 0; h < 2 && n < max; h++)
+            {
+                s16 fr = h ? pc[i].below : pc[i].frame;
+                if (fr < 0)
+                    continue;
+                u16 line;
+                u16 t = actor_tiles(fr, pc[i].colour, h ? 0 : pc[i].letter, &line);
+                if (!t)
+                    continue;
+                VDP_setSpriteFull(n, pc[i].x, pc[i].y + h * 21 + TOP_BORDER, SPRITE_SIZE(3, 3),
+                                  TILE_ATTR_FULL(line, TRUE, FALSE, pc[i].mirror, t), n + 1);
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
 static void draw_sprites(void)
 {
     Player *p = &player;
     u16 n = 0;
+    mask_clock++;                                // (the masks' age: once a frame)
     if (look == 1)
         for (u16 i = 0; i < fg_count; i++, n++)
             VDP_setSpriteFull(n, fg[i].x, fg[i].y + TOP_BORDER, SPRITE_SIZE(1, fg[i].h),
                               TILE_ATTR_FULL(fg[i].line, TRUE, FALSE, FALSE, fg[i].tile), n + 1);
+    { extern void prof(u16 k); prof(12); }
+    n = draw_actors(n, 60);                      // (the C64's actors are in front of the player)
+    { extern void prof(u16 k); prof(13); }
     if (p->visible)
     {
         // v2 (Godot's smooth.gd): glide and the in-between
@@ -1014,11 +1322,6 @@ static void draw_sprites(void)
 
 void display_init(void)
 {
-    for (u16 i = 0; i < 1000; i++)
-    {
-        cell_row[i] = i / 40;
-        cell_col[i] = i % 40;
-    }
     VDP_setScreenWidth320();
     VDP_setBackgroundColor(0);
     // plane B and the window (neither used) onto plane A's map: frees VRAM for the

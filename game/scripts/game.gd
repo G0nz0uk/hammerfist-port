@@ -260,6 +260,7 @@ var _map_log: Array = []
 var _shot_every := 10
 var _smash := []                       # test: [handler arg, frame] - break it then
 var _destroy := []                     # test: [group, frame] - destroy the group then
+var _dump_mem := []                    # md test: [frame, path] - save the 64 KB memory then
 var _fire := []                        # test: [x, y, size, frame] - a fire there then
 var _trace: Array = []
 var _frame := 0
@@ -395,6 +396,9 @@ func _parse_test_args() -> void:
 				_goto = Array(kv[1].split("@")).map(func(v): return int(v))
 			"profile":
 				_profile = true
+			"dump-mem":                        # md: --dump-mem=FRAME,PATH (after that frame)
+				var dv: PackedStringArray = kv[1].split(",")
+				_dump_mem = [int(dv[0]), dv[1]]
 			"poke":
 				var av: PackedStringArray = kv[1].split(",")
 				actors.mem.put(av[0].hex_to_int(), av[1].hex_to_int())
@@ -502,6 +506,10 @@ func _physics_process(_delta: float) -> void:
 	lights.floors = debris.floors
 	lights.tick(map, screen)
 	_mark("lights.tick")
+	if not _dump_mem.is_empty() and _frame == _dump_mem[0]:
+		var f := FileAccess.open(_dump_mem[1], FileAccess.WRITE)
+		f.store_buffer(actors.mem.bytes)
+		f.close()
 	if not _destroy.is_empty() and _frame == _destroy[1]:
 		state.destroy_group(_destroy[0])
 	if not _goto.is_empty() and _frame == _goto[1]:

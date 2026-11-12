@@ -15,6 +15,7 @@
 #include "marks.h"
 #include "sound.h"
 #include "status.h"
+#include "actors.h"
 
 // Test mode (tools/md/compare.py): the test sets test_magic and puts each game frame's
 // joystick byte in test_joy; the game writes its state to test_rec after every frame and
@@ -32,6 +33,9 @@ volatile u8 test_joy;
 volatile u16 test_frame;
 volatile u8 test_entrance;        // test: start here (+1; 0 = the level's start)
 volatile TestRec test_rec;
+volatile u8 test_look;            // test: 1 the C64 look, 2 the v2 look (0: as the pad says)
+volatile u8 test_no_actors;       // test: no enemies (Godot's --no-actors)
+volatile u8 test_actors[MAX_ACTORS][12];  // test: per actor used, x (2), y, state, hp, face, anim (2), pose (2), 0
 volatile u8 test_smash;           // test: with test_wreck, only this breakable (+1) is hit till it breaks
 volatile u16 test_wreck;
 volatile u16 test_dma_max, test_dma_n;
@@ -39,8 +43,11 @@ volatile u32 test_prof[16]; volatile u16 test_prof_on;
 static u16 prof_last;
 void prof(u16 k)
 {
+    // (the counter is 8 bits and, on NTSC, jumps back from $EA to $E5 at line 235: a small
+    // step back is that jump, a few lines on, not a whole frame)
     u16 v = GET_VCOUNTER;
-    u16 d = v >= prof_last ? v - prof_last : v + 262 - prof_last;
+    u16 back = (prof_last - v) & 0xFF;
+    u16 d = back && back <= 6 ? 6 - back : (v - prof_last) & 0xFF;
     prof_last = v;
     if (test_prof_on && k < 16) test_prof[k] += d;
 }
@@ -65,6 +72,18 @@ static void test_record(void)
     test_rec.visible = player.visible;
     test_rec.energy0 = player.energy[0];
     test_rec.energy1 = player.energy[1];
+    for (u16 i = 0; i < MAX_ACTORS; i++)
+    {
+        const Actor *a = &actors[i];
+        volatile u8 *r = test_actors[i];
+        u16 pose = a->used ? mem_word(a->anim + a->anim_i) : 0;
+        r[0] = a->used;
+        r[1] = a->x >> 8; r[2] = a->x;
+        r[3] = a->y; r[4] = a->state; r[5] = a->hp; r[6] = a->facing;
+        r[7] = a->anim >> 8; r[8] = a->anim;
+        r[9] = pose >> 8; r[10] = pose;
+        r[11] = 0;
+    }
     test_frame++;
 }
 
@@ -76,6 +95,7 @@ static void go_to_entrance(u16 n)
     const Entrance *e = &level->entrances[n];
     entrance = n;                                  // $A7A2
     level_enter_screen(e->screen);
+    actors_enter_screen(e->screen);
     player.x = e->x;
     player.y = e->y;
 }
@@ -126,12 +146,12 @@ int main(bool hard)
     player_on_wall = marks_wall;
     player_on_show = display_player_show;
     PAL_setColors(48 + 7, fx_palette, 7, DMA);     // the v2 effects' fire colours
+    go_to_entrance(0);
+    player.riding = TRUE;                          // $69C7: beamed in at the level start
     if (test_magic == 0x7E57 && test_entrance)
-        go_to_entrance(test_entrance - 1);         // as Godot's --entrance=N
-    else
     {
-        go_to_entrance(0);
-        player.riding = TRUE;                      // $69C7: beamed in at the level start
+        go_to_entrance(test_entrance - 1);         // as Godot's --entrance=N (after the start)
+        player.riding = FALSE;
     }
 
 #ifdef BENCH
@@ -175,10 +195,18 @@ int main(bool hard)
         if ((pad & BUTTON_START) && !(last & BUTTON_START))
             sound_cycle_mode();                    // the C64's F1: music, effects, silence
         last = pad;
+        if (test_magic == 0x7E57 && test_look && look != test_look - 1u)
+        {
+            look = test_look - 1;
+            redraw = TRUE;
+        }
 
         prof(7);
         player_tick(test_magic == 0x7E57 ? test_joy : joystick(pad));
         prof(0);
+        actors_enabled = !(test_magic == 0x7E57 && test_no_actors);
+        actors_tick();
+        prof(14);
         level_tick();
         prof(1);
         status_tick();

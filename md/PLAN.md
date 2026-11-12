@@ -233,3 +233,58 @@ then the rest (enemies, smooth animation, tile in-betweens, v2 status bar, CRT).
   compiler colours it: no space before the word).
 - RAM: data ends at 0xFFC0C4; above about 0xFFC400 SGDK's start-up allocations fail
   (black screen).
+
+### 2026-11-12: enemies (owner to check)
+Owner: "carry on". The next item was enemies (actors.gd); a first draft was in the working
+copy, never run (it overfilled the work RAM: black screen).
+- **Enemies** (`md/src/actors.c`, data `tools/md/export_actors.py` -> md/src/gen/l1_actors.c):
+  actors.gd's level 1 rebuilt in C function by function (spawning from the screen's object
+  records and their respawn delays, doors and drops for respawns, the speed setups read from
+  the 6502 code, the drones and tanks out of their sparkles, movers, the soldier with punch,
+  kick, duck and jump, paths, falling crates from the shelves, thrown things, knock-backs,
+  explosions, pickups and what they give); the player's side in player.c (touching an
+  enemy, being hit $A485, collecting $A65C, blows and shots landing on enemies).
+  They use the live wall lists (level.c's `walls`, as Godot's LevelState.refresh_walls),
+  not the level's unchanged ones. Not yet: the level's end (closing explosions $8804),
+  levels 2-4's own AIs.
+- **Checked against Godot**: `compare.py --actors` plays Godot with its enemies on and
+  compares the four actors every frame too (x, y, state, energy, facing, animation, pose)
+  and both energies. Every screen of level 1, random input, 3 seeds x 1500 frames: the
+  same. Without `--actors` both play without enemies, as before (ROM: test_no_actors).
+- **Drawing** (display.c draw_actors): each piece a 24x21 sprite (3x3 tiles), drawn in
+  front of the player as on the C64; tiles made when first needed and kept (up to 24
+  (frame, colour, letter) sets: C64 look tiles 1256-1471, v2 from the screen's free room
+  after the masks' 64).
+  - C64 look colours exact: the enemy's own colours get palette line 3's slots 7-13 (the
+    v2 fires', unused in this look), mc0/mc1 slots 2/3 as the player's. (Line 1, the C64's
+    16 colours, has black as slot 0, see-through: black robots came out white.)
+  - v2 look: the palette line with the nearest colours (not slot 0). Godot's v2 enemy
+    extras (bubbles for pickups, the arrival portal, glows, the hit flare) are not done:
+    the v2 look shows the C64's sprites in the picture's colours, with Godot's fireball
+    (fx.c) for their explosions.
+  - White for 3 frames after a hit (as Godot's C64 look; Godot's v2 flares instead).
+  - A pickup's first frame has its item's letter (E, L, P, ...) drawn in ($A01D: the
+    exporter makes the 8 lettered frames, `lettered` in level1.c).
+  - Behind the scenery ($9925): as the player, the scenery's foreground pixels drawn over
+    the pieces in one of the screen's boxes (masks), kept per enemy and looked up again
+    only when it moves to other cells (each look-up costs the 68000 ~1400 cycles).
+- **RAM**: the draft's copy of the walls (768 bytes) gone, cell_row/cell_col (2000 bytes)
+  moved to the cartridge, the actors' tile buffer shares tile_buf. Data ends at 0xFFC1A8.
+- **Speed** (speed.py, idle, v2 look; with enemies / without): screen 0 106/124, 1 108/150,
+  2 123, 3 99/106, 4 102/150, 5 85/90, 6 124, 7 144. Screens 3 and 5 were already short
+  without enemies. To do next: more speed (draw_dirty, the water's sprites, the enemies'
+  logic ~15 lines).
+- Speed lessons: the frame is just over one TV frame on most screens, so a small cost
+  halves speed.py's number. prof.py's line counter was wrong across NTSC's jump ($EA back to
+  $E5): fixed in main.c prof(); prof.py now also shows "actors draw" and "actors tick".
+  A crate with an empty shelf was built from its record every frame (now checked first).
+- Tests: `fx_shots.py --look=c64|v2` forces a look (main.c test_look); `--at=65000` to just
+  play or idle.
+- Also fixed (found by the enemy tests): a somersault off a lift didn't hold the lift
+  ($9A31 state_lifts_flip_start was a TODO in player.c: the player then fell off the
+  shelf on screen 5); doors don't shut on an enemy in the doorway; the boss's end removes
+  the enemies ($A19A; the music stopping and the closing explosions are still to do);
+  tests now start as Godot's: the level start (entrance 0) first, then --entrance.
+- `tools/md/memdiff.py INPUT FRAME [--entrance=N]`: the level's 64 KB memory in Godot (its
+  md switch `--dump-mem=FRAME,PATH`, game.gd) and the ROM after the same frame; shows
+  what differs before the player does. All the random tests above: 0 bytes at frame 1400.

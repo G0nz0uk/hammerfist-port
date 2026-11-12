@@ -2,6 +2,7 @@
 // (level 1 addresses in comments). What is drawn is kept as characters (cell_char /
 // cell_colour) for display.c; changed cells are marked dirty.
 #include "level.h"
+#include "actors.h"
 #include "sound.h"
 #include "status.h"
 #include "player.h"
@@ -13,6 +14,7 @@ u16 state_clock;
 u8 entrance;
 u8 ending;
 static u8 first_door, end_door;           // $99, $9A
+u8 level_first_door(void) { return first_door; }
 static u16 door_clock;
 static u16 lift_clock;                    // $13BA
 #define SPEED_DOORS 5
@@ -171,10 +173,11 @@ void state_get_char(u16 cell, u8 *ch, u8 *col)
         *col = cell_colour[cell];
         return;
     }
-    u16 row = cell / 40 - 5, c = cell % 40;
-    u16 tile = map_tiles[(row / 4) * 10 + c / 4];
-    *ch = level->tile_chars[tile * 16 + (row % 4) * 4 + c % 4];
-    *col = level->tile_colours[tile * 16 + (row % 4) * 4 + c % 4];
+    u16 row = cell_row[cell] - 5, c = cell_col[cell];   // (tables: a division costs ~1000 cycles)
+    u16 tile = map_tiles[(row >> 2) * 10 + (c >> 2)];
+    u16 at = tile * 16 + (row & 3) * 4 + (c & 3);
+    *ch = level->tile_chars[at];
+    *col = level->tile_colours[at];
 }
 
 static void set_char(u16 cell, u8 ch, u8 col)
@@ -184,7 +187,7 @@ static void set_char(u16 cell, u8 ch, u8 col)
     if (cell_over[cell] && cell_char[cell] == ch && cell_colour[cell] == col)
         return;
     if (cell >= 200)
-        tile_over[((cell / 40 - 5) >> 2) * 10 + ((cell % 40) >> 2)] = 1;
+        tile_over[((cell_row[cell] - 5) >> 2) * 10 + (cell_col[cell] >> 2)] = 1;
     cell_over[cell] = 1;
     cell_char[cell] = ch;
     cell_colour[cell] = col;
@@ -406,7 +409,12 @@ static bool doorway_busy(u16 x)
     s16 px1 = (p.x1 - 256) >> 1;
     if (px1 >= x0 && px0 < x1 && p.y1 >= y0 && p.y0 < y1)
         return TRUE;
-    // TODO actors in the doorway
+    for (u16 i = 0; i < MAX_ACTORS; i++)        // (an enemy in the doorway too)
+    {
+        const Actor *a = &actors[i];
+        if (a->used && a->bottom >= y0 && a->top < y1 && a->left < x1 * 2 + 256 && a->right >= x0 * 2 + 256)
+            return TRUE;
+    }
     return FALSE;
 }
 
@@ -777,7 +785,10 @@ void level_enter_screen(u16 n)
 
 static void start_ending(void)
 {
-    // TODO actors go, music stops (Sound), the closing explosions
+    // $A19A: the actors go. TODO: music stops (Sound), the closing explosions
+    for (u16 i = 0; i < MAX_ACTORS; i++)
+        if (actors[i].used)
+            actors[i].state = 0xFF;
     ending = 1;
 }
 
@@ -1066,3 +1077,6 @@ void level_wreck_all(void)
     for (u8 g = 0; g < 8; g++)
         destroy_group(g);
 }
+
+// for actors.c
+void level_add_progress(u8 amount) { add_progress(amount); }

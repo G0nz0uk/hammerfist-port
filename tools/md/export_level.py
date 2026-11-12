@@ -55,6 +55,64 @@ def frame_pixels(frame, fill_slot):
     return grid
 
 
+def level_at(n: int, a: int) -> int:
+    """LevelData.at(): where level 1's address `a` is in level n (routines.json)."""
+    f = ROOT / "game/levels" / f"level{n}" / "routines.json"
+    if n == 1 or not f.exists():
+        return a
+    addr = lambda k: int(str(k).lstrip("$"), 16)            # Memory.addr
+    m = {addr(k): addr(v) for k, v in json.loads(f.read_text()).get("addresses", {}).items()}
+    return m.get(a, a)
+
+
+def frame_words(fr):
+    """A table A/B frame as one 3x3-cell sprite: 72 words, columns first (the sprite's own
+    colour is slot 6, set when shown; mc0 2, mc1 3)."""
+    g = frame_pixels(fr, 6)
+    pic = [[(1 if v == 1 and fr and not fr["multi"] else v) for v in row] for row in g]
+    pic = [[(6 if v == 1 else v) for v in row] for row in pic] + [[0] * 24 for _ in range(3)]
+    words = []
+    for cx in range(3):
+        for cy in range(3):
+            for y in range(8):
+                v = 0
+                for x in range(8):
+                    v = (v << 4) | pic[cy * 8 + y][cx * 8 + x]
+                words.append(v)
+    return words
+
+
+def slots_of(words) -> int:
+    seen = {(w >> (4 * k)) & 15 for w in words for k in range(8)}
+    return (1 if 2 in seen else 0) | (2 if 3 in seen else 0) | (4 if 6 in seen else 0)
+
+
+def lettered(mem: bytes, frame: dict, item: int) -> dict:
+    """actors.gd _lettered ($A01D): a pickup's first frame with its item's letter drawn in:
+    12 rows of the middle byte (and, for item 0, the left byte too) masked ($A2F2) and filled
+    from the letter table ($A29E), starting at $A28C[item]."""
+    at = mem.find(0xBE)
+    while at >= 0:
+        if mem[at + 3] == 0xA0 and mem[at + 4] == 0x10 and mem[at + 5] == 0xB1 and mem[at + 6] == 0x1E                 and mem[at + 7] == 0x3D and mem[at + 10] == 0x1D:
+            break
+        at = mem.find(0xBE, at + 1)
+    word = lambda a: mem[a] | mem[a + 1] << 8
+    start, masks, glyphs = word(at + 1), word(at + 8), word(at + 11)
+    data = bytearray(bytes.fromhex(frame["data"]))
+    x, y = mem[start + item], 0x10
+    while True:
+        while y < 0x32:
+            if y < len(data):
+                data[y] = (data[y] & mem[masks + x]) | mem[glyphs + x]
+            x += 1
+            y += 3
+        if x == 0x0C:
+            x, y = 0x48, 0x0F
+            continue
+        break
+    return {"multi": frame["multi"], "data": data.hex()}
+
+
 def overlay(under, over):
     return [[o if o else u for u, o in zip(ur, orow)] for ur, orow in zip(under, over)]
 
@@ -209,24 +267,30 @@ def main():
         frames = sprites["frames_" + tab]
         L.append(f"static const u32 {p}_frames_{tab}[] = {{")
         for fr in frames:
-            g = frame_pixels(fr, 6)
-            pic = [[(1 if v == 1 and fr and not fr["multi"] else v) for v in row] for row in g]
-            pic = [[(6 if v == 1 else v) for v in row] for row in pic] + [[0] * 24 for _ in range(3)]
-            words = []
-            for cx in range(3):
-                for cy in range(3):
-                    for y in range(8):
-                        v = 0
-                        for x in range(8):
-                            v = (v << 4) | pic[cy * 8 + y][cx * 8 + x]
-                        words.append(v)
+            words = frame_words(fr)
             L.append("    " + ", ".join(f"0x{w:08X}" for w in words) + ",")
         L.append("};")
         L.append(f"static const u8 {p}_frames_{tab}_used[] = {{{', '.join('1' if fr else '0' for fr in frames)}}};")
+        if tab == "a":   # the slots each frame draws with: bit 0 mc0 (2), 1 mc1 (3), 2 its own (6)
+            L.append(f"static const u8 {p}_frames_a_slots[] = {{{', '.join(str(slots_of(frame_words(fr))) for fr in frames)}}};")
 
     # --- the level's tables, found in its code as level_state.gd's _find_tables does ---
     mem = (ROOT / "game/sprites" / name / "memory.bin").read_bytes()
     T = find_tables(mem)
+
+    # a pickup's first frame with each item's letter (actors.gd _lettered): the pickup
+    # animation ($AAF4 in level 1; LevelData.at for the others) -> its first pose's first piece
+    pickup_anim = level_at(n, 0xAAF4)
+    pose = mem[pickup_anim] | mem[pickup_anim + 1] << 8
+    pickup_frame = mem[pose + 1]
+    L.append(f"static const u32 {p}_lettered[] = {{")
+    lslots = []
+    for item in range(8):
+        words = frame_words(lettered(mem, sprites["frames_a"][pickup_frame], item))
+        lslots.append(slots_of(words))
+        L.append("    " + ", ".join(f"0x{w:08X}" for w in words) + ",")
+    L.append("};")
+    L.append(f"static const u8 {p}_lettered_slots[] = {{{', '.join(map(str, lslots))}}};")
 
     # map tiles: chars and colours (tiles.json), and the playfield charsets
     tiles = json.loads((ROOT / "game/levels" / name / "tiles.json").read_text())["tiles"]
@@ -312,6 +376,8 @@ def main():
     L.append(f"    .ovl_flagbase = {t['ovl_flagbase']}, .effect_frames = {p}_effect_frames,")
     L.append(f"    .frames_b = {p}_frames_b, .frames_b_used = {p}_frames_b_used,")
     L.append(f"    .frames_a = {p}_frames_a, .frames_a_used = {p}_frames_a_used,")
+    L.append(f"    .frames_a_slots = {p}_frames_a_slots,")
+    L.append(f"    .lettered = {p}_lettered, .lettered_slots = {p}_lettered_slots, .pickup_frame = {pickup_frame},")
     L.append("    .t = {" + ", ".join(f".{k} = {v}" for k, v in T.items()) + "},")
     L.append(f"    .screens = {len(level['screens'])},")
     L.append(f"    .zones = {p}_zones, .zone_first = {p}_zone_first,")

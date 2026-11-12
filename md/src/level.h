@@ -61,6 +61,10 @@ typedef struct
     const u8 *effect_frames;        // 18: the sparkle's table A frames ($999A)
     const u32 *frames_b, *frames_a; // single sprite frames: 9 tiles (3x3 cells) each
     const u8 *frames_b_used, *frames_a_used;   // 0 = an empty frame
+    const u8 *frames_a_slots;       // the slots each draws with: bit 0 mc0 (2), 1 mc1 (3), 2 its own (6)
+    const u32 *lettered;            // the pickup's first frame with each item's letter (8 x 72)
+    const u8 *lettered_slots;
+    u8 pickup_frame;                // (which table A frame that is)
     Tables t;
 } LevelData;
 
@@ -80,6 +84,7 @@ typedef struct { Wall e[MAX_WALLS]; u16 n; } WallList;
 extern const LevelData *level;
 extern u16 screen;
 extern WallList walls[4];
+extern const u8 cell_row[1000], cell_col[1000];   // a screen cell's row and column (display.c)
 extern u16 walls_version;         // goes up each time the wall lists are made again
 extern u16 state_clock;
 extern u8 entrance;               // $79
@@ -119,6 +124,8 @@ void mem_put(u16 a, u8 v);
 bool level_solid(u8 flags);
 bool level_switch_on(u8 i);
 bool level_behind(s16 hx, s16 y);
+u8 level_first_door(void);
+void level_add_progress(u8 amount);
 const Zone *level_zone_at(s16 px, s16 py, bool doors, bool leave);
 
 // for the player (player.gd's calls into LevelState)

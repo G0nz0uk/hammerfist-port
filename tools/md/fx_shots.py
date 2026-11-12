@@ -1,7 +1,9 @@
 """Screenshots of the ROM's v2 effects: everything on a screen smashed (main.c test_wreck,
 as Godot's --wreck-all), frames saved from just before.
 
-    uv run tools/md/fx_shots.py OUT_DIR [--entrance=0] [--at=30] [--frames=80] [--sheet=29,32,36,42,50,64]
+    uv run tools/md/fx_shots.py OUT_DIR [--entrance=0] [--at=30] [--frames=80] [--sheet=29,32,36,42,50,64] [--look=c64|v2]
+
+(--at=65000: nothing smashed, just play or idle.)
 """
 import argparse
 import sys
@@ -25,6 +27,7 @@ def main():
     ap.add_argument("--sheet", default="29,32,36,42,50,64")
     ap.add_argument("--smash", type=int, default=-1, help="only this breakable (handler arg), hit till it breaks")
     ap.add_argument("--mark", help="x,y[,butt]: game coordinates: a blow (or headbutt) there every 20 frames from --at")
+    ap.add_argument("--look", choices=["c64", "v2"], help="force a look (default: the ROM's, v2)")
     ap.add_argument("--input", type=Path, help="Godot-style input to play instead of idling (then --at=0)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -44,6 +47,8 @@ def main():
         ram.put_word(syms["test_magic"], 0x7E57)
         ram.put(syms["test_entrance"], a.entrance + 1)
         ram.put_word(syms["test_wreck"], a.at)
+        if a.look:
+            ram.put(syms["test_look"], 1 if a.look == "c64" else 2)
         ram.put(syms["test_smash"], a.smash + 1)
         if a.mark:
             mv = a.mark.split(",")

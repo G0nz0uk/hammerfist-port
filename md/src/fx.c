@@ -254,6 +254,12 @@ void fx_shard(s16 x, s16 y, s16 mx, s16 my, u8 line, u8 colour)
     b->age = rnd(12);
 }
 
+// blasts.gd start(): an explosion where `box` is (screen pixels): an enemy dying
+void fx_blast(s16 x0, s16 y0, s16 x1, s16 y1)
+{
+    start(x0, y0, x1, y1);
+}
+
 void fx_flash(s16 x, s16 y)
 {
     add_ball(x, y, FALSE, 0);

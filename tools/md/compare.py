@@ -1,6 +1,9 @@
 """Play the same input in the Godot game and the Mega Drive ROM; compare the player frame by frame.
 
-    uv run tools/md/compare.py INPUT.json [--level=1] [--show=N] [--rom=md/out/rom.bin]
+    uv run tools/md/compare.py INPUT.json [--level=1] [--show=N] [--rom=md/out/rom.bin] [--actors]
+
+--actors: enemies on in both (without it, both play with none: Godot's --no-actors), and
+the four actors compared too (x, y, state, hp, facing, animation, pose), and the energy.
 
 INPUT.json is Godot's --input format: [[frames, joy], ...], joy an active-low $DC00 byte
 (255 idle, 251 left, 247 right, 239 fire, 238 fire+up, 231 fire+right).
@@ -24,6 +27,12 @@ from mdrun import Runner  # noqa: E402
 from capture_screens import GODOT  # noqa: E402
 
 FIELDS = ["x", "y", "pose", "act", "st", "face", "ph", "char", "morph", "dly", "screen"]
+ACTOR_FIELDS = ["x", "y", "state", "hp", "face", "anim", "pose"]
+
+
+def actor_rows(actors):
+    return [None if a is None else {k: (int(a[k], 16) if isinstance(a[k], str) else a[k])
+                                    for k in ACTOR_FIELDS} for a in actors]
 
 
 def joys(script):
@@ -33,14 +42,23 @@ def joys(script):
     return out
 
 
-def godot_trace(script_path: Path, level: int, entrance: int = -1):
+def godot_trace(script_path: Path, level: int, entrance: int = -1, with_actors: bool = False):
     out = Path(tempfile.mkdtemp()) / "trace.json"
     args = [str(GODOT), "--headless", "--path", str(ROOT / "game"), "res://game.tscn", "--",
-            f"--level={level}", f"--input={script_path}", f"--trace={out}", "--no-actors", "--smooth=0"]
+            f"--level={level}", f"--input={script_path}", f"--trace={out}", "--smooth=0"]
+    if not with_actors:
+        args.append("--no-actors")
     if entrance >= 0:
         args.append(f"--entrance={entrance}")
     subprocess.run(args, capture_output=True, check=False)
-    return [{k: r[k] for k in FIELDS} for r in json.loads(out.read_text())]
+    rows = []
+    for r in json.loads(out.read_text()):
+        row = {k: r[k] for k in FIELDS}
+        if with_actors:
+            row["energy"] = list(r["energy"])
+            row["actors"] = actor_rows(r["actors"])
+        rows.append(row)
+    return rows
 
 
 def symbols(rom: Path):
@@ -80,7 +98,7 @@ class Ram:
         self.put(a + 1, v)
 
 
-def rom_trace(rom: Path, frames: list, entrance: int = -1):
+def rom_trace(rom: Path, frames: list, entrance: int = -1, with_actors: bool = False):
     syms = symbols(rom)
     r = Runner(rom)
     ram = Ram(r)
@@ -93,6 +111,7 @@ def rom_trace(rom: Path, frames: list, entrance: int = -1):
         guard += 1
         ram.put_word(magic, 0x7E57)
         ram.put(syms["test_entrance"], entrance + 1)
+        ram.put(syms["test_no_actors"], 0 if with_actors else 1)
         n = ram.word(syms["test_frame"])
         ram.put(syms["test_joy"], frames[n] if n < len(frames) else 0xFF)
         r.run("")
@@ -103,8 +122,21 @@ def rom_trace(rom: Path, frames: list, entrance: int = -1):
             if frame != last + 1:
                 print(f"warning: ROM frame {frame} after {last}")
             last = frame
-            out.append(dict(x=x, y=y, pose=pose, act=act, st=st, face=face, ph=ph, char=ch,
-                            morph=morph, dly=dly, screen=scr))
+            row = dict(x=x, y=y, pose=pose, act=act, st=st, face=face, ph=ph, char=ch,
+                       morph=morph, dly=dly, screen=scr)
+            if with_actors:
+                row["energy"] = [e0, e1]
+                acts = []
+                for i in range(4):
+                    a = bytes(ram.byte(syms["test_actors"] + i * 12 + k) for k in range(12))
+                    if not a[0]:
+                        acts.append(None)
+                        continue
+                    ax = struct.unpack(">h", a[1:3])[0]
+                    acts.append(dict(x=ax, y=a[3], state=a[4], hp=a[5], face=a[6],
+                                     anim=a[7] << 8 | a[8], pose=a[9] << 8 | a[10]))
+                row["actors"] = acts
+            out.append(row)
     if not out:
         sys.exit("ROM test mode not answering")
     return out
@@ -118,6 +150,7 @@ def main():
     ap.add_argument("--level", type=int, default=1)
     ap.add_argument("--rom", type=Path, default=ROOT / "md/out/rom.bin")
     ap.add_argument("--show", type=int, default=6)
+    ap.add_argument("--actors", action="store_true", help="enemies on; compare them too")
     a = ap.parse_args()
     if a.random:
         import random
@@ -134,8 +167,8 @@ def main():
     a.input = a.input.resolve()            # Godot reads it from its own folder
     script = json.loads(a.input.read_text())
     frames = joys(script)
-    g = godot_trace(a.input, a.level, a.entrance)
-    m = rom_trace(a.rom, frames, a.entrance)
+    g = godot_trace(a.input, a.level, a.entrance, a.actors)
+    m = rom_trace(a.rom, frames, a.entrance, a.actors)
     n = min(len(g), len(m))
     bad = [i for i in range(n) if g[i] != m[i]]
     print(f"Godot {len(g)} frames, ROM {len(m)} frames, compared {n}")
@@ -144,7 +177,7 @@ def main():
         return
     print(f"{len(bad)} frames differ; first at {bad[0]}")
     for i in range(max(0, bad[0] - 2), min(n, bad[0] + a.show)):
-        diff = {k: (g[i][k], m[i][k]) for k in FIELDS if g[i][k] != m[i][k]}
+        diff = {k: (g[i][k], m[i][k]) for k in g[i] if g[i][k] != m[i][k]}
         print(i, "joy", frames[i] if i < len(frames) else "-", "godot", g[i], "\n    diff", diff)
 
 

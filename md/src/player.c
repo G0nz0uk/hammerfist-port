@@ -7,6 +7,7 @@
 #include "rng.h"
 #include "sound.h"
 #include "status.h"
+#include "actors.h"
 
 Player player;
 bool unlimited_energy;
@@ -125,7 +126,6 @@ static void add_score(s16 points)
 static u16 rnd(void) { return rng_randi(); }
 
 // TODO when ported: sound, enemies
-static bool actors_player_attack(Rect b, u8 damage) { (void)b; (void)damage; return FALSE; }
 static void show_effect(u8 kind, s16 ex, s16 ey);
 static void charge(void);
 
@@ -621,7 +621,7 @@ static void start_flip(u8 first_step)
     hist_x[0] = player.x;
     hist_y[0] = player.y;
     hist_n = 1;
-    // TODO lifts: state.lifts_flip_start() ($9A31)
+    state_lifts_flip_start();                    // $9A31
 }
 
 static void run_action(void)
@@ -1116,9 +1116,50 @@ static void harmful_wall(u8 side)
 }
 
 // $A564 (TODO: enemies)
+// $A564: is the player's body touching an enemy?
 static bool touch_enemy(void)
 {
+    if (actors_player_contact(probe_box(probe)))
+    {
+        player.hit_dir = (rnd() & 2) | (actors_last_hit_from_left ? 1 : 0);
+        player.hit_steps = 2;
+        sound_effect(SFX_KNOCKED);
+        add_score(-10);                 // $17B0
+        return TRUE;
+    }
     return FALSE;
+}
+
+// hit by an enemy's attack ($A485, $B1B6)
+void player_knocked(u8 direction, u8 damage)
+{
+    sound_effect(SFX_KNOCKED);
+    player.hit_dir = direction;
+    player.hit_steps = 2;
+    hurt(damage);
+    add_score(-10);
+}
+
+// a pickup collected
+void player_collect(u8 item, s16 points)
+{
+    Player *p = &player;
+    add_score(points);
+    sound_effect(item == 0 ? SFX_DRAIN : SFX_COLLECT);
+    u8 *me = &p->energy[p->character], *other = &p->energy[p->character ^ 1];
+    switch (item)
+    {
+    case 0: hurt(0x14); break;
+    case 1: *me = *me + 6 < 0xE0 ? *me + 6 : 0xE0; break;
+    case 2: *other = *other + 6 < 0xE0 ? *other + 6 : 0xE0; break;
+    case 3:
+        *me = *me + 6 < 0xE0 ? *me + 6 : 0xE0;
+        *other = *other + 6 < 0xE0 ? *other + 6 : 0xE0;
+        break;
+    case 4: *me = *me + 18 < 0xE0 ? *me + 18 : 0xE0; break;
+    case 5: p->ammo = p->ammo + 6 < 99 ? p->ammo + 6 : 99; break;
+    case 6: p->power = p->power + 10 < 99 ? p->power + 10 : 99; break;
+    }
 }
 
 // $9724
