@@ -66,7 +66,9 @@ extern bool unlimited_energy;
 
 void player_init(void);
 void player_tick(u8 input);
-void player_stand_to_die(void);     // $8A57: still, in the first walk pose
+void player_stand_to_die(void);
+void player_scorched(u8 direction, u8 damage);   // level 3's jets
+void player_force_morph(void);      // level 3: Metalisis made to change into Hammerfist     // $8A57: still, in the first walk pose
 // called (inside player_tick, as Godot's exit_zone signal) when the player leaves by an
 // exit zone or a door: the entrance to go to
 extern void (*player_on_exit)(u8 entrance);

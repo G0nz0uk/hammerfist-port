@@ -802,6 +802,7 @@ void level_start(const LevelData *data, const u8 *memory)
     state_clock = 0;
     door_clock = 0;
     ending = 0;
+    level_final = 0;
     for (u16 i = 0; i < 0x70; i++)
         mem_put(0x0100 + i, 0);              // destroyed groups
     for (u16 i = 0; i < 0x20; i++)
@@ -837,6 +838,148 @@ void level_start(const LevelData *data, const u8 *memory)
         mem_put(0x0194 + i, 0);              // progress counters
 }
 
+// Level 3's $79F8: arriving by some entrances, a lift is waiting there for the player
+// (table $7A3A: entrance, direction, position, lift entry)
+static void lifts_at_entrance(void)
+{
+    for (u16 x = 0; x < 0x28; x += 5)
+    {
+        u16 e = 0x7A3A + x;
+        if (entrance != mem_byte(e))
+            continue;
+        u16 lift = mem_word(e + 3);
+        mem_put(lift + 7, mem_byte(e + 1));
+        mem_put(lift + 6, mem_byte(e + 2));
+        mem_put(mem_word(lift + 10) + 1, (mem_byte(e + 2) * 4 + 0x3A) & 0xFF);
+    }
+}
+
+// $B170: a jet whose tile animation has just fired (its group's low bits) burns a player
+// standing under it (table $B1B6: group, then half-x from and to), throwing them away from
+// its middle
+static void jet(u16 x)
+{
+    u8 g = mem_byte(0xB1B6 + x);
+    if ((group(g) & 0x1F) == 0)
+        return;
+    set_group(g, group(g) & 0xE0);
+    u8 lo = mem_byte(0xB1BA + x), hi = mem_byte(0xB1BE + x);
+    u8 px = ((player.x - 256) >> 1) & 0xFF;
+    if (px < lo || px >= hi || player.hit_steps)
+        return;
+    player_scorched(((lo + hi) >> 1) < px ? 1 : 0, 8);
+}
+
+// $7AC9: screen 7's jets (table $7B11: group, half-x from, to, and the line the player
+// must be above); crouching ducks them; Metalisis is changed into Hammerfist
+static void jet_screen7(u16 x)
+{
+    u8 g = mem_byte(0x7B11 + x);
+    if ((group(g) & 0x1F) == 0)
+        return;
+    set_group(g, group(g) & 0xE0);
+    u8 px = ((player.x - 256) >> 1) & 0xFF;
+    if (px < mem_byte(0x7B15 + x) || px >= mem_byte(0x7B19 + x))
+        return;
+    if (player.y >= mem_byte(0x7B1D + x) || player.hit_steps || player.action == ACT_CROUCH)
+        return;
+    player_scorched((player.hit_dir ^ 1) & 1, 8);
+    if (player.character == METALISIS)
+        player_force_morph();
+}
+
+static void level3_update(void)
+{
+    switch (level->screen_info[screen].on_update)
+    {
+    case 0x7A72:
+        jet(0);
+        break;
+    case 0x7A77:
+        jet(1);
+        jet(2);
+        break;
+    case 0x7A81:
+        jet(3);
+        break;
+    case 0x7A86:
+    {
+        // screen 7: lift 6 is held at its top while group 0 stands; lifts 7 and 8 reach
+        // higher as switches $20, $21 and $1F come on
+        u16 l6 = level->t.lifts + 6 * 0x11;
+        if (group(0) & 0xE0)
+        {
+            mem_put(l6 + 7, 0x81);
+            mem_put(l6 + 2, mem_byte(l6 + 1));
+        }
+        else
+            mem_put(l6 + 2, 0x2C);
+        mem_put(level->t.lifts + 7 * 0x11 + 1, level_switch_on(0x20) ? 0x12 : 0x22);
+        u8 top = 0x2A;
+        if (level_switch_on(0x21))
+            top = level_switch_on(0x1F) ? 0x04 : 0x1A;
+        mem_put(level->t.lifts + 8 * 0x11 + 1, top);
+        for (s16 x = 3; x >= 0; x--)
+            jet_screen7(x);
+        break;
+    }
+    }
+}
+
+// level 4: screen 3's lift, the end
+
+static void start_ending(void);
+static void level4_update(void)
+{
+    switch (level->screen_info[screen].on_update)
+    {
+    case 0x7D0E:
+        // screen 3: left of $226 the lift waits at the top for a player above line $78,
+        // at the bottom otherwise
+        if (player.x < 0x226)
+        {
+            u16 l = level->t.lifts;
+            bool up = player.y < 0x78;
+            u8 pos = mem_byte(l + (up ? 1 : 2));
+            mem_put(l + 7, up ? 0x81 : 0x80);
+            if (mem_byte(l + 6) != pos)
+            {
+                mem_put(l + 6, pos);
+                u8 y = (pos * 4 + 0x3A) & 0xFF;
+                mem_put(0x6EE2, y);
+                mem_put(0x6E22, y);
+                level_refresh_walls();
+            }
+        }
+        break;
+    case 0x7D3F:
+        // screen 7: the four switches $23-$26 together set $28; switch $27 finishes the
+        // boss ($A158), and then the energy machine takes the player away
+        if (level_switch_on(0x23) && level_switch_on(0x24) && level_switch_on(0x25) && level_switch_on(0x26))
+            mem_put(0x1228, 0xFF);
+        if (level_switch_on(0x27) && ending == 0)
+        {
+            start_ending();
+            mem_put(0x7301, 0x40);
+            level_refresh_walls();
+        }
+        // the closing explosions start over until the player is at the energy machine;
+        // there the game is won ($13DD) and the explosions run out
+        if (ending >= 0x10 && level_final == 0)
+        {
+            if (player.charging)
+                level_final = 1;
+            else
+                ending = 1;
+        }
+        break;
+    }
+    if (level_final)
+        // $887C: the player stands still at the machine while the explosions run out
+        // (then main.c: Hammerfist and Metalisis part, $A0DD, and the closing text)
+        player.visible = ((state_clock >> 2) & 1) == 0;
+}
+
 static void on_enter(void)
 {
     const ScreenInfo *s = &level->screen_info[screen];
@@ -864,8 +1007,24 @@ static void on_enter(void)
         }
         return;
     }
+    if (level->number == 3)
+    {
+        if (s->on_enter == 0x7A62)
+        {
+            if (mem_byte(0x013D) == 0)
+                door_state_rw(0, door_state_rw(0, -1) & 0xDF);
+        }
+        else if (s->on_enter == 0x79F3)
+        {
+            mem_put(level->t.lifts + 6 * 0x11 + 2, 0x2C);
+            lifts_at_entrance();
+        }
+        else if (s->on_enter == 0x79F8)
+            lifts_at_entrance();
+        return;
+    }
     if (level->number != 1)
-        return;                               // TODO levels 3-4
+        return;
     if (s->on_enter == 0x7F40)
     {
         if ((mem_byte(0x0140) & mem_byte(0x0141)) == 0)
@@ -919,6 +1078,7 @@ void level_start_ending(void) { if (!ending) start_ending(); }   // (tests)
 // $8852: the last explosion has gone off, or ($AFF5) the player left by an exit while the
 // level was ending (main.c then shows the level's end)
 bool level_over;                  // $13DB / $3E
+u8 level_final;                   // level 4's $13DD: the game is won, the player beams away
 void level_finish(void)
 {
     level_over = TRUE;
@@ -934,8 +1094,18 @@ static void on_update(void)
             start_ending();
         return;
     }
+    if (level->number == 3)
+    {
+        level3_update();
+        return;
+    }
+    if (level->number == 4)
+    {
+        level4_update();
+        return;
+    }
     if (level->number != 1)
-        return;                               // TODO levels 3-4
+        return;
     s16 hx = (player.x - 256) >> 1;
     bool busy = player.action == ACT_ENTER || player.action == ACT_LEAVE;
     switch (level->screen_info[screen].on_update)

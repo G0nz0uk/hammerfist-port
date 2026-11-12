@@ -334,7 +334,7 @@ int main(bool hard)
             // the level's end screen: only it and the status bar run
             // then the next level (Godot: a fresh start there; after the last, or GAME OVER:
             // the high scores and the title, not ported yet: level 1 again)
-            if (ending_tick())
+            if (ending_tick(test_magic == 0x7E57 ? test_joy : joystick(pad)))
                 levels_restart(ending_game_over() ? 1 : level->number + 1);
             status_tick();
             test_record();

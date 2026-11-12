@@ -60,6 +60,17 @@ static u16 find_lines(bool game_over)
     return 0;
 }
 
+// $A0DD / $A109 (the game's last level): first the player sprite shows Hammerfist and
+// Metalisis by turns, 4 frames each, standing apart (so both are seen), on the screen as
+// it is; after 200 frames the title tune would play (not in the ROM yet: the game tune
+// goes on), and they stay until fire is pressed ($4D bit 4: a press, not a held button)
+static const s16 PART_X[2] = {0x135, 0x221};      // $A12B / $A12D
+#define PART_Y 0x71                               // $A12F
+static const u8 PART_POSE[2] = {0x36, 0x15};      // $A131
+#define PART_FRAMES 200                           // $13DD = $C8
+static s16 parting = -1;                          // -1: not parting
+static bool fire_down;
+
 void ending_start(bool game_over)
 {
     if (ending_on)
@@ -70,20 +81,57 @@ void ending_start(bool game_over)
     clock = 0;
     hold = 0;
     in_line = FALSE;
+    parting = -1;
+    bool last = !game_over && level->number == 4;
     if (!game_over)
     {
         sound_forced_music = TRUE;            // $13B3 | 1
-        sound_music(1);                       // $8740: tune 3, the end of a level
+        sound_music(last ? 0 : 1);            // $8740: tune 3, the end of a level (the game's last: 2)
         player_add_score(1000);               // $178F
+    }
+    if (last)
+    {
+        parting = 0;
+        display_hide_actors = TRUE;
+        player.shot_y = 0;
+        player.visible = TRUE;
+        return;
     }
     display_end_begin();
 }
 
 bool ending_game_over(void) { return over; }
 
-bool ending_tick(void)
+static void parting_tick(bool fire)
+{
+    u16 i = (clock >> 2) & 1;
+    player.x = PART_X[i];
+    player.y = PART_Y;
+    player.pose = PART_POSE[i];
+    player.visible = TRUE;
+    parting++;
+    if (parting == PART_FRAMES)
+        fire_down = fire;                     // ($8785: the title tune)
+    else if (parting > PART_FRAMES)
+    {
+        if (fire && !fire_down)
+        {
+            parting = -1;
+            display_hide_actors = FALSE;
+            display_end_begin();
+        }
+        fire_down = fire;
+    }
+}
+
+bool ending_tick(u8 joy)
 {
     clock++;
+    if (parting >= 0)
+    {
+        parting_tick(!(joy & 0x10));
+        return FALSE;
+    }
     const u8 *b = level_image();
     if (at)
     {

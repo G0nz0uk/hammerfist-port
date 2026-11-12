@@ -16,6 +16,7 @@ void display_check_plane(void);     // test: counts plane entries in VRAM unlike
 void display_status_base(void);     // the status bar as the captured pictures show it
 void display_player_show(void);     // a pose shown (v2: glide, in-betweens)
 void display_effect(u8 kind, s16 ex, s16 ey);
+extern bool display_hide_actors;    // (the game's end: no enemies drawn)
 extern bool display_end;            // the level's end screen: the play area cleared, no sprites
 void display_end_begin(void);
 void display_end_char(u16 cell, u8 code, u8 colour);   // a closing line's character (screen cell)   // something struck or broken (v2: a blast)

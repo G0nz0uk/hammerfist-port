@@ -1245,8 +1245,11 @@ static u16 actor_masks(u16 n, u16 i, s16 x0, s16 y0, s16 x1, s16 y1, u16 *budget
 
 extern void prof(u16 k);
 #define PROF(k) prof(k)
+bool display_hide_actors;                 // the game's end: Hammerfist and Metalisis alone
 static u16 draw_actors(u16 n, u16 max)
 {
+    if (display_hide_actors)
+        return n;
     u16 budget = 3;                              // (masks made a frame, all the actors together)
     for (u16 o = 0; o < actor_order_n; o++)
     {

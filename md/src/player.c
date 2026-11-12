@@ -253,6 +253,21 @@ static void update(u8 input)
     if (!quick && (u16)(clock - last_update) < p->delay)
         return;
     p->joy = input;
+    if (p->riding && level->number == 4)
+    {
+        // level 4's $8882: the player rises from below the ground, 2 lines every 4 frames,
+        // until above line $C6; then play starts
+        p->hold = TRUE;
+        if (p->y >= 0xC6)
+        {
+            p->y -= 2;
+            show(p->pose, 4);
+            return;
+        }
+        p->riding = FALSE;
+        p->hold = FALSE;
+        p->delay = 4;
+    }
     if (p->riding)
     {
         // $8879 / $88FB: hidden, flickering between the two characters, until the first press
@@ -1161,6 +1176,30 @@ void player_collect(u8 item, s16 points)
     case 5: p->ammo = p->ammo + 6 < 99 ? p->ammo + 6 : 99; break;
     case 6: p->power = p->power + 10 < 99 ? p->power + 10 : 99; break;
     }
+}
+
+// level 3's jets ($B170, $7AC9): burnt, thrown away from the jet
+void player_scorched(u8 direction, u8 damage)
+{
+    sound_effect(SFX_KNOCKED);
+    player.hit_dir = direction;
+    player.hit_steps = 2;
+    hurt(damage);
+}
+
+// level 3's $88A8: Metalisis is made to change into Hammerfist (if he has the energy)
+void player_force_morph(void)
+{
+    Player *p = &player;
+    if (p->morph)
+        return;
+    if (p->energy[p->character ^ 1] >= 0x21)
+    {
+        p->morph = 6;
+        p->hold = TRUE;
+        sound_effect(SFX_MORPH);
+    }
+    p->edges &= ~J_UP;
 }
 
 // $9724

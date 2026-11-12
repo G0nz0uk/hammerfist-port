@@ -25,7 +25,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).parent))
-from capture_screens import GODOT  # noqa: E402
+from capture_screens import park, GODOT  # noqa: E402
 from capture_v2_tiles import START, lines_of, shrink  # noqa: E402
 from to_md_image import dist, md  # noqa: E402
 
@@ -68,7 +68,7 @@ def main():
         log = tmp / "log.json"
         shots = tmp / "shots"
         subprocess.run([str(GODOT), "--path", str(ROOT / "game"), "res://game.tscn", "--",
-                        f"--level={n}", f"--screen={s}", "--smooth=1", "--crt=0", "--no-actors", "--md-capture",
+                        f"--level={n}", f"--screen={s}", park(n, s), "--smooth=1", "--crt=0", "--no-actors", "--md-capture",
                         f"--input={inp}", f"--shots={shots}", "--shot-every=1", f"--map-log={log}"],
                        capture_output=True, check=False)
         by_frame = {e["f"]: e["tiles"] for e in json.loads(log.read_text()) if e["screen"] == s}

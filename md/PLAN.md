@@ -515,3 +515,32 @@ Mega Drive's own sound chips (FM + PSG) later (frees ~1.7 MB of samples).
 - Not yet on level 2: Godot's v2 extras for its enemies (sea life drawn its own way,
   divers, people), like level 1's.
 - Tests: `test_level` (main.c; compare.py `--level=N`, fx_shots.py `--level=N`).
+
+### 2026-11-12 (late night): levels 3 and 4: the whole game (owner to check)
+- **Levels 3 and 4** exported and captured like levels 1-2 (about 0.9 MB each; the ROM is
+  now 8 MB: levels 2-4 past the first 4 MB, banks 8-10, 11-13, 14-16).
+- **Their own code**, from Godot: level 3's enemies (switch-gated ones, things appearing
+  above the player, crates from its shelves, fallers), its jets (burn a player under them;
+  screen 7's: crouch to duck, Metalisis made to change), lifts waiting at entrances, screen
+  7's lifts held and raised by switches; level 4's dropper and what it drops, the beast on
+  screen 0, the player rising from the ground at the start, screen 3's lift, the boss
+  (switch $27) and the energy machine that takes the player away ($13DD).
+- **The game's end** (level 4, Godot's game.gd `_parting_tick`): after the explosions,
+  Hammerfist and Metalisis shown by turns, apart, until fire is pressed after 200 frames,
+  then the closing text; then (no high scores yet) level 1. The title tune that should play
+  there is not in the ROM (its samples would need 1.5 MB+): it comes with the FM music.
+- **Capture fix**: Godot's `--screen` left the hidden player where level 1's start puts him,
+  which on level 3's screen 1 is past the edge: Godot went back to screen 0 and the capture
+  failed. New Godot switch `--md-park=X,Y` (game.gd) moves him to a place off every edge
+  and exit (capture_screens.py `park`, used by all the capture tools) and hides him (level
+  4 shows him rising at the start: he was baked into its pictures; level 4 recaptured).
+- Checked: compare.py "same" on levels 3 and 4 (with and without enemies from the start;
+  with enemies from entrances 6, 15, 22, 34 of level 3 and 5, 11, 16, 25 of level 4);
+  screenshots of every screen.
+- **Owner to look at**: in level 3's dark caves (screens 2 and 4) Godot's v2 shows very dim
+  rock in the dark; turned into the Mega Drive's colours those near-blacks become black.
+  A dark brown could be kept in the palette for them: owner's choice.
+- **Owner's report for tomorrow** (screenshot, 2026-11-12 night): level 1 screen 3 (the
+  plant monster) shows big black blocks in the scenery (under the plant, the floor on the
+  left). To reproduce: likely cells drawn black for lack of VRAM (display.c
+  test_cache_full) or the smashed plant's tiles.

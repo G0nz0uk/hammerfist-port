@@ -20,12 +20,27 @@ GODOT = Path.home() / ("AppData/Local/Microsoft/WinGet/Packages/GodotEngine.Godo
 FRAMES = 120  # past the fade-in
 
 
+def park(level: int, screen: int) -> str:
+    """Godot's --md-park=X,Y for this screen: a place for the hidden player off every edge and
+    exit zone (Godot's --screen alone leaves him where the level start put him: on some
+    screens that is an exit, and the capture showed another screen)."""
+    lj = json.loads((ROOT / "game/levels" / f"level{level}" / "level.json").read_text())
+    zones = lj["screens"][screen]["zones"]
+    for y in (100, 140, 70, 170, 60):
+        for hx in range(80, 150, 6):
+            for h in (hx, 160 - hx):
+                if not any(z["x"][0] - 8 <= h <= z["x"][1] + 8 and z["y"][0] - 30 <= y <= z["y"][1] + 30
+                           for z in zones):
+                    return f"--md-park={256 + 2 * h},{y}"
+    return f"--md-park=416,{100}"
+
+
 def capture(level: int, screen: int, v2: bool, actors: bool, glow: bool = True) -> Image.Image:
     tmp = Path(tempfile.mkdtemp())
     inp = tmp / "in.json"
     inp.write_text(json.dumps([[FRAMES + 1, 255]]))
     args = [str(GODOT), "--path", str(ROOT / "game"), "res://game.tscn", "--",
-            f"--level={level}", f"--screen={screen}", f"--smooth={1 if v2 else 0}", "--crt=0",
+            f"--level={level}", f"--screen={screen}", park(level, screen), f"--smooth={1 if v2 else 0}", "--crt=0",
             f"--input={inp}", f"--shots={tmp / 'shots'}", f"--shot-every={FRAMES}"]
     if not actors:
         args.append("--no-actors")

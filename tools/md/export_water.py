@@ -23,7 +23,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).parent))
-from capture_screens import GODOT  # noqa: E402
+from capture_screens import park, GODOT  # noqa: E402
 from capture_v2_tiles import lines_of  # noqa: E402
 from capture_wrecks import d2  # noqa: E402
 
@@ -46,7 +46,7 @@ def mask_cells(level, screen, tmp):
     inp.write_text(json.dumps([[40, 255]]))
     path = tmp / f"mask{screen}.png"
     subprocess.run([str(GODOT), "--path", str(ROOT / "game"), "res://game.tscn", "--",
-                    f"--level={level}", f"--screen={screen}", "--smooth=1", "--no-actors",
+                    f"--level={level}", f"--screen={screen}", park(level, screen), "--smooth=1", "--no-actors",
                     f"--input={inp}", f"--water-mask={path}"], capture_output=True, check=False)
     im = Image.open(path).convert("RGBA")
     px = im.load()

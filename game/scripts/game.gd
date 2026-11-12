@@ -370,6 +370,14 @@ func _parse_test_args() -> void:
 				actors.enabled = false
 			"no-glow":                         # md: capture v2 scenery without its lamps' glow
 				lights._glow.visible = false
+			"md-park":                         # md: --md-park=X,Y (after --screen): the hidden
+				# player moved off every edge and exit zone, so the screen stays (capture tools;
+				# level 3 screen 1: he left at once from where the level start put him)
+				var pv: PackedStringArray = kv[1].split(",")
+				player.x = int(pv[0])
+				player.y = int(pv[1])
+				player.position = Vector2(player.x - 280, player.y - 51)
+				player.visible = false         # (level 4's start shows him rising: not in the shots)
 			"md-capture":                      # md: arcs only rub out the C64's (no bolts,
 				Arcs.md_capture = true         # pulses, flash or glow: the ROM draws its own)
 			"water-mask":                      # md: save the water mask (Water._apply)

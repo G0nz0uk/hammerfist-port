@@ -33,7 +33,7 @@ typedef struct
 } LevelSet;
 
 extern const LevelSet *lv;                  // the current level's
-#define LEVEL_COUNT 2                       // (ported so far)
+#define LEVEL_COUNT 4
 void levels_select(u16 n);                  // level n (1-4): its banks mapped, lv set
 u16 levels_mapped(void);                    // which level's data the window shows (0: none)
 void levels_restart(u16 n);                 // start the game again at level n (a hard reset)

@@ -290,7 +290,7 @@ void actors_enter_screen(u16 n)                         // $A0F3
 }
 
 static bool run_init(Actor *a);
-static s8 level2_init(Actor *a);
+static s8 level2_init(Actor *a), level3_init(Actor *a), level4_init(Actor *a);
 typedef struct { bool ok, place, must; u8 vx, vy; } SpeedSetup;
 static SpeedSetup speed_setup(u16 r);
 static s16 player_column(void);
@@ -555,21 +555,25 @@ static s16 player_column(void)
     return hx >> 4;
 }
 
-// $875F: a crate drops from the shelf above column `col` if that shelf still has one
-static bool shelf_full(s16 col)
+// $875F: a crate drops from the shelf above column `col` if that shelf still has one.
+// `shelves` / `xs`: per column, the shelf's offset in the lift table and the x (level 1
+// $8792 / $879A; level 3 its own)
+static bool shelf_full_at(s16 col, u16 shelves)
 {
-    return col >= 0 && mem_byte(level->t.lifts + mem_byte(0x8792 + col)) >= 0x1C;
+    return col >= 0 && mem_byte(level->t.lifts + mem_byte(shelves + col)) >= 0x1C;
 }
+static bool shelf_full(s16 col) { return shelf_full_at(col, 0x8792); }
 
-static bool crate_init(Actor *a, s16 col)
+static bool crate_init_at(Actor *a, s16 col, u16 shelves, u16 xs)
 {
-    if (!shelf_full(col))
+    if (!shelf_full_at(col, shelves))
         return FALSE;
     a->y = (rnd8() & 0x0F) + 0x36;
-    a->x = mem_byte(0x879A + col) + 0x37 + 256;
+    a->x = mem_byte(xs + col) + 0x37 + 256;
     update_box(a);
     return TRUE;
 }
+static bool crate_init(Actor *a, s16 col) { return crate_init_at(a, col, 0x8792, 0x879A); }
 
 // $97C2: now and then the actor in the screen's first slot throws something
 static bool thrown_init(Actor *a)
@@ -624,12 +628,10 @@ static bool run_init(Actor *a)
             return FALSE;
         return speed(a, sp.vx, sp.vy);
     }
-    if (level->number == 2)
-    {
-        s8 own = level2_init(a);
-        if (own >= 0)
-            return own == 1;
-    }
+    s8 own = level->number == 2 ? level2_init(a) : level->number == 3 ? level3_init(a)
+           : level->number == 4 ? level4_init(a) : -1;
+    if (own >= 0)
+        return own == 1;
     switch (l1_routine(a->init_routine))
     {
     case 0x7E50:
@@ -1140,6 +1142,164 @@ static bool level2_ai(Actor *a)
     return TRUE;
 }
 
+// --- level 3's own routines (level 3 addresses; actors.gd _level3_init / _level3_ai) ---
+
+// $9EBF (level 3) / $A236 (level 4): appear at the top, straight above the player
+static bool above_player(Actor *a)
+{
+    a->x = player.x;
+    a->y = 0x30;
+    update_box(a);
+    return TRUE;
+}
+
+static s8 level3_init(Actor *a)
+{
+    bool ok = FALSE;
+    switch (a->init_routine)
+    {
+    case 0x91B8:
+        ok = level_switch_on(0x04) && setup_speed(a, 0x9198);
+        break;
+    case 0x91C2:
+        ok = !level_switch_on(0x0C) && setup_speed(a, 0x9198);
+        break;
+    case 0x91CC:
+        ok = level_switch_on(0x18) && setup_speed(a, 0x9198);
+        break;
+    case 0x9EBF:
+        ok = above_player(a);
+        break;
+    case 0x9CBD:
+        // once any of groups 3-9's tiles on screen 5 is destroyed ($013C-$0142)
+        for (u16 i = 0x3C; i < 0x43; i++)
+            if (mem_byte(0x0100 + i))
+            {
+                ok = above_player(a);
+                break;
+            }
+        break;
+    case 0x83DE:
+        ok = crate_init_at(a, rnd8() & 3, 0x842F, 0x8433);
+        break;
+    case 0x8414:
+        if (level_switch_on(0x1F))
+        {
+            a->x = 0x21C;
+            a->y = 0x48;
+            update_box(a);
+            ok = TRUE;
+        }
+        break;
+    case 0x9EEC:
+        ok = place(a) && level_switch_on(0x10) && speed(a, 3, 2);
+        break;
+    default:
+        return -1;
+    }
+    return ok ? 1 : 0;
+}
+
+static bool level3_ai(Actor *a)
+{
+    switch (a->ai_routine)
+    {
+    case 0x9E4B:
+        faller(a, a->y < 0x5A ? 2 : 8);
+        break;
+    case 0x9E5F:
+        faller(a, 4);
+        break;
+    default:
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// --- level 4's own routines (level 4 addresses; actors.gd _level4_init / _level4_ai) ---
+
+#define L4_DROP 0x13CD          // x lo, x hi, y: where the dropper let go (y 0: nothing)
+
+static s8 level4_init(Actor *a)
+{
+    bool ok = FALSE;
+    switch (a->init_routine)
+    {
+    case 0x853E:
+        // what the dropper ($86E2) let go of follows its path from there
+        if (mem_byte(L4_DROP + 2) && path_init(a))
+        {
+            a->x = mem_word(L4_DROP);
+            a->y = mem_byte(L4_DROP + 2);
+            update_box(a);
+            mem_put(L4_DROP + 2, 0);
+            ok = TRUE;
+        }
+        break;
+    case 0x879B:
+        ok = level_switch_on(0x07) && above_player(a);
+        break;
+    default:
+        return -1;
+    }
+    return ok ? 1 : 0;
+}
+
+static bool level4_ai(Actor *a)
+{
+    switch (a->ai_routine)
+    {
+    case 0x7EB1:
+        chase(a);
+        break;
+    case 0x86E2:
+        // the dropper: within 8 pixels of the player it lets go ($853E picks it up)
+        if (animate(a) != 0)
+        {
+            if (abs(a->x - player.x) < 8)
+            {
+                mem_put(L4_DROP, a->x & 0xFF);
+                mem_put(L4_DROP + 1, a->x >> 8);
+                mem_put(L4_DROP + 2, a->y);
+            }
+            else
+                mem_put(L4_DROP + 2, 0);
+            move(a);
+        }
+        draw_actor(a);
+        break;
+    case 0xA1D6:
+        faller(a, 4);
+        break;
+    case 0xA24A:
+        // screen 0's beast: unhurtable while it is right of the player; it comes at the
+        // player, and backs off while they change character
+        if (a->x >= player.x)
+            a->hp = 0xFE;
+        if (animate(a) != 0)
+        {
+            if (player.morph)
+            {
+                a->vx = 2;
+                a->facing = 1;
+                a->anim = 0x7BCE;
+            }
+            else
+            {
+                a->vx = -2;
+                a->facing = 0;
+                a->anim = 0x7BC5;
+            }
+            move(a);
+        }
+        draw_actor(a);
+        break;
+    default:
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static void run_ai(Actor *a)
 {
     if (a->ai_routine == AT(0x7DE1))
@@ -1147,7 +1307,8 @@ static void run_ai(Actor *a)
         chase(a);                               // (the spark spawners' body on its own: level 2)
         return;
     }
-    if (level->number == 2 && level2_ai(a))
+    if ((level->number == 2 && level2_ai(a)) || (level->number == 3 && level3_ai(a))
+        || (level->number == 4 && level4_ai(a)))
         return;
     switch (l1_routine(a->ai_routine))
     {

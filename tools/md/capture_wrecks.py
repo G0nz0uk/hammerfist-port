@@ -28,7 +28,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).parent))
-from capture_screens import GODOT  # noqa: E402
+from capture_screens import park, GODOT  # noqa: E402
 from capture_v2_tiles import lines_of, quantise_cell, shrink  # noqa: E402
 
 FRAME = 120
@@ -144,7 +144,7 @@ def shot(level, screen, extra, tmp: Path, frames=FRAME + 2):
     inp.write_text(json.dumps([[frames, 255]]))
     out = tmp / ("shots" + "_".join(extra).replace("=", "").replace("-", ""))
     subprocess.run([str(GODOT), "--path", str(ROOT / "game"), "res://game.tscn", "--",
-                    f"--level={level}", f"--screen={screen}", "--smooth=1", "--crt=0", "--no-actors",
+                    f"--level={level}", f"--screen={screen}", park(level, screen), "--smooth=1", "--crt=0", "--no-actors",
                     "--md-capture", f"--input={inp}", f"--shots={out}", "--shot-every=1", *extra],
                    capture_output=True, check=False)
     return shrink(Image.open(out / f"f{FRAME:04d}.png"))

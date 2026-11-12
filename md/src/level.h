@@ -99,6 +99,7 @@ extern u16 walls_version;         // goes up each time the wall lists are made a
 extern u16 state_clock;
 extern u8 entrance;               // $79
 extern u8 ending;                 // $13DC: the level's closing explosions so far (0: not ending)
+extern u8 level_final;            // level 4's $13DD: the game is won
 extern bool level_over;           // $13DB: on to the level's end screen
 void level_finish(void);
 u16 AT(u16 a);                    // level 1's address a in this level
