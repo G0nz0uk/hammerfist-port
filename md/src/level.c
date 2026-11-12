@@ -29,27 +29,27 @@ bool screen_new;
 // --- the level's 64 KB memory image ---
 // The image is in ROM. The game writes to a few parts of it (switches, doors, object
 // records, ...); a page (256 bytes) that is written to is copied into RAM first, and from
-// then on read from there. 32 pages (8 KB) is far more than a level uses.
-#define RAM_PAGES 32
-static const u8 *image;
-const u8 *level_image(void) { return image; }   // the level's memory as loaded (no changes)
-static u8 page_slot[256];                 // 0xFF = still in ROM
-static u8 pages[RAM_PAGES][256];
+// then on read from there. 24 pages (6 KB): level 1 writes to 19 in all.
+// (mem_byte and mem_word are in level.h, inline: called as functions they cost the
+// 68000 more than the reads)
+const u8 *mem_image;
+const u8 *level_image(void) { return mem_image; }   // the level's memory as loaded (no changes)
+u8 mem_page_slot[256];                    // 0xFF = still in ROM
+u8 mem_pages[RAM_PAGES][256];
 static u16 pages_used;
+#define image mem_image
+#define page_slot mem_page_slot
+#define pages mem_pages
 
-u8 mem_byte(u16 a)
-{
-    u8 s = page_slot[a >> 8];
-    return s == 0xFF ? image[a] : pages[s][a & 0xFF];
-}
-
-u16 mem_word(u16 a)
-{
-    return mem_byte(a) | (mem_byte(a + 1) << 8);
-}
+static u16 ls_screen = 0xFFFF, ls_start[4], ls_lo, ls_hi;   // list_start's
+static u8 group_ver[64];                    // goes up when its group byte ($02C0-$02FF) is written
 
 void mem_put(u16 a, u8 v)
 {
+    if ((u16)(a - 0x02C0) < 0x40)
+        group_ver[a - 0x02C0]++;
+    if (a >= ls_lo && a <= ls_hi && (v == 0xFF || mem_byte(a) == 0xFF))
+        ls_screen = 0xFFFF;                     // (list_start: look again)
     u8 s = page_slot[a >> 8];
     if (s == 0xFF)
     {
@@ -74,7 +74,12 @@ bool level_solid(u8 flags)
     return (flags & 0x3F) == 0 || !level_switch_on(flags & 0x3F);
 }
 
-static u16 list_start(u16 kind, u16 n)
+// (each kind's list for this screen found by walking the lists of every screen before it:
+// on screen 6, done each frame a door moves, it cost half a frame; so kept, and forgotten
+// when a byte from the first list up to the end of this screen's becomes or stops being an
+// end marker ($FF, the only value the walk looks for): mem_put)
+
+static u16 list_walk(u16 kind, u16 n)
 {
     u16 a = level->walls[kind];
     for (u16 s = 0; s < n; s++)
@@ -84,6 +89,29 @@ static u16 list_start(u16 kind, u16 n)
         a++;
     }
     return a;
+}
+
+static u16 list_start(u16 kind, u16 n)
+{
+    if (n != screen)
+        return list_walk(kind, n);
+    if (ls_screen != screen)
+    {
+        ls_lo = 0xFFFF;
+        ls_hi = 0;
+        for (u16 k = 0; k < 4; k++)
+        {
+            u16 a = ls_start[k] = list_walk(k, screen);
+            while (mem_byte(a) != 0xFF)
+                a += 4;
+            if (level->walls[k] < ls_lo)
+                ls_lo = level->walls[k];
+            if (a > ls_hi)
+                ls_hi = a;                       // (this screen's last end marker)
+        }
+        ls_screen = screen;
+    }
+    return ls_start[kind];
 }
 
 u16 walls_version;
@@ -252,7 +280,11 @@ static void groups_enter(void)
 // --- tile animations ---
 
 #define MAX_ANIMS 24
-typedef struct { const Anim *a; s16 cur; u16 timer; } AnimState;
+// (an animation the full checks below left waiting is passed over at once while its group
+// byte hasn't been written (ver) and, if it waits out a step, its delay (hold) isn't up: the full
+// checks for 19 of them cost a tenth of a frame)
+enum { WAIT_NO, WAIT_GROUP, WAIT_DELAY };
+typedef struct { const Anim *a; s16 cur; u16 timer; u8 hold, wait, ver; } AnimState;
 static AnimState anims[MAX_ANIMS];
 static u16 anim_n;
 
@@ -265,6 +297,7 @@ static void anims_enter(void)
             anims[anim_n].a = &level->anims[i];
             anims[anim_n].cur = -1;
             anims[anim_n].timer = state_clock;
+            anims[anim_n].wait = WAIT_NO;
             anim_n++;
         }
 }
@@ -288,12 +321,20 @@ static bool anim_next(AnimState *s)
     return TRUE;
 }
 
+volatile u16 test_anim_full, test_anim_step;   // test: animations fully checked, stepped
 static void anims_tick(void)
 {
     for (u16 i = 0; i < anim_n; i++)
     {
         AnimState *s = &anims[i];
         u8 link = s->a->link;
+        u8 ver = group_ver[link & 0x3F];
+        if (s->wait && s->ver == ver
+            && (s->wait == WAIT_GROUP || ((state_clock - s->timer) & 0xFF) < s->hold))
+            continue;
+        s->wait = WAIT_GROUP;
+        s->ver = ver;
+        test_anim_full++;
         const AnimStep *steps = level->anim_steps + s->a->first;
         if ((link & 0x40) && (group(link & 0x3F) & 0xC0) == 0)
             continue;
@@ -309,10 +350,18 @@ static void anims_tick(void)
         {
             hold = steps[s->cur].delay;
             if (((state_clock - s->timer) & 0xFF) < hold)
+            {
+                s->wait = WAIT_DELAY;
+                s->hold = hold;
                 continue;
+            }
             if (!anim_next(s))
+            {
+                s->wait = WAIT_NO;              // (anim_next read a group: look again)
                 continue;
+            }
         }
+        s->wait = WAIT_NO;
         while (steps[s->cur].delay == 0)
         {
             if (steps[s->cur].flags & STEP_LAST)
@@ -325,6 +374,7 @@ static void anims_tick(void)
             continue;
         u8 cell = s->a->cell;
         put_tile(cell / 5, cell % 5, st->tile);
+        test_anim_step++;
         s->timer = s->timer + hold;
         if ((st->flags & STEP_FLAG40) && link)
             set_group(link & 0x3F, (s->cur + 1) | (group(link & 0x3F) & 0xE0));
@@ -476,7 +526,6 @@ static void doors_redraw(void)
         if ((s & 0x20) == 0)
             continue;
         mem_put(0x1240 + x, s & 0xDF);
-        changed = TRUE;
         u16 e = t->doors + x * 8;
         u8 type = mem_byte(e + 1);
         u8 ch = mem_byte(e + 2);
@@ -491,8 +540,18 @@ static void doors_redraw(void)
             if (offs[k] != 0xFF)
             {
                 u16 w = list_start(kinds[k], screen) + offs[k];
-                mem_put(w + 2, mem_byte(w + 1) + v);
+                u8 nv = mem_byte(w + 1) + v;
+                mem_put(w + 2, nv);
+                // (the live wall list: just this entry, if it's where it should be; reading
+                // all the screen's walls again each frame a door moves cost ~55 lines)
+                WallList *l = &walls[kinds[k]];
+                u16 i = offs[k] >> 2;
+                if (!(offs[k] & 3) && i < l->n && l->e[i].addr == w)
+                    l->e[i].c = nv;
+                else
+                    changed = TRUE;
             }
+        walls_version++;
         u8 width = mem_byte(t->door_widths + type);
         s16 src = -1;
         if (type == 3 || type == 6 || type == 8 || type == 11)
@@ -697,13 +756,16 @@ static void lifts_tick(void)
 // --- screens ---
 
 // $69C1: what the level resets when it starts.
-void level_start(const LevelData *data, const u8 *mem_image)
+void level_start(const LevelData *data, const u8 *memory)
 {
     const Tables *t = &data->t;
     level = data;
-    image = mem_image;
+    image = memory;
     memset(page_slot, 0xFF, sizeof(page_slot));
     pages_used = 0;
+    for (u16 i = 0; i < 64; i++)
+        group_ver[i]++;
+    ls_screen = 0xFFFF;
     state_clock = 0;
     door_clock = 0;
     ending = 0;
@@ -848,8 +910,11 @@ static void on_update(void)
 
 void level_tick(void)
 {
+    extern void prof(u16 k);
+    prof(1);
     state_clock++;
     anims_tick();
+    prof(24);
     door_clock++;
     if (door_clock >= SPEED_DOORS)
     {
@@ -857,9 +922,12 @@ void level_tick(void)
         doors_move();
     }
     lifts_tick();
+    prof(25);
     on_update();
+    prof(26);
     doors_auto_close();
     doors_redraw();
+    prof(27);
 }
 
 // $9925

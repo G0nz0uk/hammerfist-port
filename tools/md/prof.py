@@ -12,5 +12,7 @@ for i in range(300):
     if i==150: ram.put_word(syms['test_prof_on'],1); f0=ram.word(syms['test_frame'])
     r.run('')
 n=ram.word(syms['test_frame'])-f0
-names=['player','level','status','test/rec','display','sound+dma','vblank wait','loop top','arcs','displays','fx','dirty','sprites','actors draw','actors tick','-']
-print(sys.argv[1:], 'frames',n, {names[k]: round((ram.word(syms['test_prof']+4*k)<<16|ram.word(syms['test_prof']+4*k+2))/n,1) for k in range(16) if names[k] != "-"})
+names=['player','level','status','test/rec','display','sound+dma','vblank wait','loop top','arcs','displays','fx','dirty','sprites','actors draw','actors tick','-','a pieces','a masks','a tiles+spr','lights','water','marks','arcs draw','fx draw','l anims','l doors+lifts','l on_update','l close+redraw','-','calib','-','-']
+v = [(ram.word(syms['test_prof']+4*k)<<16|ram.word(syms['test_prof']+4*k+2))/n for k in range(32)]
+# work: all but the wait for the blank (and the blank's DMA); the parts' own lines
+print(sys.argv[1:], 'frames', n, 'work', round(sum(v) - v[6], 1), {names[k]: round(v[k], 1) for k in range(32) if names[k] != "-"})

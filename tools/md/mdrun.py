@@ -35,6 +35,13 @@ POLL_CB = C.CFUNCTYPE(None)
 STATE_CB = C.CFUNCTYPE(C.c_int16, C.c_uint, C.c_uint, C.c_uint, C.c_uint)
 
 
+class RetroVariable(C.Structure):
+    _fields_ = [("key", C.c_char_p), ("value", C.c_char_p)]
+
+
+REGION = os.environ.get("MD_REGION", "").encode() or None
+
+
 class GameInfo(C.Structure):
     _fields_ = [("path", C.c_char_p), ("data", C.c_void_p), ("size", C.c_size_t), ("meta", C.c_char_p)]
 
@@ -59,6 +66,12 @@ class Runner:
             if cmd == 10:  # set pixel format
                 self.pixfmt = C.cast(data, C.POINTER(C.c_int))[0]
                 return True
+            if cmd == 15 and REGION:  # get variable: the console's region (MD_REGION=pal|ntsc-u|...)
+                var = C.cast(data, C.POINTER(RetroVariable))[0]
+                if var.key == b"genesis_plus_gx_region_detect":
+                    C.cast(data, C.POINTER(RetroVariable))[0].value = REGION
+                    return True
+                return False
             if cmd == 3:  # can dupe
                 C.cast(data, C.POINTER(C.c_bool))[0] = True
                 return True

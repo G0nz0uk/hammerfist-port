@@ -50,7 +50,9 @@ def godot_trace(script_path: Path, level: int, entrance: int = -1, with_actors: 
         args.append("--no-actors")
     if entrance >= 0:
         args.append(f"--entrance={entrance}")
-    subprocess.run(args, capture_output=True, check=False)
+    res = subprocess.run(args, capture_output=True, text=True, check=False)
+    if not out.exists():                # (Godot failed: show the end of what it said)
+        sys.exit("Godot wrote no trace:\n" + "\n".join((res.stdout + res.stderr).splitlines()[-25:]))
     rows = []
     for r in json.loads(out.read_text()):
         row = {k: r[k] for k in FIELDS}

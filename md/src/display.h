@@ -11,6 +11,8 @@ extern u16 look;            // 0 = C64, 1 = v2
 void display_init(void);
 void display_draw_screen(void);     // the whole screen anew (screen change, look change)
 void display_update(void);          // changed cells, sprites: once a frame
+void display_send_rows(void);       // right after the blank's transfers: the changed map rows
+void display_check_plane(void);     // test: counts plane entries in VRAM unlike RAM's copy
 void display_status_base(void);     // the status bar as the captured pictures show it
 void display_player_show(void);     // a pose shown (v2: glide, in-betweens)
 void display_effect(u8 kind, s16 ex, s16 ey);   // something struck or broken (v2: a blast)

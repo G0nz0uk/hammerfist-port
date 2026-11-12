@@ -38,18 +38,62 @@ volatile u8 test_no_actors;       // test: no enemies (Godot's --no-actors)
 volatile u8 test_actors[MAX_ACTORS][12];  // test: per actor used, x (2), y, state, hp, face, anim (2), pose (2), 0
 volatile u8 test_smash;           // test: with test_wreck, only this breakable (+1) is hit till it breaks
 volatile u16 test_wreck;
-volatile u16 test_dma_max, test_dma_n;
-volatile u32 test_prof[16]; volatile u16 test_prof_on;
+volatile u16 test_dma_max, test_dma_n, test_dma_sum, test_dma_cnt;   // (sum: transfer size / 16, cnt: transfers queued, added up)
+// test: a sampling profiler (tools/md/sample.py): a line interrupt every 4 lines notes
+// where the 68000 is (every 8 lines, up to 32 a frame; sample.py reads and clears them each frame)
+volatile u8 test_sample;
+__attribute__((used)) volatile u16 test_samp_n;
+__attribute__((used)) volatile u32 test_samp_pc[32];
+void __attribute__((naked)) samp_hint(void)
+{
+    __asm__ volatile(
+        "move.l %d0,-(%sp)\n\t"
+        "move.l %a0,-(%sp)\n\t"
+        "move.w test_samp_n,%d0\n\t"
+        "cmp.w #32,%d0\n\t"
+        "bcc.s 1f\n\t"
+        "addq.w #1,test_samp_n\n\t"
+        "lsl.w #2,%d0\n\t"
+        "lea test_samp_pc,%a0\n\t"
+        "move.l 10(%sp),0(%a0,%d0.w)\n\t"
+        "1: move.l (%sp)+,%a0\n\t"
+        "move.l (%sp)+,%d0\n\t"
+        "rte");
+}
+volatile u16 test_vb_lines;
+volatile u8 test_check_plane;   // test: display_check_plane after each blank
+volatile u8 test_open_door;    // test: door n - 1 opened at test_wreck's frame (Godot's --open-door)
+volatile u8 test_calib;     // test: a loop of known length each frame (prof 29)
+volatile u32 test_prof[32]; volatile u16 test_prof_on;
 static u16 prof_last;
+volatile u16 test_work_now, test_work_last;
+volatile u8 test_prof_frame[32], test_prof_last[32];   // test: each part's lines in this frame, the last
 void prof(u16 k)
 {
+    if (test_magic != 0x7E57 || !test_prof_on)
+        return;                                 // (when profiling only: prof.py, heavy.py)
     // (the counter is 8 bits and, on NTSC, jumps back from $EA to $E5 at line 235: a small
     // step back is that jump, a few lines on, not a whole frame)
     u16 v = GET_VCOUNTER;
     u16 back = (prof_last - v) & 0xFF;
     u16 d = back && back <= 6 ? 6 - back : (v - prof_last) & 0xFF;
     prof_last = v;
-    if (test_prof_on && k < 16) test_prof[k] += d;
+    if (test_prof_on && k < 32) test_prof[k] += d;
+    if (k != 6)
+    {
+        test_work_now += d;
+        if (test_prof_on && k < 32) test_prof_frame[k] += d;
+    }
+    else
+    {
+        test_work_last = test_work_now;         // (a frame's work, all but the blank's wait)
+        test_work_now = 0;
+        if (test_prof_on)
+        {
+            memcpy((void *)test_prof_last, (void *)test_prof_frame, sizeof(test_prof_frame));
+            memset((void *)test_prof_frame, 0, sizeof(test_prof_frame));
+        }
+    }
 }
 volatile s16 test_mark_x, test_mark_y;  // test: from test_wreck's frame, a blow (or butt: test_smash 255) here each 20 frames          // test: at this frame every group on the screen is smashed (Godot's --wreck-all)
 
@@ -202,6 +246,21 @@ int main(bool hard)
         }
 
         prof(7);
+        static bool sampling;
+        if (test_magic == 0x7E57 && test_sample && !sampling)
+        {
+            sampling = TRUE;
+            SYS_setHIntCallback(samp_hint);
+            VDP_setHIntCounter(7);
+            VDP_setHInterrupt(TRUE);
+        }
+        if (test_magic == 0x7E57 && test_calib)
+        {
+            prof(28);
+            u16 c = 999;
+            __asm__ volatile("1: nop\n\t dbra %0, 1b" : "+d"(c));   // 1000 x 14 cycles: 28.7 lines
+            prof(29);
+        }
         player_tick(test_magic == 0x7E57 ? test_joy : joystick(pad));
         prof(0);
         actors_enabled = !(test_magic == 0x7E57 && test_no_actors);
@@ -215,7 +274,9 @@ int main(bool hard)
             marks_wall(test_mark_x, test_mark_y, test_smash == 255);
         else if (test_magic == 0x7E57 && test_wreck && test_frame == test_wreck)
         {
-            if (test_smash)
+            if (test_open_door)
+                state_open_door(test_open_door - 1);
+            else if (test_smash)
                 level_smash(test_smash - 1);
             else
                 level_wreck_all();
@@ -234,13 +295,22 @@ int main(bool hard)
         prof(4);
         sound_tick();
         {
-            extern volatile u16 test_dma_max, test_dma_n;
+            extern volatile u16 test_dma_max, test_dma_n, test_dma_sum, test_dma_cnt;
             u16 q = DMA_getQueueTransferSize();
             if (q > test_dma_max) test_dma_max = q;
+            test_dma_sum += q >> 4;
+            test_dma_cnt += DMA_getQueueSize();
             if (DMA_getQueueSize() > test_dma_n) test_dma_n = DMA_getQueueSize();
         }
         prof(5);
         SYS_doVBlankProcess();
+        display_send_rows();
+        if (test_magic == 0x7E57 && test_check_plane)
+            display_check_plane();
+        {
+            u16 v = GET_VCOUNTER;               // test: lines into the blank when its work is done
+            test_vb_lines += v >= 0xE0 ? v - 0xE0 : v + 0x20;
+        }
         prof(6);
     }
     return 0;

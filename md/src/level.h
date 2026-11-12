@@ -114,15 +114,27 @@ extern u16 dirty_list[800];       // which, in the order they changed
 extern u16 dirty_count;
 extern bool screen_new;           // entered a new screen: draw it all
 
-void level_start(const LevelData *data, const u8 *mem_image);
+void level_start(const LevelData *data, const u8 *memory);
 void level_enter_screen(u16 n);
 void level_tick(void);
 void level_wreck_all(void);       // test only
 void level_smash(u8 x);           // test only: breakable x hit till it breaks
 void level_refresh_walls(void);
-u8 mem_byte(u16 a);
+// the level's 64 KB memory (level.c): pages written to are in RAM, the rest in ROM
+#define RAM_PAGES 24                       // (level 1 writes 19 different pages in all: tools/md tests, 2026-11-12)
+extern const u8 *mem_image;
+extern u8 mem_page_slot[256];             // 0xFF = still in ROM
+extern u8 mem_pages[RAM_PAGES][256];
+static inline u8 mem_byte(u16 a)
+{
+    u8 s = mem_page_slot[a >> 8];
+    return s == 0xFF ? mem_image[a] : mem_pages[s][a & 0xFF];
+}
+static inline u16 mem_word(u16 a)
+{
+    return mem_byte(a) | (mem_byte(a + 1) << 8);
+}
 const u8 *level_image(void);
-u16 mem_word(u16 a);
 void mem_put(u16 a, u8 v);
 bool level_solid(u8 flags);
 bool level_switch_on(u8 i);

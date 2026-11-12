@@ -307,3 +307,68 @@ appears. also if I punch upwards his arm disappears."
   freeze). Now sent at once. A scan of every frame of repeated wall punches: none.
 - Test helpers: test_no_dents, test_dent_frames (marks.c), test_cache_full (display.c:
   cells drawn black for lack of VRAM).
+
+### 2026-11-12 (evening): speed, and how to measure it (owner to check)
+Owner: "carry on" / "don't stop". Speed was the main open item.
+- **What a frame costs** (new tools):
+  - `tools/md/sample.py [--entrance=N]`: a sampling profiler. The ROM (main.c test_sample)
+    notes where the 68000 is every 8 lines (a line interrupt); the script totals it by
+    function and source line (for source lines: `touch md/src/*.c`, then
+    `sh tools/md/build.sh EXTRA_FLAGS=-g`).
+  - `tools/md/heavy.py [--entrance=N]`: each part's lines in the frames that run over a TV
+    frame and in the ones that fit (main.c test_prof_last).
+  - `prof.py` now also prints `work` (all but the wait for the blank), and has more parts
+    (the actors' pieces/masks/tiles, lights, water, marks, the arcs' and effects' drawing,
+    the level's animations, doors and lifts...).
+  - A loop of known length (test_calib) checked the profiler: right to a line.
+- **Lessons**: the 68000 runs only about 13,000 instructions a TV frame, and the frames
+  aren't all alike: on screen 0 the median frame is ~190 lines of work but 40% go over
+  245 (the ones where several animations step together), and each of those takes two TV
+  frames. So cutting the heavy frames matters most. The sound (Z80 reading samples) costs
+  nothing measurable. LTO already inlines small functions across files.
+- **Done**:
+  - The water's fish and bubbles are worked out on alternate frames (fish on one, bubbles
+    on the next, each moving two frames' worth) and their sprites kept in between; the
+    water cells are bit rows (RAM: 800 bytes -> 100). And where each one is in the water is
+    worked out when the screen is drawn (water.c water_masks: per fish the columns, per
+    bubble the cell rows, at every height or place its wobble takes it: the wobble is only
+    -3..2 / -2..1 pixels, so it may slip out of sight a pixel or two sooner at a window's
+    frame), the wobbles from tables (no multiplying). Screen 4's water ~65 -> ~10 lines a
+    frame. Compared with the last build's pictures: 20-30 pixels a frame differ.
+  - An animated tile's v2 drawing: each place's variants chained, not all of a screen's
+    (up to 48) searched each time.
+  - Map entries (animated tiles, doors, lifts, the status bar, marks) go into the RAM copy
+    of the map and their rows are sent whole by DMA in the next blank (display.c
+    flush_rows): written to the VDP during the picture, each write waited for a free slot.
+    Cells under a door's or lift's character are no longer drawn twice. Checked: main.c
+    test_check_plane reads the plane back from VRAM after each blank and counts entries
+    unlike RAM's copy (display_check_plane): none on screens 0-2, both looks, playing
+    (with the rows not sent: thousands). Map changes now show with the sprites, in the
+    same TV frame (before, they were drawn while the picture was going out).
+  - Animations waiting out a step or paused by their group are passed over at once while
+    their group byte is unchanged (level.c group_ver; the same result as the full checks).
+  - Screen 6 (entrance 26, the slowest: 66 of 150): a door there moves every frame, and
+    each move found the screen's wall lists by walking every earlier screen's lists
+    (level.c list_start, now kept: forgotten only when a byte there becomes or stops being
+    an end marker) and read all the screen's walls again (now the door's own entries are
+    changed in place in the live list). And the player behind the scenery had his 4 x 7
+    mask cells looked up every frame (now kept, as the enemies' are: display.c am[]).
+  - Animations' early skip (above); the level memory's RAM pages 32 -> 24 (level 1 writes
+    19 different pages in all, every entrance tested; 2 KB of RAM back: data ends 0xFFBBF0).
+  - prof() costs nothing unless profiling (prof.py, heavy.py switch it on).
+- Tried and dropped: inlining mem_byte (LTO had already); the enemies' masks kept as a
+  grid of their whole area, reused cell by cell as they move (no faster: checking the grid
+  cost what the lookups did). NB: prof.py/heavy.py's parts include the profiler's own calls
+  (~1 line each), so parts with prof() inside a loop (the actors' pieces/masks/tiles) look
+  dearer than they are; speed.py (no profiling) is the true measure.
+- **Speed now** (speed.py, idle, v2; last commit -> now): entrance 0 106 -> 118, 5 105 ->
+  126, 10 123 -> 149, 15 99 -> 137, 20 98 -> 145, 24 124 -> 125, 26 66 -> 108, 30 144 ->
+  148; walking right on screen 0 104 -> 115. Still to do: the heavy frames when several
+  animations step together (screen 0), screen 6 (its door moves every frame), the actors' pieces.
+- Test switch: main.c test_open_door (door n - 1 opened at test_wreck's frame, as Godot's
+  --open-door).
+- **PAL**: `MD_REGION=pal uv run tools/md/prof.py` (mdrun.py sets the emulator's region).
+  On a PAL Mega Drive (50 Hz, as the C64) a frame has 312 lines, not 262: 116-126 of 150
+  TV frames get a game frame against 90-100 on NTSC. NB: on NTSC (60 Hz) the game runs a
+  game frame per TV frame when it keeps up, 20% faster than the C64. Owner to decide.
+  (prof.py's line counts are NTSC-only; frames are right on both.)

@@ -5,7 +5,7 @@ Mega Drive ROM after a frame of the same input: finds what differs before it sho
 
 Godot saves its memory with its md switch --dump-mem=FRAME,PATH (game.gd). The ROM's is
 rebuilt from its RAM: the image in the cartridge (l1_mem) with the pages the game has
-written to (level.c: page_slot, pages) laid over it.
+written to (level.c: mem_page_slot, mem_pages) laid over it.
 """
 import argparse
 import json
@@ -51,10 +51,10 @@ def rom_memory(rom: Path, frames: list, frame: int, entrance: int, actors: bool,
     base = next(int(line.split()[0], 16) for line in (rom.parent / "symbol.txt").read_text().splitlines()
                 if line.split()[1:3] == ["T", name])
     img = bytearray(rom.read_bytes()[base:base + 0x10000])
-    slot = [ram.byte(syms["page_slot"] + i) for i in range(256)]
+    slot = [ram.byte(syms["mem_page_slot"] + i) for i in range(256)]
     for p in range(256):
         if slot[p] != 0xFF:
-            img[p * 256:(p + 1) * 256] = bytes(ram.byte(syms["pages"] + slot[p] * 256 + i) for i in range(256))
+            img[p * 256:(p + 1) * 256] = bytes(ram.byte(syms["mem_pages"] + slot[p] * 256 + i) for i in range(256))
     return bytes(img)
 
 

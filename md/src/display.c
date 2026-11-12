@@ -256,13 +256,29 @@ static u16 cell_entry(u8 ch, u8 colour, TransferMethod tm)
 }
 
 // v2: the captured v2 drawing of `tile` in place `ti`, or NULL
-static const V2Variant *v2_variant(u16 ti, u16 tile)
+// (each place's variants chained: searching all of a screen's, up to 48, for every tile an
+// animation redrew cost the 68000 more than drawing it)
+#define VAR_MAX 64
+static u8 var_first[50], var_next[VAR_MAX];       // variant index + 1 (0: no more)
+
+static void v2_variants_index(void)
 {
     const V2Tiles *vt = screens[screen].v2tiles;
-    const V2Variant *v = vt->variants;
-    for (u16 i = vt->variant_count; i; i--, v++)
-        if (v->ti == ti && v->tile == tile)
-            return v;
+    memset(var_first, 0, sizeof(var_first));
+    for (u16 i = vt->variant_count < VAR_MAX ? vt->variant_count : VAR_MAX; i--; )
+    {
+        u8 ti = vt->variants[i].ti;
+        var_next[i] = var_first[ti];
+        var_first[ti] = i + 1;
+    }
+}
+
+static const V2Variant *v2_variant(u16 ti, u16 tile)
+{
+    const V2Variant *all = screens[screen].v2tiles->variants;
+    for (u16 k = var_first[ti]; k; k = var_next[k - 1])
+        if (all[k - 1].tile == tile)
+            return &all[k - 1];
     return NULL;
 }
 
@@ -303,14 +319,50 @@ static u16 entry_at(u16 cell, u16 ti)
     return e ? e : cell_entry(ch, co, new_tiles);
 }
 
+// Map entries go into `plane` and their rows are sent whole by DMA in the next blank
+// (display_send_rows): written to the VDP during the picture, each waited for a free slot
+// (a fifth of a frame on screen 0's animations).
+static u32 rows_dirty;                       // bit n: plane row n changed
+
 static inline void put_entry(u16 cell, u16 e)
 {
     u16 *p = &plane[0][0] + cell;
     if (*p == e)
         return;
     *p = e;
-    *(vu32 *)VDP_CTRL_PORT = VDP_WRITE_VRAM_ADDR((u32)(VDP_BG_A + ((cell_row[cell] << planeWidthSft) + cell_col[cell]) * 2));
-    *(vu16 *)VDP_DATA_PORT = e;
+    rows_dirty |= 1UL << cell_row[cell];
+}
+
+// Right after the blank's own transfers (main.c), each changed row by DMA, the VDP's
+// registers set here (as SGDK's DMA_doDmaFast, the command's last word written from RAM;
+// queued through SGDK, the rows cost heavy frames ~12 lines)
+volatile u8 test_rows_cpu;                   // test: 7 = rows not sent (display_check_plane's own check)
+void display_send_rows(void)
+{
+    u32 d = rows_dirty;
+    if (!d || test_rows_cpu == 7)
+        return;
+    rows_dirty = 0;
+    vu16 *pw = (vu16 *)VDP_CTRL_PORT;
+    vu32 cmd[1];
+    const u16 *cw = (const u16 *)cmd;
+    Z80_enableBusProtection();
+    VDP_setAutoInc(2);
+    for (u16 row = 0; d; row++, d >>= 1)
+    {
+        if (!(d & 1))
+            continue;
+        u32 from = (u32)plane[row] >> 1;
+        *pw = 0x9300 + 40;                   // (the length counts down: set for each)
+        *pw = 0x9400;
+        *pw = 0x9500 + (from & 0xFF);
+        *pw = 0x9600 + ((from >> 8) & 0xFF);
+        *pw = 0x9700 + ((from >> 16) & 0x7F);
+        cmd[0] = VDP_DMA_VRAM_ADDR((u32)(VDP_BG_A + (row << planeWidthSft) * 2));
+        *pw = cw[0];
+        *pw = cw[1];
+    }
+    Z80_disableBusProtection();
 }
 
 // Each map tile's 16 map entries, made once per screen (and look): redrawing a tile that
@@ -321,6 +373,7 @@ static u16 tentry[TSLOTS][16];
 static u8 tslot[MAX_TILES];                  // map tile -> its slot + 1 (0: not made yet)
 static u16 tslots_used;
 
+volatile u16 test_tiles_made, test_tile_kind[3];   // test: map tiles' entries made; tiles drawn from the picture, a variant, entries
 static const u16 *tile_entries(u16 tile)
 {
     u16 k = tslot[tile];
@@ -336,6 +389,7 @@ static const u16 *tile_entries(u16 tile)
         e = tentry[TSLOTS - 1];              // all in use: made again each time (in the last)
     const u8 *ch = level->tile_chars + (tile << 4);
     const u8 *co = level->tile_colours + (tile << 4);
+    test_tiles_made++;
     for (u16 i = 0; i < 16; i++)
     {
         u16 v = cache[(ch[i] << 4) | (co[i] & 15)];
@@ -357,36 +411,40 @@ static void draw_tile(u16 ti)
     {
         src = v2_map + row * 40 + col;           // the picture's own
         stride = 40;
+        test_tile_kind[0]++;
     }
     else if (look == 1 && (v = v2_variant(ti, tile)) != NULL)
     {
         src = v->e;                              // captured from Godot's v2
         stride = 4;
+        test_tile_kind[1]++;
         add = v2_var_base | 0x8000;              // (high priority, as all the scenery)
     }
     else
     {
         src = tile_entries(tile);
         stride = 4;
+        test_tile_kind[2]++;
     }
-    vu32 *ctrl = (vu32 *)VDP_CTRL_PORT;
-    vu16 *data = (vu16 *)VDP_DATA_PORT;
+    bool over = tile_over[ti];
+    rows_dirty |= 0xFUL << row;
     for (u16 r = 0; r < 4; r++, row++, src += stride)
     {
         u16 *p = &plane[row][col];
-        *ctrl = VDP_WRITE_VRAM_ADDR((u32)(VDP_BG_A + ((row << planeWidthSft) + col) * 2));
-        *data = p[0] = src[0] + add;
-        *data = p[1] = src[1] + add;
-        *data = p[2] = src[2] + add;
-        *data = p[3] = src[3] + add;
-    }
-    if (tile_over[ti])
-    {
-        u16 cell = 200 + (ti / 10) * 160 + col;
-        for (u16 r = 0; r < 4; r++, cell += 36)
-            for (u16 c = 0; c < 4; c++, cell++)
-                if (cell_over[cell])
-                    put_entry(cell, entry_at(cell, ti));
+        const u8 *o = &cell_over[row * 40 + col];
+        if (over && (o[0] | o[1] | o[2] | o[3]))
+        {
+            // cells with a door's or lift's character over them keep their entry (it depends
+            // only on that character: set_char marks the cell when it changes)
+            for (u16 c = 0; c < 4; c++)
+                if (!o[c])
+                    p[c] = src[c] + add;
+            continue;
+        }
+        p[0] = src[0] + add;
+        p[1] = src[1] + add;
+        p[2] = src[2] + add;
+        p[3] = src[3] + add;
     }
 }
 
@@ -407,6 +465,7 @@ void display_draw_screen(void)
     memset(tslot, 0, sizeof(tslot));
     tslots_used = 0;
     cache_used = 0;
+    v2_variants_index();
     new_tiles = DMA;
     if (look == 0)
     {
@@ -714,8 +773,12 @@ static void draw_status(bool all)
 // What the game changed since last frame: map tiles (the animations change several a
 // frame), and cells under doors and lifts. Map entries are written straight into the
 // plane through the VDP's ports.
+volatile u16 test_n_tiles, test_n_cells, test_n_status;   // test: map tiles, cells, status cells redrawn
 static void draw_dirty(void)
 {
+    test_n_tiles += tile_count;
+    test_n_cells += dirty_count;
+    test_n_status += status_count;
     if (st_vram)
         draw_status(FALSE);
     for (u16 i = 0; i < tile_count; i++)
@@ -905,34 +968,6 @@ static s16 cell_mask(u16 cell, u16 *budget)
     return k;
 }
 
-// the masks of the cells under w x h cells from screen pixel (sx, sy); `budget`: how many
-// masks it may make (each costs)
-static u16 draw_masks_area(u16 n, s16 sx, s16 sy, u16 w, u16 h, u16 *budget)
-{
-    s16 x0 = sx >> 3, y0 = (sy - TOP_BORDER) >> 3;
-    for (s16 cy = y0; cy < y0 + (s16)h; cy++)
-        for (s16 cx = x0; cx < x0 + (s16)w; cx++)
-        {
-            if (cy < 5 || cy > 24 || cx < 0 || cx > 39 || n >= 70)
-                continue;
-            u16 cell = cy * 40 + cx;
-            s16 k = cell_mask(cell, budget);
-            if (k < 0 || mask_used[k] != 2)
-                continue;
-            u16 line = look == 1 ? ((&plane[0][0])[cell] >> 13) & 3 : 1;
-            VDP_setSpriteFull(n, cx * 8, cy * 8 + TOP_BORDER, SPRITE_SIZE(1, 1),
-                              TILE_ATTR_FULL(line, TRUE, FALSE, FALSE, mask_base + k), n + 1);
-            n++;
-        }
-    return n;
-}
-
-static u16 draw_masks(u16 n, s16 sx, s16 sy)
-{
-    u16 budget = test_mask_budget ? test_mask_budget : 4;   // (cells made a frame: each costs)
-    return draw_masks_area(n, sx, sy, 4, 7, &budget);
-}
-
 // The actors' pieces (actors.c): each a 24x21 sprite (3x3 tiles) of the level's table A
 // frames, in the piece's colour (and the sprite multicolours). Their tiles: a cache of
 // (frame, colour, letter) made when first needed. C64 look: exact colours in palette line 3
@@ -949,9 +984,28 @@ static u8 ac_line[AC_MAX];
 #define AC_SLOTS 7
 static u8 ac_slot_of[16], ac_slot_n;
 // an actor's masks, kept (actor_masks)
+// (the last one the player's: looking up his 4 x 7 cells every frame he is behind the
+// scenery cost screen 6 a third of a frame)
 #define AM_MAX 16
-typedef struct { s16 x0, y0; u8 w, h, n; bool ok; u16 cell[AM_MAX], e[AM_MAX]; u8 k[AM_MAX]; } ActorMasks;
-static ActorMasks am[MAX_ACTORS];
+#define PM_MAX 28
+#define AM_PLAYER MAX_ACTORS
+typedef struct { s16 x0, y0; u8 w, h, n, cap; bool ok; u16 *cell, *e; u8 *k; } ActorMasks;
+static ActorMasks am[MAX_ACTORS + 1];
+static u16 am_cell[MAX_ACTORS * AM_MAX + PM_MAX], am_e[MAX_ACTORS * AM_MAX + PM_MAX];
+static u8 am_k[MAX_ACTORS * AM_MAX + PM_MAX];
+
+static void am_reset(void)
+{
+    memset(am, 0, sizeof(am));
+    for (u16 i = 0, at = 0; i <= MAX_ACTORS; i++)
+    {
+        am[i].cap = i < MAX_ACTORS ? AM_MAX : PM_MAX;
+        am[i].cell = am_cell + at;
+        am[i].e = am_e + at;
+        am[i].k = am_k + at;
+        at += am[i].cap;
+    }
+}
 
 // per palette line 0-2 and C64 colour: the nearest of the line's own colours (slots 1-15)
 // and how far it is (0xFFFF: not worked out yet this screen)
@@ -969,7 +1023,7 @@ static void actors_tiles_reset(u16 base, u16 n)
     memset(ac_slot_of, 0, sizeof(ac_slot_of));
     ac_slot_n = 0;
     memset(ac_err, 0xFF, sizeof(ac_err));
-    memset(am, 0, sizeof(am));                       // (the masks are made again too)
+    am_reset();                                      // (the masks are made again too)
     if (look == 1)
         PAL_setColors(PAL3_BASE + AC_SLOT0, fx_palette, AC_SLOTS, DMA);   // (the fires' again)
 }
@@ -1104,6 +1158,8 @@ static u16 actor_tiles(u8 frame, u8 colour, u8 letter, u16 *line)
 
 static u16 actor_masks(u16 n, u16 i, s16 x0, s16 y0, s16 x1, s16 y1, u16 *budget)
 {
+    if (!am[0].cap)
+        am_reset();
     ActorMasks *m = &am[i];
     u8 w = (x1 - x0 + 7) >> 3, h = (y1 - y0 + 7) >> 3;
     if (!m->ok || m->x0 != x0 || m->y0 != y0 || m->w != w || m->h != h)
@@ -1129,7 +1185,7 @@ static u16 actor_masks(u16 n, u16 i, s16 x0, s16 y0, s16 x1, s16 y1, u16 *budget
                 }
                 if (mask_used[k] != 2)
                     continue;
-                if (m->n == AM_MAX)
+                if (m->n == m->cap)
                 {
                     m->ok = FALSE;
                     continue;
@@ -1156,6 +1212,8 @@ static u16 actor_masks(u16 n, u16 i, s16 x0, s16 y0, s16 x1, s16 y1, u16 *budget
     return n;
 }
 
+extern void prof(u16 k);
+#define PROF(k) prof(k)
 static u16 draw_actors(u16 n, u16 max)
 {
     u16 budget = 3;                              // (masks made a frame, all the actors together)
@@ -1165,7 +1223,9 @@ static u16 draw_actors(u16 n, u16 max)
         if (!a->used)
             continue;
         ActorPiece pc[6];
+        PROF(18);
         u16 np = actors_pieces(a, pc, 6);
+        PROF(16);
         // v2: an explosion is Godot's fireball (fx.c), not the C64's sprites
         if (look == 1 && a->state >= 0xF4 && a->state <= 0xF7)
         {
@@ -1203,6 +1263,7 @@ static u16 draw_actors(u16 n, u16 max)
             else
                 am[actor_order[o]].ok = FALSE;
         }
+        PROF(17);
         for (u16 i = 0; i < np && n < max; i++)
         {
             for (u16 h = 0; h < 2 && n < max; h++)
@@ -1269,7 +1330,14 @@ static void draw_sprites(void)
         // behind the scenery ($9925): the scenery's foreground pixels over him (draw_masks)
         bool front = TRUE;
         if (p->behind && !test_no_masks)
-            n = draw_masks(n, sx, sy);
+        {
+            // the 4 x 7 cells from his sprite's top left, kept as the enemies' (actor_masks)
+            u16 budget = test_mask_budget ? test_mask_budget : 4;   // (cells made a frame: each costs)
+            s16 x0 = (sx >> 3) << 3, y0 = ((sy - TOP_BORDER) >> 3) << 3;
+            n = actor_masks(n, AM_PLAYER, x0, y0, x0 + 32, y0 + 56, &budget);
+        }
+        else
+            am[AM_PLAYER].ok = FALSE;
         for (u16 half = 0; half < 2; half++)
         {
             VDP_setSpriteFull(n, sx, sy + half * 24, SPRITE_SIZE(3, 3),
@@ -1332,11 +1400,17 @@ static void draw_sprites(void)
     }
     if (look == 1 && !test_no_fx)
     {
+        PROF(12);
         n = lights_draw(n, 80);                 // (after the player's: under him)
+        PROF(19);
         n = water_draw(n, 80);
+        PROF(20);
         n = marks_draw(n, 80);
+        PROF(21);
         n = arcs_draw(n, 80);
+        PROF(22);
         n = fx_draw(n, 80);
+        PROF(23);
     }
     if (n == 0)   // the list must hold at least one sprite: one off screen
         VDP_setSpriteFull(n++, -32, -32, SPRITE_SIZE(1, 1), 0, 1);
@@ -1358,6 +1432,19 @@ void display_init(void)
     lights_load();
     VDP_setVerticalScroll(BG_A, -TOP_BORDER);
     VDP_setVerticalScroll(BG_B, -TOP_BORDER);
+}
+
+// test: the scenery plane in VRAM against its copy in RAM (after the blank: the rows sent)
+volatile u16 test_plane_bad;
+void display_check_plane(void)
+{
+    for (u16 row = 0; row < 25; row++)
+    {
+        *(vu32 *)VDP_CTRL_PORT = VDP_READ_VRAM_ADDR((u32)(VDP_BG_A + (row << planeWidthSft) * 2));
+        for (u16 c = 0; c < 40; c++)
+            if (*(vu16 *)VDP_DATA_PORT != plane[row][c])
+                test_plane_bad++;
+    }
 }
 
 void display_update(void)
