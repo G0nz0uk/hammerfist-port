@@ -229,6 +229,7 @@ static u16 v2_cell_line(u8 colour)
 }
 
 // The tile map entry for a character in a colour: made and loaded on first use.
+volatile u16 test_cache_full;                  // test: cells drawn black, no room for their tile
 static u16 cell_entry(u8 ch, u8 colour, TransferMethod tm)
 {
     u16 key = (ch << 4) | (colour & 15);
@@ -237,7 +238,10 @@ static u16 cell_entry(u8 ch, u8 colour, TransferMethod tm)
     u16 base = look ? v2_cache_base : C64_CACHE;
     u16 size = look ? V2_END - v2_cache_base : C64_CACHE_SIZE;
     if (cache_used >= size)
-        return look ? TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, 0) : TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, 0);
+    {
+        test_cache_full++;                       // (shows as a black square)
+        return TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, 0);
+    }
     u16 t = base + cache_used++;
     u16 line = 1;                            // C64 look: the C64 palette is line 1
     if (look)
@@ -1011,7 +1015,9 @@ static void ac_nearest(u16 li, u8 c)
     ac_err[li][c] = bd;
 }
 
-// the tiles of table A frame `frame` in `colour`: their first tile number (0: none)
+// the tiles of table A frame `frame` in `colour`: their first tile number (0: none);
+// letter: an item's letter drawn in (1-8), or AC_TABLE_B: a table B frame instead
+#define AC_TABLE_B 15
 static u16 actor_tiles(u8 frame, u8 colour, u8 letter, u16 *line)
 {
     u16 key = frame | ((colour & 15) << 8) | (letter << 12);
@@ -1021,7 +1027,8 @@ static u16 actor_tiles(u8 frame, u8 colour, u8 letter, u16 *line)
             *line = ac_line[k];
             return ac_vram + k * 9;
         }
-    if (!ac_vram || !ac_n || !level->frames_a_used[frame])
+    bool tab_b = letter == AC_TABLE_B;               // (the player's effect sprites)
+    if (!ac_vram || !ac_n || !(tab_b ? level->frames_b_used : level->frames_a_used)[frame])
         return 0;
     test_ac_miss++;
     u16 k;
@@ -1032,8 +1039,10 @@ static u16 actor_tiles(u8 frame, u8 colour, u8 letter, u16 *line)
         k = ac_next;                             // (full: the oldest goes)
         ac_next = ac_next + 1 == ac_n ? 0 : ac_next + 1;
     }
-    const u32 *src = letter ? level->lettered + (letter - 1) * 72 : level->frames_a + frame * 72;
-    u8 uses = letter ? level->lettered_slots[letter - 1] : level->frames_a_slots[frame];
+    const u32 *src = tab_b ? level->frames_b + frame * 72
+                   : letter ? level->lettered + (letter - 1) * 72 : level->frames_a + frame * 72;
+    u8 uses = tab_b ? level->frames_b_slots[frame]
+            : letter ? level->lettered_slots[letter - 1] : level->frames_a_slots[frame];
     // the slots it draws with (2 mc0, 3 mc1, 6 its own) -> C64 colours -> slots of a line
     static const u8 SLOT[3] = {2, 3, 6};
     u8 c64[3] = {level->mc0, level->mc1, colour & 15};
@@ -1267,6 +1276,21 @@ static void draw_sprites(void)
                               TILE_ATTR_FULL(PAL3, front, FALSE, p->facing_left, PLAYER_TILES + half * 9), n + 1);
             n++;
         }
+        // the pose's effect sprite (the fist's flash, the uppercut's fist ...), behind him
+        // (player_sprite.gd: the in-between shows the top's)
+        u8 fxf = level->pose_fx_frame[top];
+        if (fxf != 255)
+        {
+            u16 line;
+            u16 t = actor_tiles(fxf, level->pose_fx_colour[top], AC_TABLE_B, &line);
+            s16 fdx = level->pose_fx_dx[top];
+            if (t)
+            {
+                VDP_setSpriteFull(n, sx + (p->facing_left ? -fdx : fdx), sy + level->pose_fx_dy[top],
+                                  SPRITE_SIZE(3, 3), TILE_ATTR_FULL(line, TRUE, FALSE, p->facing_left, t), n + 1);
+                n++;
+            }
+        }
     }
     // the shot ($B8C2) or the sparkle where something was struck ($9923)
     // (v2: a shot up into the engine is hidden there, as Godot's stops at its underside)
@@ -1375,6 +1399,33 @@ u8 display_v2_pixel(s16 x, s16 y, u8 *line)
 }
 
 // v2: a pixel of a picture or animation tile's map entry (its palette line too)
+// a scratch buffer of 40 tiles, free between calls (marks.c borrows it)
+u32 *display_scratch(void) { return tile_buf; }
+
+// v2: a picture cell's 8 rows of pixels (an entry display_picture_entry gave), flips done
+void display_entry_rows(u16 e, u32 *rows)
+{
+    const ScreenLooks *s = &screens[screen];
+    u16 idx = e & 0x7FF;
+    const u32 *src = NULL;
+    if (idx >= IMG_TILES && idx < v2_var_base)
+        src = s->v2->tileset->tiles + (idx - IMG_TILES) * 8;
+    else if (idx >= v2_var_base && idx < v2_cache_base)
+        src = s->v2tiles->tiles + (idx - v2_var_base) * 8;
+    for (u16 y = 0; y < 8; y++)
+    {
+        u32 v = src ? src[(e & 0x1000) ? 7 - y : y] : 0;
+        if (e & 0x0800)                              // flipped: the row's nibbles reversed
+        {
+            u32 r = 0;
+            for (u16 x = 0; x < 8; x++, v >>= 4)
+                r = (r << 4) | (v & 15);
+            v = r;
+        }
+        rows[y] = v;
+    }
+}
+
 u8 display_entry_pixel(u16 e, u16 x, u16 y, u8 *line)
 {
     *line = (e >> 13) & 3;

@@ -45,6 +45,9 @@ typedef struct
     u16 pose_count;
     const s8 *pose_dx, *pose_dy;
     const u8 *pose_top_colour, *pose_legs_colour;
+    const u8 *pose_fx_frame;        // a pose's effect sprite (table B frame, 255: none), behind
+    const s8 *pose_fx_dx, *pose_fx_dy;
+    const u8 *pose_fx_colour;
     const u32 *pose_tiles;          // 18 tiles (2 sprites of 3x3) per pose
     u8 mc0, mc1;
     const u8 *tile_chars, *tile_colours;   // 16 each per map tile (4x4 chars)
@@ -61,7 +64,7 @@ typedef struct
     const u8 *effect_frames;        // 18: the sparkle's table A frames ($999A)
     const u32 *frames_b, *frames_a; // single sprite frames: 9 tiles (3x3 cells) each
     const u8 *frames_b_used, *frames_a_used;   // 0 = an empty frame
-    const u8 *frames_a_slots;       // the slots each draws with: bit 0 mc0 (2), 1 mc1 (3), 2 its own (6)
+    const u8 *frames_a_slots, *frames_b_slots;   // the slots each draws with: bit 0 mc0 (2), 1 mc1 (3), 2 its own (6)
     const u32 *lettered;            // the pickup's first frame with each item's letter (8 x 72)
     const u8 *lettered_slots;
     u8 pickup_frame;                // (which table A frame that is)

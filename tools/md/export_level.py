@@ -254,6 +254,13 @@ def main():
     L.append(f"static const s8 {p}_pose_dy[] = {{{', '.join(str(q['dy']) for q in poses)}}};")
     L.append(f"static const u8 {p}_pose_top_colour[] = {{{', '.join(str(q['top_colour'] or 0) for q in poses)}}};")
     L.append(f"static const u8 {p}_pose_legs_colour[] = {{{', '.join(str(q['legs_colour'] or 0) for q in poses)}}};")
+    # a pose's effect sprite (fist flash, the uppercut's fist, ...: player_sprite.gd), behind
+    # the top and legs: a table B frame (255: none), its offset and colour
+    fx = [q.get("effect") or {} for q in poses]
+    L.append(f"static const u8 {p}_pose_fx_frame[] = {{{', '.join(str(e.get('frame', 255)) for e in fx)}}};")
+    L.append(f"static const s8 {p}_pose_fx_dx[] = {{{', '.join(str(e.get('dx', 0)) for e in fx)}}};")
+    L.append(f"static const s8 {p}_pose_fx_dy[] = {{{', '.join(str(e.get('dy', 0)) for e in fx)}}};")
+    L.append(f"static const u8 {p}_pose_fx_colour[] = {{{', '.join(str(e.get('colour', 0)) for e in fx)}}};")
     L.append(f"static const u32 {p}_pose_tiles[] = {{")
     for q in poses:
         words = sprite_tiles(pose_picture(q, sprites["frames_b"]))
@@ -271,8 +278,8 @@ def main():
             L.append("    " + ", ".join(f"0x{w:08X}" for w in words) + ",")
         L.append("};")
         L.append(f"static const u8 {p}_frames_{tab}_used[] = {{{', '.join('1' if fr else '0' for fr in frames)}}};")
-        if tab == "a":   # the slots each frame draws with: bit 0 mc0 (2), 1 mc1 (3), 2 its own (6)
-            L.append(f"static const u8 {p}_frames_a_slots[] = {{{', '.join(str(slots_of(frame_words(fr))) for fr in frames)}}};")
+        # the slots each frame draws with: bit 0 mc0 (2), 1 mc1 (3), 2 its own (6)
+        L.append(f"static const u8 {p}_frames_{tab}_slots[] = {{{', '.join(str(slots_of(frame_words(fr))) for fr in frames)}}};")
 
     # --- the level's tables, found in its code as level_state.gd's _find_tables does ---
     mem = (ROOT / "game/sprites" / name / "memory.bin").read_bytes()
@@ -376,7 +383,9 @@ def main():
     L.append(f"    .ovl_flagbase = {t['ovl_flagbase']}, .effect_frames = {p}_effect_frames,")
     L.append(f"    .frames_b = {p}_frames_b, .frames_b_used = {p}_frames_b_used,")
     L.append(f"    .frames_a = {p}_frames_a, .frames_a_used = {p}_frames_a_used,")
-    L.append(f"    .frames_a_slots = {p}_frames_a_slots,")
+    L.append(f"    .frames_a_slots = {p}_frames_a_slots, .frames_b_slots = {p}_frames_b_slots,")
+    L.append(f"    .pose_fx_frame = {p}_pose_fx_frame, .pose_fx_dx = {p}_pose_fx_dx, .pose_fx_dy = {p}_pose_fx_dy,")
+    L.append(f"    .pose_fx_colour = {p}_pose_fx_colour,")
     L.append(f"    .lettered = {p}_lettered, .lettered_slots = {p}_lettered_slots, .pickup_frame = {pickup_frame},")
     L.append("    .t = {" + ", ".join(f".{k} = {v}" for k, v in T.items()) + "},")
     L.append(f"    .screens = {len(level['screens'])},")

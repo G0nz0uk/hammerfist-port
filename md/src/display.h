@@ -17,6 +17,8 @@ void display_effect(u8 kind, s16 ex, s16 ey);   // something struck or broken (v
 
 u8 display_v2_pixel(s16 x, s16 y, u8 *line);   // v2: a pixel as shown (0: none)
 u16 display_alloc_tiles(u16 n);
+u32 *display_scratch(void);                         // 40 tiles' scratch room (free between calls)
+void display_entry_rows(u16 e, u32 *rows);         // v2: a picture cell's pixel rows
 u8 display_entry_pixel(u16 e, u16 x, u16 y, u8 *line);
 u16 display_picture_entry(u16 cell);                 // v2: VRAM of this screen's own (0: none left)
 void display_set_picture_entry(u16 cell, u16 e);

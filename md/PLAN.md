@@ -288,3 +288,22 @@ copy, never run (it overfilled the work RAM: black screen).
 - `tools/md/memdiff.py INPUT FRAME [--entrance=N]`: the level's 64 KB memory in Godot (its
   md switch `--dump-mem=FRAME,PATH`, game.gd) and the ROM after the same frame; shows
   what differs before the player does. All the random tests above: 0 bytes at frame 1400.
+
+### 2026-11-12 (later): owner's fixes (owner to check)
+Owner: "punching the wall freezes the game for a second and sometimes black square
+appears. also if I punch upwards his arm disappears."
+- **The arm**: 13 of the player's poses have an extra "effect" sprite (player_sprite.gd):
+  the punches' fist (poses 6, 7, 9, 10), the uppercut's fist above his head (12, 17), and
+  others (38, 41, 44, 80-83). The ROM never drew them. Now exported (level1.c pose_fx_*)
+  and drawn behind him, through the enemies' tile cache (table B frames, exact colours in
+  both looks). Checked against Godot's shots (both looks).
+- **The freeze** (v2 dents, marks.c): each dented cell redrew every nearby mark in full,
+  read its picture a pixel at a time and searched the palette for every pixel: a blow took
+  up to 8 TV frames. Now the block of cells round the blow is drawn together (each mark
+  once, into the display's scratch buffer), the picture read a row at a time, the colour
+  mixes remembered: at most 2 TV frames (most blows much less). Could go further.
+- **The black square**: the marked cell's tile was queued for the next blank while its
+  map entry changed at once, so the cell showed an empty tile until then (for the whole
+  freeze). Now sent at once. A scan of every frame of repeated wall punches: none.
+- Test helpers: test_no_dents, test_dent_frames (marks.c), test_cache_full (display.c:
+  cells drawn black for lack of VRAM).
