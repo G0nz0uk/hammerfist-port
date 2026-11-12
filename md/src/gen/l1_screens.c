@@ -11,7 +11,7 @@ extern const V2Tiles l1s4_v2tiles;
 extern const V2Tiles l1s5_v2tiles;
 extern const V2Tiles l1s6_v2tiles;
 extern const V2Tiles l1s7_v2tiles;
-const ScreenLooks level1_screens[] = {
+const ScreenLooks level1_screens[] __attribute__((section(".lvl1"))) = {
     {&l1s0_c64, &l1s0_v2, &l1s0_v2tiles},
     {&l1s1_c64, &l1s1_v2, &l1s1_v2tiles},
     {&l1s2_c64, &l1s2_v2, &l1s2_v2tiles},

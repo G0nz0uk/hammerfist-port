@@ -2,7 +2,7 @@
 
 __attribute__((externally_visible))
 const ROMHeader rom_header = {
-#if (ENABLE_BANK_SWITCH != 0)
+#if 1      // Hammerfist: the SEGA mapper (cart.c), whatever the size
     "SEGA SSF        ",
 #elif (MODULE_MEGAWIFI != 0)
     "SEGA MEGAWIFI   ",

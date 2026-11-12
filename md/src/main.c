@@ -16,6 +16,7 @@
 #include "sound.h"
 #include "status.h"
 #include "ending.h"
+#include "cart.h"
 #include "actors.h"
 
 // Test mode (tools/md/compare.py): the test sets test_magic and puts each game frame's
@@ -227,6 +228,7 @@ int main(bool hard)
 {
     // SGDK's DMA copy buffer: 5 KB, not its 8 KB (14 KB on PAL machines): the work RAM
     // is nearly all the game's (what is copied in one frame stays well under this)
+    cart_map_level(1);                             // (its data into the level window)
     DMA_initEx(0, 0xFFFF, 5 * 1024);
     display_init();
     sound_init();

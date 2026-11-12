@@ -2,7 +2,7 @@
 #include <genesis.h>
 #include "../actors.h"
 
-const ActorObject l1_objects[] = {
+const ActorObject l1_objects[] __attribute__((section(".lvl1"))) = {
     {0x77BE, 66},
     {0x77DC, 66},
     {0x7AAC, 1},
@@ -40,5 +40,5 @@ const ActorObject l1_objects[] = {
     {0x79DA, 226},
     {0x79F8, 227},
 };
-const u8 l1_object_first[] = {0, 4, 9, 13, 17, 21, 25, 29, 36};
-const u16 l1_entrances_table = 0x6C4E;
+const u8 l1_object_first[] __attribute__((section(".lvl1"))) = {0, 4, 9, 13, 17, 21, 25, 29, 36};
+const u16 l1_entrances_table __attribute__((section(".lvl1"))) = 0x6C4E;

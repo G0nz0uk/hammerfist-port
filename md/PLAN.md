@@ -466,3 +466,25 @@ enemies).
 - Tests: `test_end` (main.c: the level ends at that frame), `test_energy` (both energies at
   the start, Godot's --energy; compare.py `--energy=N`), `test_poke_addr/val` (a byte of
   the level's memory at the start, Godot's --poke; compare.py `--poke=ADDR,VAL`).
+
+### 2026-11-12 (late night): a bigger cartridge, for levels 2-4 (owner to check)
+Owner, asked how to fit all four levels (about 6.5 MB, a plain cartridge holds 4 MB):
+"1 and 3": a bigger cartridge with SEGA's bank switching, **and** the music redone for the
+Mega Drive's own sound chips (FM + PSG) later (frees ~1.7 MB of samples).
+- **The level window**: the 68000 sees 4 MB of cartridge as eight 512 KB regions; SEGA's
+  mapper (as Super Street Fighter II's: registers 0xA130F3-FF, the ROM header says "SEGA
+  SSF") picks which 512 KB bank each of regions 1-7 shows. Regions 5-7, 0x280000-0x3FFFFF
+  (1.5 MB), show the current level's data (cart.c `cart_map_level`, at the start). Level 1
+  is stored there itself (banks 5-7); levels 2-4 will go past the first 4 MB (banks 8-16):
+  about 8.5 MB in all. Code, sound and shared data stay below 0x280000 (1.85 MB used of
+  2.5). No slow-down: the game reads plain addresses (SGDK's own bank switching would go
+  through a function for every resource).
+- How: `tools/md/tag_levels.py` (run by build.sh) tags every array in md/src/gen/l1_*.c and
+  level1.c with section `.lvl1`; `md/md.ld` (SGDK's md.ld plus the window) puts that section
+  and res/level1.o's data at 0x280000; `md/makefile.md` is SGDK's makefile linking with it.
+  Level 1's data: 1.04 MB of the window's 1.5.
+- Checked: compare.py "same" (entrances 0 and 12 with enemies). A test build with level 1
+  stored past 4 MB (`sh tools/md/build.sh "LDEXTRA=-Wl,--defsym=LVL1_AT=0x400000"`, a
+  5.1 MB ROM, the window's own place left empty) plays the same as Godot and draws its
+  screens: the mapper works in Genesis Plus GX (RetroArch's core). Other emulators and flash
+  carts with the SEGA mapper (BlastEm, MiSTer, Everdrive) should too: not tried.
