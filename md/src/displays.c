@@ -28,7 +28,7 @@ void displays_screen(u16 screen)
         display_set_picture_entry(now->cells[i * 2], TILE_ATTR_FULL(now->cells[i * 2 + 1], TRUE, FALSE, FALSE, base + i));
     sample = 0;
     wait = 0;
-    VDP_loadTileData(now->frames, base, now->cell_count, DMA_QUEUE);
+    display_tiles(now->frames, base, now->cell_count, DMA_QUEUE);
 }
 
 // a sample's first half of the cells one frame, the rest the next (each frame's DMA half
@@ -42,9 +42,9 @@ void displays_tick(void)
     u16 half = now->cell_count / 2;
     const u32 *f = now->frames + (u32)sample * now->cell_count * 8;
     if (wait == 0)
-        VDP_loadTileData(f, base, half, DMA_QUEUE);
+        display_tiles(f, base, half, DMA_QUEUE);
     else if (wait == 1)
-        VDP_loadTileData(f + half * 8, base + half, now->cell_count - half, DMA_QUEUE);
+        display_tiles(f + half * 8, base + half, now->cell_count - half, DMA_QUEUE);
     if (++wait >= l1_display_step)
     {
         wait = 0;

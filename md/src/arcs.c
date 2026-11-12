@@ -187,7 +187,7 @@ static void shape(u16 path)
     if ((((u32)t) & 0x1FFFF) + 128 <= 0x20000)
         DMA_queueDmaFast(DMA_VRAM, (void *)t, to * 32, 64, 2);
     else
-        VDP_loadTileData(t, to, 4, DMA_QUEUE);
+        display_tiles(t, to, 4, DMA_QUEUE);
 }
 
 // The bolts of place ti (row * 10 + column) anew: its old ones' sprites freed, its new

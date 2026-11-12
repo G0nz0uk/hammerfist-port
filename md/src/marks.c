@@ -17,6 +17,18 @@
 #include "fx.h"
 #include "sound.h"
 
+extern void prof(u16 k);       // (main.c: test only, profiling)
+volatile u16 test_mt[6];       // test: a blow's lines: start, cells, draw, send, chips
+static u32 mt_last;
+static void mt(u16 k)
+{
+    u16 v = GET_VCOUNTER;                 // (vtimer goes up at the blank, line 224)
+    u32 now = vtimer * 262 + (v >= 224 ? v - 224 : v + 38);
+    if (k < 6)
+        test_mt[k] = now - mt_last;
+    mt_last = now;
+}
+
 #define SCREENS 16
 #define MARKS 10                         // a screen's marks
 #define CELLS 24                         // cells with marks drawn in, a screen
@@ -39,12 +51,16 @@ static u16 cells_used;
 static u16 wire_base;                    // VRAM: 4 tiles a wire
 static u16 lcg;
 static u16 clock;
+static TransferMethod send_tm = DMA_QUEUE_COPY;   // marked cells' tiles: queued (a blow), now (the screen drawn)
 
 static u16 rnd(u16 n) { return n ? random() % n : 0; }
 static s16 rrange(s16 a, s16 b) { return a + (s16)rnd(b - a + 1); }
 // the marks' own random numbers (the same shape every time from a mark's seed)
 static u16 lrand(void) { lcg = lcg * 25173 + 13849; return lcg; }
-static s16 lrange(s16 a, s16 b) { return a + (s16)(lrand() % (u16)(b - a + 1)); }
+static s16 lrange(s16 a, s16 b)         // (a multiply, not a division: half the time)
+{
+    return a + (s16)(((u32)lrand() * (u16)(b - a + 1)) >> 16);
+}
 
 // --- colours ---
 
@@ -104,34 +120,45 @@ static u8 *bline;                        // their palette lines
 static s8 bgrid[BLOCK];                  // block cell -> its slot in bpx (-1: not drawn)
 static s16 bx0, by0;                     // the block's top left (screen pixels)
 static u16 bw, bh;                       // its size in cells
-static u8 (*mixed)[16][5];               // mix() results this redraw (0xFF: not yet)
+static u8 mixed[3][16][5];               // mix() results this screen (0xFF: not yet; each is a
+                                         // search of 16 colours: worked out on each blow, ~150 lines)
 
-static void put(s16 x, s16 y, u8 ink)
+static u8 brow[6];                       // the block's rows: their first slot in bgrid
+
+// (a pixel a time, so cheap matters: a byte and a nibble, not a 32-bit row shifted up to
+// 28 places three times; the plant check kept with the mix)
+volatile u8 test_no_dents;                    // test: no dents or cracks
+static inline __attribute__((always_inline)) void put(s16 x, s16 y, u8 ink)
 {
     x -= bx0;
     y -= by0;
     u16 gx = (u16)x >> 3, gy = (u16)y >> 3;
     if (x < 0 || y < 0 || gx >= bw || gy >= bh)
         return;
-    s8 i = bgrid[gy * bw + gx];
+    s8 i = bgrid[brow[gy] + gx];
     if (i < 0)
         return;
-    u16 sh = 28 - 4 * (x & 7);
-    u32 *row = &bpx[i][y & 7];
-    u8 under = (*row >> sh) & 15;
+    u8 *p = (u8 *)&bpx[i][y & 7] + ((x & 7) >> 1);
+    bool hi = !(x & 1);                  // (the left pixel of a byte is its high nibble)
+    u8 under = hi ? *p >> 4 : *p & 15;
     if (!under)
         return;                          // (empty space behind: no wall to mark)
     u16 l = bline[i];
-    u16 c = pal[l * 16 + under];
-    if (((c >> 5) & 7) > ((c >> 1) & 7) + 1 && ((c >> 5) & 7) > ((c >> 9) & 7) + 1)
-        return;                          // (a plant in front of the wall)
     u8 *m = &mixed[l][under][ink];
     if (*m == 0xFF)
     {
-        const u8 *k = INK[ink];
-        *m = mix(l, under, k[0], k[1], k[2], k[3]);
+        u16 c = pal[l * 16 + under];
+        if (((c >> 5) & 7) > ((c >> 1) & 7) + 1 && ((c >> 5) & 7) > ((c >> 9) & 7) + 1)
+            *m = 0xFE;                   // (a plant in front of the wall)
+        else
+        {
+            const u8 *k = INK[ink];
+            *m = mix(l, under, k[0], k[1], k[2], k[3]);
+        }
     }
-    *row = (*row & ~(0xFUL << sh)) | ((u32)*m << sh);
+    if (*m == 0xFE)
+        return;
+    *p = hi ? (*p & 0x0F) | (*m << 4) : (*p & 0xF0) | *m;
 }
 
 // a direction (1/1024 turn) step: x64
@@ -145,13 +172,16 @@ static void draw_dent(const Mark *m)
 {
     lcg = m->seed;
     s16 r = lrange(0, 1) + (m->hits + 1) / 2;            // the pit grows with each blow
+    // (worked out once: in the loop the division by 10 was a library call each pixel)
+    s16 edge = (r * 10 + 3) * (r * 10 + 3) / 10, pit = (2 * r - 1) * (2 * r - 1);
+    static const u8 SQ[17] = {64, 49, 36, 25, 16, 9, 4, 1, 0, 1, 4, 9, 16, 25, 36, 49, 64};
     for (s16 y = -r; y <= r; y++)
         for (s16 x = -r; x <= r; x++)
         {
-            s16 d2 = x * x + y * y;
-            if (d2 * 10 > (r * 10 + 3) * (r * 10 + 3) / 10)
+            s16 d2 = SQ[x + 8] + SQ[y + 8];          // (r is at most 4)
+            if (d2 * 10 > edge)
                 continue;
-            u8 ink = d2 * 4 < (2 * r - 1) * (2 * r - 1) ? PIT : RIM;
+            u8 ink = d2 * 4 < pit ? PIT : RIM;
             if (x + y < -r + 1 && ink == RIM)
                 ink = LIP;                               // its lit upper-left lip
             put(m->x + x, m->y + y, ink);
@@ -215,7 +245,10 @@ static void draw_crack(const Mark *m)
 
 // the cells round a mark: each gets (or keeps) a marked copy, drawn again from its
 // picture tile with every mark near it
-static void mark_cells(const Mark *m)
+// all: every mark near drawn again from the picture's pixels (a mark grown); else only m,
+// drawn last over what its cells show now (a new mark: the same result, a mark's pixels
+// instead of a screen's: ~1000 cycles a pixel on the 68000)
+static void mark_cells(const Mark *m, bool all)
 {
     s16 reach = m->crack ? 12 + m->hits * 3 : 4 + m->hits * 3;
     s16 c0 = (m->x - reach) >> 3, c1 = (m->x + reach) >> 3;
@@ -224,13 +257,15 @@ static void mark_cells(const Mark *m)
     if (r1 - r0 >= 6) { r0 = ((m->y) >> 3) - 2; r1 = r0 + 5; }
     u32 (*px)[8] = (u32 (*)[8])display_scratch();   // (36 tiles: the stack is 2.5 KB)
     u8 lines[BLOCK], ks[BLOCK];
-    u16 n = 0;
+    u16 n = 0, had = cells_used;
     bpx = px;
     bline = lines;
     bx0 = c0 * 8;
     by0 = r0 * 8;
     bw = c1 - c0 + 1;
     bh = r1 - r0 + 1;
+    for (u16 r = 0; r < bh; r++)
+        brow[r] = r * bw;
     for (s16 cy = r0; cy <= r1; cy++)
         for (s16 cx = c0; cx <= c1; cx++)
         {
@@ -250,19 +285,23 @@ static void mark_cells(const Mark *m)
                 orig[k] = e;
                 cells_used++;
             }
-            display_entry_rows(orig[k], px[n]);
+            if (!all && k < had)
+                display_read_tile(cell_base + k, px[n]);   // (marked already: as it is now)
+            else
+                display_entry_rows(orig[k], px[n]);
             lines[n] = (orig[k] >> 13) & 3;
             ks[n] = k;
             *g = n++;
         }
+    prof(28);
+    mt(1);
     if (!n)
         return;
-    u8 mix_memo[3][16][5];                       // (on the stack: only while drawing)
-    memset(mix_memo, 0xFF, sizeof(mix_memo));
-    mixed = mix_memo;
     for (u16 i = 0; i < mark_count[here]; i++)
     {
         const Mark *o = &marks[here][i];
+        if (!all && o != m)
+            continue;
         if (o->x < bx0 - 40 || o->x > bx0 + bw * 8 + 40 || o->y < by0 - 40 || o->y > by0 + bh * 8 + 40)
             continue;
         if (o->crack)
@@ -270,13 +309,24 @@ static void mark_cells(const Mark *m)
         else
             draw_dent(o);
     }
-    // (sent now, not queued for the next blank: the cells point at them at once, and till
-    // then showed an empty tile, a black square; all sent first: setting an entry may use
-    // the scratch room)
-    for (u16 i = 0; i < n; i++)
-        VDP_loadTileData(px[i], cell_base + ks[i], 1, DMA);
+    prof(30);
+    mt(2);
+    // (queued for the blank, slots in a row together: sent now, while the picture is drawn,
+    // the 68000 waited for each, ~100 lines a blow. The cells' new entries go out in the
+    // same blank just after them (display_send_rows), so no cell shows an empty tile.
+    // All queued first: setting an entry may use the scratch room)
+    for (u16 i = 0; i < n;)
+    {
+        u16 j = i + 1;
+        while (j < n && ks[j] == ks[j - 1] + 1)
+            j++;
+        display_tiles(px[i], cell_base + ks[i], j - i, send_tm);
+        i = j;
+    }
     for (u16 i = 0; i < n; i++)
         display_set_picture_entry(cell_of[ks[i]], (orig[ks[i]] & 0xE000) | (cell_base + ks[i]));
+    prof(31);
+    mt(3);
 }
 
 // --- the game's calls ---
@@ -285,6 +335,7 @@ void marks_screen(u16 s, const u16 *palette)
 {
     here = s < SCREENS ? s : 0xFFFF;
     pal = palette;
+    memset(mixed, 0xFF, sizeof(mixed));
     cells_used = 0;
     cell_base = wire_base = 0;
     if (here == 0xFFFF)
@@ -293,8 +344,10 @@ void marks_screen(u16 s, const u16 *palette)
     wire_base = display_alloc_tiles(WIRES * 4);
     if (!cell_base)
         return;
+    send_tm = DMA;                                    // (the screen's map is written at once)
     for (u16 i = 0; i < mark_count[here]; i++)
-        mark_cells(&marks[here][i]);
+        mark_cells(&marks[here][i], FALSE);           // (in order, each over the last)
+    send_tm = DMA_QUEUE_COPY;
     for (u16 i = 0; i < wire_count[here]; i++)
         wires[here][i].shown_a = 0x7FFF;              // (drawn afresh)
 }
@@ -310,7 +363,6 @@ static void chips(s16 x, s16 y, u16 count)
         fx_shard(x + rrange(-2, 2), y + rrange(-2, 2), x, y + 4, l, grey);
 }
 
-volatile u8 test_no_dents;                    // test: no dents or cracks
 volatile u16 test_dent_frames;                // test: TV frames the last dent took
 
 static void marks_wall_do(s16 gx, s16 gy, bool butt);
@@ -325,6 +377,8 @@ void marks_wall(s16 gx, s16 gy, bool butt)
 
 static void marks_wall_do(s16 gx, s16 gy, bool butt)
 {
+    prof(3);
+    mt(0);
     if (butt)
         sound_effect(SFX_THUD);               // (Godot's v2: her head thuds on the wall)
     s16 x = gx - 280, y = gy - 51;
@@ -345,16 +399,23 @@ static void marks_wall_do(s16 gx, s16 gy, bool butt)
             m = o;
     }
     if (m)
+    {
+        u8 was = m->hits;
         m->hits = butt ? (m->hits < 8 ? m->hits + 1 : 8) : (m->hits + 2 < 5 ? m->hits + rrange(1, 2) : 5);
+        if (m->hits != was)
+            mark_cells(m, TRUE);              // (grown: all near it again; as big as it gets: as it was)
+    }
     else
     {
         if (mark_count[here] >= MARKS)
             return;
         m = &marks[here][mark_count[here]++];
         *m = (Mark){x, y, random(), butt ? 1 : rrange(0, 2), butt};
+        mark_cells(m, FALSE);
     }
-    mark_cells(m);
     chips(m->x, m->y, butt ? 4 + m->hits * 2 : 8);
+    prof(29);
+    mt(4);
 }
 
 void marks_wire(s16 x, s16 y, s16 most)
@@ -409,7 +470,7 @@ static void draw_wire(u16 k, const Wire *w)
         u16 sh = 28 - 4 * (px_ & 7);
         *r = (*r & ~(0xFUL << sh)) | ((u32)tipc << sh);
     }
-    VDP_loadTileData(t, wire_base + k * 4, 4, DMA_QUEUE_COPY);
+    display_tiles(t, wire_base + k * 4, 4, DMA_QUEUE_COPY);
 }
 
 u16 marks_draw(u16 n, u16 max)

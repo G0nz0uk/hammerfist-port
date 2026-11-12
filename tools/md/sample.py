@@ -1,7 +1,7 @@
 """Where the 68000 spends a frame: a sampling profiler. The ROM (main.c test_sample) notes
 where the 68000 is every 8 lines; this totals them by source line and by function.
 
-    uv run tools/md/sample.py [--entrance=N] [--frames=150] [--top=40] [--heavy=LINES] [--rom=ROM] [symbol,value ...]
+    uv run tools/md/sample.py [--entrance=N] [--frames=150] [--top=40] [--heavy=LINES] [--rom=ROM] [symbol,value ...] (value wN: a 16-bit word)
 
 Build with line numbers first for the source lines: touch md/src/*.c, then
 sh tools/md/build.sh EXTRA_FLAGS=-g (-g changes nothing in the code; make doesn't rebuild
@@ -37,7 +37,7 @@ for i in range(150 + frames):
     ram.put(syms["test_joy"], 0xFF)
     ram.put(syms["test_sample"], 1)
     for k, v in pokes:
-        ram.put(syms[k], int(v))
+        (ram.put_word if v.startswith("w") else ram.put)(syms[k], int(v.lstrip("w")))
     if "entrance" in opt:
         ram.put(syms["test_entrance"], int(opt["entrance"]) + 1)
     if i == 150:

@@ -251,7 +251,7 @@ static u16 cell_entry(u8 ch, u8 colour, TransferMethod tm)
     }
     else
         make_cell_tile(tile_buf, ch, colour, identity);
-    VDP_loadTileData(tile_buf, t, 1, tm);
+    display_tiles(tile_buf, t, 1, tm);
     return cache[key] = TILE_ATTR_FULL(line, TRUE, FALSE, FALSE, t);
 }
 
@@ -363,6 +363,22 @@ void display_send_rows(void)
         *pw = cw[1];
     }
     Z80_disableBusProtection();
+}
+
+// Tiles to VRAM: queued for the blank (DMA_QUEUE, DMA_QUEUE_COPY) or now. SGDK drops a
+// queued transfer without a word when its queue (80) or copy buffer (5 KB) is full: the
+// cells then show an empty tile, a black square. Then they are sent at once instead.
+volatile u16 test_dma_drop, test_dma_qmax, test_dma_bmax;   // test: queued transfers that didn't fit; the most queued, bytes
+void display_tiles(const u32 *src, u16 index, u16 n, TransferMethod tm)
+{
+    if (tm == DMA_QUEUE || tm == DMA_QUEUE_COPY)
+    {
+        if (DMA_transfer(tm, DMA_VRAM, (void *)src, index * 32, n * 16, 2))
+            return;
+        test_dma_drop++;
+        tm = DMA;
+    }
+    VDP_loadTileData(src, index, n, tm);
 }
 
 // Each map tile's 16 map entries, made once per screen (and look): redrawing a tile that
@@ -731,7 +747,7 @@ static u16 status_entry(u8 code, u8 colour)
         }
         tile_buf[y] = row;
     }
-    VDP_loadTileData(tile_buf, st_vram + k, 1, new_tiles == DMA ? DMA : DMA_QUEUE_COPY);
+    display_tiles(tile_buf, st_vram + k, 1, new_tiles == DMA ? DMA : DMA_QUEUE_COPY);
     st_lines[k] = line;
     return st_line_entry(k);
 }
@@ -964,7 +980,7 @@ static s16 cell_mask(u16 cell, u16 *budget)
     mask_hash[(e ^ (e >> 8) ^ (ch << 3) ^ co) & 255] = k + 1;
     mask_used[k] = any ? 2 : 1;
     if (any)
-        VDP_loadTileData(tile_buf, mask_base + k, 1, DMA_QUEUE_COPY);
+        display_tiles(tile_buf, mask_base + k, 1, DMA_QUEUE_COPY);
     return k;
 }
 
@@ -1144,7 +1160,7 @@ static u16 actor_tiles(u8 frame, u8 colour, u8 letter, u16 *line)
     const u8 *in = (const u8 *)src;
     for (u16 i = 0; i < 72 * 4; i++)
         buf[i] = tab[in[i]];
-    VDP_loadTileData(tile_buf, ac_vram + k * 9, 9, DMA_QUEUE_COPY);
+    display_tiles(tile_buf, ac_vram + k * 9, 9, DMA_QUEUE_COPY);
     ac_key[k] = key;
     ac_line[k] = l;
     *line = l;
@@ -1314,12 +1330,12 @@ static void draw_sprites(void)
         }
         if (top != shown_top)
         {
-            VDP_loadTileData(level->pose_tiles + top * 18 * 8, PLAYER_TILES, 9, DMA_QUEUE);
+            display_tiles(level->pose_tiles + top * 18 * 8, PLAYER_TILES, 9, DMA_QUEUE);
             shown_top = top;
         }
         if (legs != shown_legs)
         {
-            VDP_loadTileData(level->pose_tiles + (legs * 18 + 9) * 8, PLAYER_TILES + 9, 9, DMA_QUEUE);
+            display_tiles(level->pose_tiles + (legs * 18 + 9) * 8, PLAYER_TILES + 9, 9, DMA_QUEUE);
             shown_legs = legs;
         }
         PAL_setColor(PAL3_BASE + SLOT_OUTLINE, c64_palette[p->outline_colour]);
@@ -1389,7 +1405,7 @@ static void draw_sprites(void)
         {
             if (tiles != shown_shot)
             {
-                VDP_loadTileData(tiles, SHOT_TILES, 9, DMA_QUEUE);
+                display_tiles(tiles, SHOT_TILES, 9, DMA_QUEUE);
                 shown_shot = tiles;
             }
             PAL_setColor(PAL3_BASE + SLOT_SPRITE, c64_palette[colour & 15]);
@@ -1416,6 +1432,10 @@ static void draw_sprites(void)
         VDP_setSpriteFull(n++, -32, -32, SPRITE_SIZE(1, 1), 0, 1);
     VDP_setSpriteLink(n - 1, 0);
     VDP_updateSprites(n, DMA_QUEUE);
+    if (DMA_getQueueSize() > test_dma_qmax)
+        test_dma_qmax = DMA_getQueueSize();
+    if (DMA_getQueueTransferSize() > test_dma_bmax)
+        test_dma_bmax = DMA_getQueueTransferSize();
 }
 
 void display_init(void)
@@ -1488,6 +1508,17 @@ u8 display_v2_pixel(s16 x, s16 y, u8 *line)
 // v2: a pixel of a picture or animation tile's map entry (its palette line too)
 // a scratch buffer of 40 tiles, free between calls (marks.c borrows it)
 u32 *display_scratch(void) { return tile_buf; }
+
+// a tile's pixels read back from VRAM (8 rows)
+void display_read_tile(u16 index, u32 *rows)
+{
+    SYS_disableInts();                           // (nothing else may move the VDP's address)
+    VDP_setAutoInc(2);
+    *(vu32 *)VDP_CTRL_PORT = VDP_READ_VRAM_ADDR((u32)index * 32);
+    for (u16 y = 0; y < 8; y++)
+        rows[y] = *(vu32 *)VDP_DATA_PORT;
+    SYS_enableInts();
+}
 
 // v2: a picture cell's 8 rows of pixels (an entry display_picture_entry gave), flips done
 void display_entry_rows(u16 e, u32 *rows)
@@ -1565,7 +1596,7 @@ void display_wreck(const Engine *e)
         return;
     u16 base = v2_cache_base + cache_used;
     cache_used += e->tile_count;
-    VDP_loadTileData(e->tiles, base, e->tile_count, new_tiles == DMA ? DMA : DMA_QUEUE_COPY);
+    display_tiles(e->tiles, base, e->tile_count, new_tiles == DMA ? DMA : DMA_QUEUE_COPY);
     for (u16 i = 0; i < e->cell_count; i++)
     {
         u16 cell = e->cells[i * 2];

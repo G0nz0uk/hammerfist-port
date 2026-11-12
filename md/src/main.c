@@ -67,7 +67,7 @@ volatile u8 test_calib;     // test: a loop of known length each frame (prof 29)
 volatile u32 test_prof[32]; volatile u16 test_prof_on;
 static u16 prof_last;
 volatile u16 test_work_now, test_work_last;
-volatile u8 test_prof_frame[32], test_prof_last[32];   // test: each part's lines in this frame, the last
+volatile u16 test_prof_frame[32], test_prof_last[32];   // test: each part's lines in this frame, the last
 void prof(u16 k)
 {
     if (test_magic != 0x7E57 || !test_prof_on)

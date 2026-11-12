@@ -372,3 +372,36 @@ Owner: "carry on" / "don't stop". Speed was the main open item.
   TV frames get a game frame against 90-100 on NTSC. NB: on NTSC (60 Hz) the game runs a
   game frame per TV frame when it keeps up, 20% faster than the C64. Owner to decide.
   (prof.py's line counts are NTSC-only; frames are right on both.)
+
+### 2026-11-12 (night): the black patch by the door; punching walls much faster (owner to check)
+Owner: "black space and door not working" (screen 0, v2, standing at the right-hand door
+punching) and "slow down again once I'd smash things up".
+- **The black patch**: not found in the map or in VRAM (the plane check: 0 bad entries
+  with dents, smashing, random play with enemies, both looks), and no transfer lost (below).
+  It looks like dents: a blow beside the door lands on its white stripes, and the dents'
+  dark pits there read as a black hole. Godot's v2 does the same (screenshot: a dark,
+  cracked patch on the door at fist height). Owner to say: is that what it was (did it
+  come while punching the door?), and should doors take dents at all? The door itself
+  opens once the screen's goal is done ("SECURITY SYSTEM BREACHED"), as before.
+- **Dents were slow**: each blow took 3-6 TV frames (marks.c mark_cells redrew every mark
+  near it, pixel by pixel, at ~1000 cycles a pixel on the 68000). Now:
+  - a blow that doesn't change a dent (already as big as it gets) redraws nothing;
+  - a new dent is drawn only itself, over its cells as they are now (read back from VRAM:
+    display_read_tile), the same picture as drawing them all again;
+  - the colour mixes (each a search of 16 colours) are kept for the screen, not worked out
+    again each blow; a pixel is a byte and a nibble, not a 32-bit row shifted three times;
+    the marks' own random numbers by a multiply, not a division (so dents' shapes differ
+    from the last build's: they are random anyway);
+  - the dented cells' tiles go out in the blank with the map rows, not while the picture
+    is drawn.
+  Punching a wall (a blow every 20 game frames, 600 TV frames): 355 -> 434 game frames at
+  the door, 352 -> 403 on the wall above the panel, 482 -> 563 on the left (idle: ~472).
+- **Transfers never lost**: SGDK drops a queued transfer without a word when its queue
+  (80) or copy buffer (5 KB) is full, and the cells then show an empty tile, a black
+  square. All queued tile uploads now go through display.c display_tiles, which sends one
+  at once instead if it doesn't fit (test_dma_drop counts them: none in any test; the
+  queue's most was 48 entries, 3 KB, with everything smashed).
+- Tools: sample.py / heavy.py take 16-bit values (`symbol,wN`); heavy.py has the dents'
+  parts (m cells, m draw, m send); main.c's per-part lines are 16 bits; marks.c test_mt
+  times a blow's parts (lines, from the frame counter and the line counter).
+- NB for tests: main.c test_look is 1 for the C64 look, 2 for v2 (0: as the pad says, v2).
