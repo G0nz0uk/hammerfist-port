@@ -5,12 +5,13 @@
 // the first 4 MB.
 #include "cart.h"
 
-extern char __lvl1_bank[];          // (md.ld: the bank its data starts in, as an address)
+// (md.ld: the bank each level's data starts in, as an address)
+extern char __lvl1_bank[], __lvl2_bank[], __lvl3_bank[], __lvl4_bank[];
 
 void cart_map_level(u16 n)
 {
-    u16 bank = (u16)(u32)__lvl1_bank;
-    (void)n;                        // (only level 1 so far)
+    const char *const banks[4] = {__lvl1_bank, __lvl2_bank, __lvl3_bank, __lvl4_bank};
+    u16 bank = (u16)(u32)banks[(n - 1) & 3];
     volatile u8 *reg = (volatile u8 *)0xA130FB;
     SYS_disableInts();
     reg[0] = bank;                  // 0x280000-0x2FFFFF

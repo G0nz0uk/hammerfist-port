@@ -2,6 +2,7 @@
 // as sprites. A fish or bubble shows only where every cell under it is water (sprites
 // can't be cut to the window frames pixel by pixel): it slips out of sight at the frames.
 #include "water.h"
+#include "levels.h"
 #include "trig.h"
 #include "display.h"
 
@@ -33,16 +34,16 @@ static u8 fish_hi[FISH_MAX];
 static u32 bub_rows[16];
 static const u32 ROW_BIT[20] = {0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80, 0x100, 0x200, 0x400, 0x800, 0x1000, 0x2000, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000, 0x80000};
 
-static const u8 WIDTH[3] = {7, 10, 22}, HEIGHT[3] = {3, 5, 5}, TILES[3] = {1, 2, 3}, AT[3] = {0, 1, 3};
+static const u8 WIDTH[3] = {7, 10, 22}, HEIGHT[3] = {3, 5, 5}, TILES[3] = {1, 2, 3}, TILE_AT[3] = {0, 1, 3};
 
 static void water_masks(void);
 
 void water_screen(u16 screen)
 {
     now = NULL;
-    for (u16 i = 0; i < l1_water_count; i++)
-        if (l1_water[i].screen == screen)
-            now = &l1_water[i];
+    for (u16 i = 0; i < *lv->water_count; i++)
+        if (lv->water[i].screen == screen)
+            now = &lv->water[i];
     if (!now)
         return;
     fresh = TRUE;
@@ -160,7 +161,7 @@ static void work_fish(void)
         bool left = f->speed < 0;
         u16 sw = TILES[f->kind] * 8;
         u16 size = SPRITE_SIZE(TILES[f->kind], 1) << 8;
-        u16 attr = TILE_ATTR_FULL(now->line, TRUE, FALSE, left, base + f->colour * 6 + AT[f->kind]);
+        u16 attr = TILE_ATTR_FULL(now->line, TRUE, FALSE, left, base + f->colour * 6 + TILE_AT[f->kind]);
         s16 x = (run[i] >> 8);
         u16 ph = wob + f->phase;
         for (u16 k = 0; k < f->school && m < FISH_MAX; k++, m++, x += 9, ph += 163)

@@ -64,6 +64,24 @@ void mem_put(u16 a, u8 v)
 
 // --- switches, walls, destroyed groups ---
 
+static u16 lookup(const u16 *from, const u16 *to, u16 n, u16 a)
+{
+    s16 lo = 0, hi = (s16)n - 1;
+    while (lo <= hi)
+    {
+        s16 mid = (lo + hi) >> 1;
+        if (from[mid] == a)
+            return to[mid];
+        if (from[mid] < a)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return a;
+}
+u16 AT(u16 a) { return lookup(level->at_from, level->at_to, level->at_count, a); }
+u16 l1_routine(u16 a) { return lookup(level->rt_from, level->rt_to, level->rt_count, a); }
+
 bool level_switch_on(u8 i)
 {
     return mem_byte(0x1200 + i) != 0;
@@ -139,6 +157,8 @@ void level_refresh_walls(void)
 
 static u8 group(u8 i) { return mem_byte(0x02C0 + (i & 0x3F)); }
 static void set_group(u8 i, u8 v) { mem_put(0x02C0 + (i & 0x3F), v); }
+u8 level_group(u8 i) { return group(i); }
+void level_set_group(u8 i, u8 v) { set_group(i, v); }
 
 // --- the screen's characters ---
 
@@ -220,6 +240,19 @@ static void set_char(u16 cell, u8 ch, u8 col)
     cell_char[cell] = ch;
     cell_colour[cell] = col;
     mark(cell);
+}
+
+// $6D0A and the like: 9 cells of a row given colours from a table (keeping each cell's
+// multicolour bit), as level_state.gd paint_row (level 2's tank)
+void state_paint_row(u16 row, u16 col, u16 src)
+{
+    for (u16 k = 0; k < 9; k++)
+    {
+        u16 cell = row * 40 + col + k;
+        u8 ch, co;
+        state_get_char(cell, &ch, &co);
+        set_char(cell, ch, (co & 8) | mem_byte(src + k));
+    }
 }
 
 static u8 group_of(const Override *o)
@@ -785,7 +818,7 @@ void level_start(const LevelData *data, const u8 *memory)
     for (u16 i = 0; i < 0x40; i++)
         mem_put(0x1200 + i, 0);              // switches
     for (u16 i = 0; i < 4; i++)
-        mem_put(0xBC30 + i, 0);              // level flags (level 1's address)
+        mem_put(AT(0xBC30) + i, 0);          // level flags ($BC30 in level 1)
     for (u16 x = 0; x < t->breakables_end; x += 4)
         mem_put(t->breakables + 1 + x, mem_byte(t->breakables + x) & 0x3F);
     for (u16 x = 0; x < mem_byte(t->object_count); x += 3)
@@ -807,8 +840,32 @@ void level_start(const LevelData *data, const u8 *memory)
 static void on_enter(void)
 {
     const ScreenInfo *s = &level->screen_info[screen];
+    if (level->number == 2 && s->on_enter == 0x76BF)
+    {
+        // screen 3's tank: swimming up into it (entrance 11) it fills behind the player,
+        // otherwise it is full
+        if (entrance == 0x0B)
+        {
+            mem_put(L2_TANK, 0);
+            mem_put(L2_TANK_MODE, 1);
+        }
+        else
+        {
+            mem_put(L2_TANK, 0x4B);
+            mem_put(L2_TANK_MODE, 0);
+            for (u16 r = 0; r < 11; r++)
+                for (u16 k = 0; k < 9; k++)
+                {
+                    u16 cell = (14 + r) * 40 + 2 + k;
+                    u8 ch, co;
+                    state_get_char(cell, &ch, &co);
+                    set_char(cell, ch, 0x0E);
+                }
+        }
+        return;
+    }
     if (level->number != 1)
-        return;                               // TODO levels 2-4
+        return;                               // TODO levels 3-4
     if (s->on_enter == 0x7F40)
     {
         if ((mem_byte(0x0140) & mem_byte(0x0141)) == 0)
@@ -870,8 +927,15 @@ void level_finish(void)
 // $7F70 etc.: level 1's screen update routines
 static void on_update(void)
 {
+    if (level->number == 2)
+    {
+        // screen 7: the end monster is done for once switch $22 is set ($9809)
+        if (level->screen_info[screen].on_update == 0x76FC && level_switch_on(0x22) && ending == 0)
+            start_ending();
+        return;
+    }
     if (level->number != 1)
-        return;                               // TODO levels 2-4
+        return;                               // TODO levels 3-4
     s16 hx = (player.x - 256) >> 1;
     bool busy = player.action == ACT_ENTER || player.action == ACT_LEAVE;
     switch (level->screen_info[screen].on_update)
@@ -1079,8 +1143,19 @@ bool state_hit_entry(u16 addr, u8 code)
             return FALSE;
         case HK_STRONG_DOOR:
             return strong_door(h->addr, h->arg, code);
+        case HK_TANK:
+            // level 2 $8E5A: full, it opens the screen's second door; otherwise it starts
+            // filling
+            if (mem_byte(L2_TANK) >= 0x4B)
+            {
+                state_open_door(1);
+                state_door_timer(1);
+            }
+            else
+                mem_put(L2_TANK_MODE, 1);
+            return FALSE;
         default:
-            return FALSE;                     // TODO level 2's tank
+            return FALSE;
         }
     }
     return FALSE;
@@ -1122,7 +1197,19 @@ bool state_terminal_door(u8 param)
         return TRUE;
     if (level->number == 3 && first_door + d == 3 && mem_byte(0x013D) == 0)
         return FALSE;
-    // TODO level 2's tank terminal
+    if (level->number == 2 && first_door + d == 1)
+    {
+        // $8751: screen 3's terminal drains the tank; its door opens once it is empty.
+        // With no water surface about, every actor blows up instead.
+        mem_put(L2_TANK_MODE, 2);
+        if (!actors_slot_busy(1))
+        {
+            actors_blow_up_all();
+            return TRUE;
+        }
+        if (mem_byte(L2_TANK))
+            return TRUE;
+    }
     state_door_timer(d);
     state_open_door(d);
     return TRUE;

@@ -107,7 +107,8 @@ class Ram:
         self.put(a + 1, v)
 
 
-def rom_trace(rom: Path, frames: list, entrance: int = -1, with_actors: bool = False, poke=None, energy=None):
+def rom_trace(rom: Path, frames: list, entrance: int = -1, with_actors: bool = False, poke=None, energy=None,
+              level: int = 1):
     syms = symbols(rom)
     r = Runner(rom)
     ram = Ram(r)
@@ -120,6 +121,7 @@ def rom_trace(rom: Path, frames: list, entrance: int = -1, with_actors: bool = F
         guard += 1
         ram.put_word(magic, 0x7E57)
         ram.put(syms["test_entrance"], entrance + 1)
+        ram.put(syms["test_level"], level)
         ram.put(syms["test_no_actors"], 0 if with_actors else 1)
         if energy is not None:
             ram.put(syms["test_energy"], energy + 1)
@@ -185,7 +187,7 @@ def main():
     script = json.loads(a.input.read_text())
     frames = joys(script)
     g = godot_trace(a.input, a.level, a.entrance, a.actors, a.poke, a.energy)
-    m = rom_trace(a.rom, frames, a.entrance, a.actors, a.poke, a.energy)
+    m = rom_trace(a.rom, frames, a.entrance, a.actors, a.poke, a.energy, a.level)
     n = min(len(g), len(m))
     bad = [i for i in range(n) if g[i] != m[i]]
     print(f"Godot {len(g)} frames, ROM {len(m)} frames, compared {n}")

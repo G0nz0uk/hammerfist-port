@@ -4,6 +4,7 @@
 // init routine (bytes 1-2), an AI routine run every frame (3-4), a hitbox (5-6) and an
 // animation list ($16-$17). Coordinates are the player's.
 #include "actors.h"
+#include "levels.h"
 #include "level.h"
 #include "player.h"
 #include "rng.h"
@@ -23,12 +24,14 @@ static u8 slot_n;
 static u16 clock;                       // $3A/$3B
 static u16 here;
 
-// level 1's tables ($AA3F pose, explosions, pickups)
-static const u16 EXPLODE[4] = {0xAAD3, 0xAB03, 0xAAC1, 0xAAB8};
-#define PICKUP_ANIM 0xAAF4
-#define PICKUP_BOX 0xA557
-static const u16 ITEM_COLOURS[2] = {0xA547, 0xA54F};
-#define PICKUP_POSE 0xAA3F
+// level 1's tables ($AA3F pose, explosions, pickups), at their places in this level (AT)
+static const u16 EXPLODE_L1[4] = {0xAAD3, 0xAB03, 0xAAC1, 0xAAB8};
+#define EXPLODE(i) AT(EXPLODE_L1[i])
+#define PICKUP_ANIM AT(0xAAF4)
+#define PICKUP_BOX AT(0xA557)
+static const u16 ITEM_COLOURS_L1[2] = {0xA547, 0xA54F};
+#define ITEM_COLOURS(i) AT(ITEM_COLOURS_L1[i])
+#define PICKUP_POSE AT(0xAA3F)
 
 static u8 rnd8(void) { return rng_randi() & 0xFF; }        // $C0D3 (Godot: PlayRng)
 
@@ -273,13 +276,13 @@ void actors_enter_screen(u16 n)                         // $A0F3
     memset(actors, 0, sizeof(actors));
     actor_order_n = 0;
     slot_n = 0;
-    for (u16 i = l1_object_first[n]; i < l1_object_first[n + 1] && slot_n < MAX_SLOTS; i++)
+    for (u16 i = lv->object_first[n]; i < lv->object_first[n + 1] && slot_n < MAX_SLOTS; i++)
     {
         Slot *s = &slots[slot_n++];
         s->actor = -1;
-        s->rec = l1_objects[i].rec;
+        s->rec = lv->objects[i].rec;
         s->delay = mem_byte(s->rec + 0x1D);
-        s->param = l1_objects[i].param;
+        s->param = lv->objects[i].param;
         s->time = clock;
         if ((mem_byte(s->rec) & 0x08) == 0)
             s->time -= 0x8000;                  // not a respawn: due at once
@@ -287,6 +290,7 @@ void actors_enter_screen(u16 n)                         // $A0F3
 }
 
 static bool run_init(Actor *a);
+static s8 level2_init(Actor *a);
 typedef struct { bool ok, place, must; u8 vx, vy; } SpeedSetup;
 static SpeedSetup speed_setup(u16 r);
 static s16 player_column(void);
@@ -309,11 +313,11 @@ static void order_remove(u8 i)
 
 // $8804: while the level ends, every 8 frames an explosion goes off at the next place in the
 // level's table ($7CC1 / $7CCB in level 1: x / 2, y), with the siren ($9807: the screen's
-// flash clock, not drawn); after the last one ($0B) the level is over
-#define BLAST_COUNT 11
-#define BLAST_REC 0x7B06
-#define BLAST_X 0x7CC1
-#define BLAST_Y 0x7CCB
+// flash clock, not drawn); after the last one ($0B in level 1) the level is over
+#define BLAST_COUNT level->blast_count
+#define BLAST_REC level->blast_rec
+#define BLAST_X level->blast_x
+#define BLAST_Y level->blast_y
 static u16 blast_time = (u16)-8;           // $13BE
 
 static void blast(void)
@@ -401,9 +405,9 @@ static void spawn(void)
         // a crate whose shelf is empty: given up before the record is read (it was every
         // frame: a quarter of one), with the one thing reading it changes: its position
         // reset to its start ($40)
-        u16 init = mem_word(rec + 1);
+        u16 init = l1_routine(mem_word(rec + 1));
         s16 col = -2;
-        if ((init == 0x8744 || init == 0x875C) && !speed_setup(init).ok)
+        if ((init == 0x8744 || init == 0x875C) && !speed_setup(mem_word(rec + 1)).ok)
         {
             col = init == 0x8744 ? player_column() : rnd8() & 7;
             if (!shelf_full(col))
@@ -445,7 +449,7 @@ static SpeedSetup speed_setup(u16 r)
 {
     SpeedSetup sp = {FALSE, FALSE, FALSE, 0, 0};
     u16 a = r;
-    if (mem_byte(a) == 0x20 && mem_word(a + 1) == 0x80AC)
+    if (mem_byte(a) == 0x20 && mem_word(a + 1) == AT(0x80AC))
     {
         sp.place = TRUE;
         a += 3;
@@ -518,7 +522,7 @@ static bool place(Actor *a)
         return FALSE;
     }
     const Entrance *e = &level->entrances[param & 0x3F];
-    u8 adjust = mem_byte(l1_entrances_table + 3 + (param & 0x3F) * 4);
+    u8 adjust = mem_byte(*lv->entrances_table + 3 + (param & 0x3F) * 4);
     a->y = (e->y - adjust) & 0xFF;
     a->x = e->x;
     a->facing = a->x < 512 ? 1 : 0;
@@ -620,7 +624,13 @@ static bool run_init(Actor *a)
             return FALSE;
         return speed(a, sp.vx, sp.vy);
     }
-    switch (a->init_routine)
+    if (level->number == 2)
+    {
+        s8 own = level2_init(a);
+        if (own >= 0)
+            return own == 1;
+    }
+    switch (l1_routine(a->init_routine))
     {
     case 0x7E50:
         if (!place(a))
@@ -798,7 +808,7 @@ static void follow_path(Actor *a)
 // $A485: an enemy's punch or kick: attack box (table $A4E7) against the player
 static void enemy_attack(Actor *a, u16 which)
 {
-    u16 t = 0xA4E7 + which * 5;
+    u16 t = AT(0xA4E7) + which * 5;
     u16 saved = a->hitbox;
     a->hitbox = mem_word(t);
     update_box(a);
@@ -852,10 +862,10 @@ static void soldier_move(Actor *a)
             enemy_attack(a, 1);
         break;
     case 2:
-        a->hitbox = mem_word(0x96BF + step * 2);
+        a->hitbox = mem_word(AT(0x96BF) + step * 2);
         break;
     case 3:
-        a->hitbox = mem_word(0x96BF + 8 + step * 2);
+        a->hitbox = mem_word(AT(0x96BF) + 8 + step * 2);
         break;
     }
 }
@@ -876,7 +886,7 @@ static void soldier(Actor *a)
     bool away = ((dx < 0 ? 1 : 0) ^ a->facing) != 0;
     if (a->state == 0 && sees_shot(a))
     {
-        set_anim(a, mem_word(0x960E + (a->state & 0x3F) * 2));
+        set_anim(a, mem_word(AT(0x960E) + (a->state & 0x3F) * 2));
         soldier_move(a);
         draw_actor(a);
         return;
@@ -895,7 +905,7 @@ static void soldier(Actor *a)
         {
             a->state = 0x40 | (rnd8() & 1);
             a->counter = 0;
-            set_anim(a, mem_word(0x960E + (a->state & 0x3F) * 2));
+            set_anim(a, mem_word(AT(0x960E) + (a->state & 0x3F) * 2));
             soldier_move(a);
         }
         draw_actor(a);
@@ -904,7 +914,7 @@ static void soldier(Actor *a)
     if (a->anim_i == 0)
     {
         a->state = 0;
-        set_anim(a, 0x7B24);
+        set_anim(a, AT(0x7B24));
         draw_actor(a);
         return;
     }
@@ -912,13 +922,235 @@ static void soldier(Actor *a)
     draw_actor(a);
 }
 
-static void run_ai(Actor *a)
+// --- level 2's own routines (level 2 addresses; actors.gd _level2_init / _level2_ai) ---
+
+// (L2_TANK, L2_TANK_MODE, L2_CART: actors.h)
+bool actors_slot_busy(u8 k) { return k < slot_n && slots[k].actor >= 0; }
+
+static bool setup_speed(Actor *a, u16 r)
+{
+    SpeedSetup sp = speed_setup(r);
+    if (sp.place && !place(a) && sp.must)
+        return FALSE;
+    return speed(a, sp.vx, sp.vy);
+}
+
+// 1 placed, 0 not now, -1 not one of level 2's
+static s8 level2_init(Actor *a)
+{
+    bool ok = FALSE;
+    switch (a->init_routine)
+    {
+    case 0x750C:
+    {
+        // a drip, when the tile animation of group 6 lets one go
+        u8 g = level_group(6);
+        if (g & 0x1F)
+        {
+            level_set_group(6, g & 0xE0);
+            a->x = 0x138;
+            update_box(a);
+            ok = TRUE;
+        }
+        break;
+    }
+    case 0x8C1E:
+        ok = level_switch_on(8) && setup_speed(a, 0x8BFE);
+        break;
+    case 0x8C28:
+        ok = (level_group(4) & 0xE0) == 0 && setup_speed(a, 0x8BC2);
+        break;
+    case 0x8C34:
+    case 0x8C49:
+        // $8C3A: come in through the entrance if the player swam up into the tank
+        if (entrance == 0x0B)
+            a->flags |= 0x08;
+        ok = setup_speed(a, a->init_routine == 0x8C34 ? 0x8BC2 : 0x8BFE);
+        break;
+    case 0x98E2:
+        // now and then something drops from a random place along the top
+        if (rnd8() < 0x10)
+        {
+            a->y = (rnd8() & 0x3F) + 1;
+            a->x = 0x100 + rnd8() + 0x37;
+            update_box(a);
+            ok = TRUE;
+        }
+        break;
+    case 0x99B5:
+        ok = mem_byte(L2_TANK_MODE) == 1;
+        break;
+    case 0x99D0:
+        if (mem_byte(L2_TANK_MODE))
+        {
+            a->y = 0xDF - mem_byte(L2_TANK);
+            ok = TRUE;
+        }
+        break;
+    case 0x9A9E:
+        ok = mem_byte(L2_CART) == 0 && setup_speed(a, 0x8BDA);
+        break;
+    case 0x9AA8:
+        ok = mem_byte(L2_CART) != 0 && setup_speed(a, 0x8BDA);
+        break;
+    default:
+        return -1;
+    }
+    return ok ? 1 : 0;
+}
+
+// $99E2: the water's surface in screen 3's tank. Filling, it rises a line a step (while the
+// screen's first door is shut) and colours the row it reaches as water; draining, it sinks
+// and gives the rows their own colours back ($6D0A, 9 a row). Full: it splashes and goes.
+static void tank_surface(Actor *a)
+{
+    u8 step = animate(a);
+    if (step == 0)
+    {
+        draw_actor(a);
+        return;
+    }
+    if (a->state == 2)
+    {
+        if (step == 2)
+        {
+            a->state = 0xFF;
+            mem_put(L2_TANK_MODE, 0);
+            return;
+        }
+        draw_actor(a);
+        return;
+    }
+    u8 now = mem_byte(L2_TANK);
+    switch (mem_byte(L2_TANK_MODE))
+    {
+    case 1:
+        if ((state_door_state(0) & 0x1F) == 0)
+        {
+            if (now >= 0x4B)
+            {
+                a->state = 2;
+                set_anim(a, 0x72C6);
+                draw_actor(a);
+                return;
+            }
+            mem_put(L2_TANK, now + 1);
+        }
+        break;
+    case 2:
+        if (now)
+            mem_put(L2_TANK, now - 1);
+        else
+            mem_put(L2_TANK_MODE, 0);
+        break;
+    default:
+        draw_actor(a);
+        return;
+    }
+    a->y = 0xDF - mem_byte(L2_TANK);
+    s16 row = (a->y - 0x8E) >> 3;
+    switch (mem_byte(L2_TANK_MODE))
+    {
+    case 1:
+        state_paint_row(14 + row, 2, 0x6D0A + 0x63);
+        break;
+    case 2:
+        if (row >= 1)
+            state_paint_row(14 + row - 1, 2, 0x6D0A + (row - 1) * 9);
+        break;
+    }
+    draw_actor(a);
+}
+
+// $9AB2: the cart on screens 0 and 1 creeps right; punched off the left of screen 0 it
+// turns up in screen 1, and pushed off the right of screen 1 it is back in screen 0
+static void cart(Actor *a)
+{
+    if (animate(a) != 0)
+    {
+        if (a->x >= 0x264)
+        {
+            mem_put(L2_CART, 0);
+            a->state = 0xFF;
+            return;
+        }
+        if (a->x < 0xDC)
+        {
+            mem_put(L2_CART, 1);
+            a->state = 0xFF;
+            return;
+        }
+        move(a);
+        if (a->vx < 0)
+            reverse_x(a);
+    }
+    draw_actor(a);
+}
+
+// FALSE: not one of level 2's AIs
+static bool level2_ai(Actor *a)
 {
     switch (a->ai_routine)
     {
-    case 0x7DE1:
-        chase(a);
+    case 0x752C:
+        // a drip: gone when its animation ends
+        if (animate(a) == 2)
+        {
+            a->state = 0xFF;
+            return TRUE;
+        }
+        draw_actor(a);
         break;
+    case 0x8B80:
+        // drops in at 2 lines a step down to line $87, then chases the player
+        if (a->y < 0x87)
+        {
+            s16 kx = a->vx, ky = a->vy;
+            a->vx = 0;
+            a->vy = 2;
+            mover(a);
+            a->vx = kx;
+            a->vy = ky;
+        }
+        else
+            chase(a);
+        break;
+    case 0x9882:
+        faller(a, 4);
+        break;
+    case 0x99C0:
+        // bubbles while the tank fills
+        if (mem_byte(L2_TANK) >= 0x4B)
+        {
+            a->state = 0xFF;
+            return TRUE;
+        }
+        animate(a);
+        draw_actor(a);
+        break;
+    case 0x99E2:
+        tank_surface(a);
+        break;
+    case 0x9AB2:
+        cart(a);
+        break;
+    default:
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static void run_ai(Actor *a)
+{
+    if (a->ai_routine == AT(0x7DE1))
+    {
+        chase(a);                               // (the spark spawners' body on its own: level 2)
+        return;
+    }
+    if (level->number == 2 && level2_ai(a))
+        return;
+    switch (l1_routine(a->ai_routine))
+    {
     case 0x7D42:
         spark_spawner(a, 0x7B72);
         break;
@@ -958,7 +1190,7 @@ static void through_door(Actor *a)
         a->hidden = TRUE;
         return;
     }
-    u16 e = l1_entrances_table + (slots[a->slot].param & 0x3F) * 4;
+    u16 e = *lv->entrances_table + (slots[a->slot].param & 0x3F) * 4;
     a->y = (a->y + mem_byte(e + 3)) & 0xFF;
     a->state = 0;
     a->anim_time = clock;
@@ -1158,14 +1390,14 @@ static void pickup(Actor *a)
     }
     // $9FEE: the pickup pose takes the item's colours
     u8 item = a->item >= 8 ? a->item - 8 : a->item;
-    u8 colour = mem_byte(ITEM_COLOURS[0] + item);
+    u8 colour = mem_byte(ITEM_COLOURS(0) + item);
     u16 pose = mem_word(PICKUP_POSE);
     (void)pose;
     mem_put(PICKUP_POSE + 4, colour);
     mem_put(PICKUP_POSE + 8, colour & 0xEF);
     mem_put(PICKUP_POSE + 12, colour & 0xEF);
     mem_put(PICKUP_POSE + 16, colour & 0xEF);
-    mem_put(PICKUP_POSE, mem_byte(ITEM_COLOURS[1] + item));
+    mem_put(PICKUP_POSE, mem_byte(ITEM_COLOURS(1) + item));
     a->facing &= 0xFE;
     draw_actor(a);
 }
@@ -1178,10 +1410,10 @@ static void dying(Actor *a)
     case 0xF0:
         switch (a->size & 0xF0)
         {
-        case 0x00: a->size = 1; a->state = 0xF4; set_anim(a, EXPLODE[0]); break;
-        case 0x10: a->size = 1; a->state = 0xF5; set_anim(a, EXPLODE[1]); break;
-        case 0x20: a->size = 2; a->state = 0xF6; set_anim(a, EXPLODE[2]); break;
-        default:   a->size = 2; a->state = 0xF7; set_anim(a, EXPLODE[3]); break;
+        case 0x00: a->size = 1; a->state = 0xF4; set_anim(a, EXPLODE(0)); break;
+        case 0x10: a->size = 1; a->state = 0xF5; set_anim(a, EXPLODE(1)); break;
+        case 0x20: a->size = 2; a->state = 0xF6; set_anim(a, EXPLODE(2)); break;
+        default:   a->size = 2; a->state = 0xF7; set_anim(a, EXPLODE(3)); break;
         }
         a->blasted = FALSE;
         draw_actor(a);
@@ -1213,7 +1445,7 @@ static void dying(Actor *a)
             }
             a->size = 1;
             a->state = 0xF4;
-            set_anim(a, EXPLODE[0]);
+            set_anim(a, EXPLODE(0));
         }
         draw_actor(a);
         break;

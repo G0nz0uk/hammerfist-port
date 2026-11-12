@@ -12,6 +12,7 @@
 //   small fires, then blasts going off bit by bit; it stays wrecked (lamps out, scorched,
 //   holed, the pipe snapped: tiles captured from Godot), spitting sparks and smoking.
 #include "arcs.h"
+#include "levels.h"
 #include "fx.h"
 #include "display.h"
 #include "level.h"
@@ -24,11 +25,12 @@
 #define FP(v) ((s16)((v) * 64))
 enum { WHITE = 7 };
 
-static const ArcData *arcs = &l1_arcs;
-static const ArcPipe *pipes = l1_pipes;
-static const u16 *pipe_count = &l1_pipe_count;
-static const Engine *engines = l1_engines;
-static const u16 *engine_count = &l1_engine_count;
+// (the current level's: levels.h)
+#define arcs (lv->arcs)
+#define pipes (lv->pipes)
+#define pipe_count (lv->pipe_count)
+#define engines (lv->engines)
+#define engine_count (lv->engine_count)
 
 volatile u8 test_arcs_off;              // test: 1 no bolts, 2 no flash, 4 no arcs at all
 static u16 here = 0xFFFF;

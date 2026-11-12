@@ -102,11 +102,39 @@ SECTIONS
   ASSERT (ADDR (.text) + SIZEOF (.text) + SIZEOF (.data) <= 0x280000, "the code and shared data reach the level window")
   .lvl1 0x280000 : AT (DEFINED (LVL1_AT) ? LVL1_AT : 0x280000)
   {
+    LONG (0x4C564C01)                  /* 'LVL' n: which level is mapped (levels.c) */
     *(.lvl1)
     *res/level1.o(.rodata .rodata.* .rodata_bin .rodata_binf)
   } > rom
   ASSERT (SIZEOF (.lvl1) <= 0x180000, "level 1's data is over 1.5 MB")
   __lvl1_bank = LOADADDR (.lvl1) / 0x80000;     /* (cart.c: the banks to map) */
+
+  .lvl2 0x280000 : AT (0x400000)
+  {
+    LONG (0x4C564C02)                  /* 'LVL' n: which level is mapped (levels.c) */
+    *(.lvl2)
+    *res/level2.o(.rodata .rodata.* .rodata_bin .rodata_binf)
+  } > rom
+  ASSERT (SIZEOF (.lvl2) <= 0x180000, "level 2's data is over 1.5 MB")
+  __lvl2_bank = LOADADDR (.lvl2) / 0x80000;
+
+  .lvl3 0x280000 : AT (0x580000)
+  {
+    LONG (0x4C564C03)                  /* 'LVL' n: which level is mapped (levels.c) */
+    *(.lvl3)
+    *res/level3.o(.rodata .rodata.* .rodata_bin .rodata_binf)
+  } > rom
+  ASSERT (SIZEOF (.lvl3) <= 0x180000, "level 3's data is over 1.5 MB")
+  __lvl3_bank = LOADADDR (.lvl3) / 0x80000;
+
+  .lvl4 0x280000 : AT (0x700000)
+  {
+    LONG (0x4C564C04)                  /* 'LVL' n: which level is mapped (levels.c) */
+    *(.lvl4)
+    *res/level4.o(.rodata .rodata.* .rodata_bin .rodata_binf)
+  } > rom
+  ASSERT (SIZEOF (.lvl4) <= 0x180000, "level 4's data is over 1.5 MB")
+  __lvl4_bank = LOADADDR (.lvl4) / 0x80000;
 
   .bss 0xE0FF0000 + SIZEOF (.data) :
   {

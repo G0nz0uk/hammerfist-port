@@ -3506,8 +3506,16 @@ static const Panel l1_panels[] __attribute__((section(".lvl1"))) = {
     {7, 57, 67, 188, 204, 0, 10},
 };
 static const u8 l1_effect_frames[] __attribute__((section(".lvl1"))) = {0, 136, 138, 140, 136, 139, 0, 136, 140, 0, 136, 138, 139, 0, 150, 151, 152, 0};
+static const u16 l1_at_from[] __attribute__((section(".lvl1"))) = {0};
+static const u16 l1_at_to[] __attribute__((section(".lvl1"))) = {0};
+static const u16 l1_rt_from[] __attribute__((section(".lvl1"))) = {0};
+static const u16 l1_rt_to[] __attribute__((section(".lvl1"))) = {0};
 
 const LevelData level1_data __attribute__((section(".lvl1"))) = {
+    .at_from = l1_at_from, .at_to = l1_at_to, .at_count = 0,
+    .rt_from = l1_rt_from, .rt_to = l1_rt_to, .rt_count = 0,
+    .blast_count = 11, .blast_rec = 31494, .blast_x = 31937, .blast_y = 31947,
+    .last_exit = 37,
     .number = 1,
     .tile_chars = l1_tile_chars, .tile_colours = l1_tile_colours, .charsets = l1_charsets,
     .screen_info = l1_screen_info, .overrides = l1_overrides, .handlers = l1_handlers,

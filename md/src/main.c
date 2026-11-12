@@ -5,6 +5,7 @@
 // Each frame runs as game.gd's _physics_process: the player, (the actors: to do), the
 // level; then what is on screen.
 #include <genesis.h>
+#include "levels.h"
 #include "level1.h"
 #include "level.h"
 #include "player.h"
@@ -64,6 +65,7 @@ void __attribute__((naked)) samp_hint(void)
 }
 volatile u16 test_vb_lines;
 volatile u16 test_poke_addr; volatile u8 test_poke_val;   // test: a byte of the level's memory set at the start (Godot's --poke)
+volatile u8 test_level;              // test: start on this level (Godot's --level)
 volatile u8 test_energy;             // test: both energies set to this - 1 at the start (Godot's --energy)
 volatile u16 test_end;                 // test: the level ends (as switch 8 on screen 7) at this frame
 volatile u8 test_pace;          // test: pace the game at 50 game frames a second as when played (test mode: off)
@@ -159,8 +161,8 @@ static void test_record(void)
 // $AFF5 / _go_to_entrance
 static void go_to_entrance(u16 n)
 {
-    // leaving while the level ends, or by its last exit (CMP #$25 in level 1): its end
-    if (ending || n == level_image()[0xAFF5 + 6] || n >= level->entrance_count)
+    // leaving while the level ends, or by its last exit ($AFF5: CMP #$25 in level 1): its end
+    if (ending || n == level->last_exit || n >= level->entrance_count)
     {
         level_finish();
         return;
@@ -228,17 +230,21 @@ int main(bool hard)
 {
     // SGDK's DMA copy buffer: 5 KB, not its 8 KB (14 KB on PAL machines): the work RAM
     // is nearly all the game's (what is copied in one frame stays well under this)
-    cart_map_level(1);                             // (its data into the level window)
+    // the level: after the game's own restart (levels_restart: a hard reset, `hard`) the
+    // one whose banks are mapped; at power on that is level 1; the console's Reset: level 1
+    u16 start = hard ? levels_mapped() : 1;
     DMA_initEx(0, 0xFFFF, 5 * 1024);
-    display_init();
-    sound_init();
     setRandomSeed(1);
     rng_seed(1);                                   // as Godot's replays: seed(1)
     // give a test (compare.py) 10 frames to switch test mode on before play starts
     for (u16 i = 0; i < 10 && test_magic != 0x7E57; i++)
         SYS_doVBlankProcess();
-
-    level_start(&level1_data, l1_mem);
+    if (test_magic == 0x7E57 && test_level)
+        start = test_level;
+    levels_select(start ? start : 1);              // (its data into the level window)
+    display_init();
+    sound_init();
+    level_start(lv->data, lv->mem);
     player_init();
     player_on_exit = on_exit;
     player_on_effect = display_effect;
@@ -325,10 +331,11 @@ int main(bool hard)
         }
         if (ending_on)
         {
-            // the level's end screen: only it and the status bar run. Levels 2-4 aren't
-            // ported: after it the game starts again from level 1 (its "NOW LOADING")
+            // the level's end screen: only it and the status bar run
+            // then the next level (Godot: a fresh start there; after the last, or GAME OVER:
+            // the high scores and the title, not ported yet: level 1 again)
             if (ending_tick())
-                SYS_hardReset();                   // (GAME OVER: the high scores not ported yet)
+                levels_restart(ending_game_over() ? 1 : level->number + 1);
             status_tick();
             test_record();
             goto drawn;

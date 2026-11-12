@@ -1,7 +1,7 @@
 """Screenshots of the ROM's v2 effects: everything on a screen smashed (main.c test_wreck,
 as Godot's --wreck-all), frames saved from just before.
 
-    uv run tools/md/fx_shots.py OUT_DIR [--entrance=0] [--at=30] [--frames=80] [--sheet=29,32,36,42,50,64] [--look=c64|v2]
+    uv run tools/md/fx_shots.py OUT_DIR [--entrance=0] [--at=30] [--frames=80] [--sheet=29,32,36,42,50,64] [--look=c64|v2] [--level=1]
 
 (--at=65000: nothing smashed, just play or idle.)
 """
@@ -22,6 +22,7 @@ def main():
     ap.add_argument("out", type=Path)
     ap.add_argument("--rom", type=Path, default=ROOT / "md/out/rom.bin")
     ap.add_argument("--entrance", type=int, default=0)
+    ap.add_argument("--level", type=int, default=1)
     ap.add_argument("--at", type=int, default=30)
     ap.add_argument("--frames", type=int, default=80)
     ap.add_argument("--sheet", default="29,32,36,42,50,64")
@@ -46,6 +47,7 @@ def main():
         guard += 1
         ram.put_word(syms["test_magic"], 0x7E57)
         ram.put(syms["test_entrance"], a.entrance + 1)
+        ram.put(syms["test_level"], a.level)
         ram.put_word(syms["test_wreck"], a.at)
         if a.look:
             ram.put(syms["test_look"], 1 if a.look == "c64" else 2)

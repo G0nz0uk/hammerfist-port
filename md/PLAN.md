@@ -488,3 +488,30 @@ Mega Drive's own sound chips (FM + PSG) later (frees ~1.7 MB of samples).
   5.1 MB ROM, the window's own place left empty) plays the same as Godot and draws its
   screens: the mapper works in Genesis Plus GX (RetroArch's core). Other emulators and flash
   carts with the SEGA mapper (BlastEm, MiSTer, Everdrive) should too: not tried.
+
+### 2026-11-12 (late night): level 2 (owner to check)
+- **Level 2's data** exported and captured from Godot like level 1's (capture_screens,
+  capture_v2_tiles, make_screens, capture_displays, capture_wrecks, export_actors,
+  export_foreground, export_water, export_level 2): 1.0 MB, stored past 4 MB (banks 8-10).
+- **One engine for every level**: level 1's addresses in the code go through `AT()` (level.c:
+  routines.json's map, exported per level, as Godot's `level.at`), routines through
+  `l1_routine()` (Godot's `level1_routine`); the closing explosions' table and the last exit
+  are found per level by export_level.py. `levels.c`: each level's tables (pictures,
+  objects, arcs, computer screens, pillars, sea), `lv` the current one's.
+- **Level 2's own code** (actors.c, level.c, from Godot's actors.gd `_level2_init` /
+  `_level2_ai` and level_state.gd): drips, things dropping from the top, the swimmers that
+  drop in then chase, screen 3's tank (fills behind you when you swim up into it, its
+  terminal drains it, its surface colours the rows), the cart on screens 0-1, the end
+  monster done for with switch $22 ($9809).
+- **On to the next level**: after the end screen the game starts again at the next level:
+  its banks mapped, then a full restart (the work RAM is cleared, the cartridge's bank
+  registers keep the level; each level's window starts with a tag saying which it is). As
+  Godot, a level starts fresh: score and energies are not carried over (**owner: does the
+  C64 carry the score on?**). After level 2 (3 and 4 not ported) and after GAME OVER:
+  level 1. The console's Reset button: level 1.
+- Checked: compare.py "same" on level 2 (no enemies; with enemies from the start and
+  entrances 5, 11, 15, 20, 1200 frames each), level 1 still "same"; every level 2 screen in
+  both looks (screenshots); level 1's end leads into level 2.
+- Not yet on level 2: Godot's v2 extras for its enemies (sea life drawn its own way,
+  divers, people), like level 1's.
+- Tests: `test_level` (main.c; compare.py `--level=N`, fx_shots.py `--level=N`).

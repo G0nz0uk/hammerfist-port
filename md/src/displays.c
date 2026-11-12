@@ -3,10 +3,11 @@
 // 2nd frame the next captured sample is copied in with one DMA (a loop of 48).
 // A smashed display's map tile changes: the cell then shows that tile, not these.
 #include "displays.h"
+#include "levels.h"
 #include "display.h"
 
-static const Displays *list = l1_displays;
-static const u16 *count = &l1_display_count;
+#define list (lv->displays)                 // (the current level's: levels.h)
+#define count (lv->display_count)
 static const Displays *now;            // this screen's (NULL: none)
 static u16 base, sample, wait;
 
@@ -45,10 +46,10 @@ void displays_tick(void)
         display_tiles(f, base, half, DMA_QUEUE);
     else if (wait == 1)
         display_tiles(f + half * 8, base + half, now->cell_count - half, DMA_QUEUE);
-    if (++wait >= l1_display_step)
+    if (++wait >= *lv->display_step)
     {
         wait = 0;
-        if (++sample >= l1_display_samples)
+        if (++sample >= *lv->display_samples)
             sample = 0;
     }
 }

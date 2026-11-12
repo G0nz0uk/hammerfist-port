@@ -54,6 +54,12 @@ void actors_tick(void);
 u16 actors_player_attack(Rect box, u8 damage);      // actors hit
 bool actors_player_contact(Rect box);
 void actors_blow_up_all(void);
+bool actors_slot_busy(u8 k);                        // the screen's object k has an actor
+
+// level 2's own bytes
+#define L2_TANK 0xB2EB          // screen 3's tank: water height, 0 empty .. $4B full
+#define L2_TANK_MODE 0xB2EC     // 0 still, 1 filling, 2 draining
+#define L2_CART 0xB2ED          // 1: the cart was pushed off screen 0 into screen 1
 // a piece of an actor to draw: returns FALSE past the last
 // letter: item + 1 ($A01D); behind: in one of the screen's boxes ($9925)
 typedef struct { s16 x, y; u8 frame, colour; bool mirror; s8 below; u8 letter; bool behind; } ActorPiece;

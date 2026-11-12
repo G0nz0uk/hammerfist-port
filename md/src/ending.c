@@ -79,6 +79,8 @@ void ending_start(bool game_over)
     display_end_begin();
 }
 
+bool ending_game_over(void) { return over; }
+
 bool ending_tick(void)
 {
     clock++;

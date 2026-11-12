@@ -372,9 +372,39 @@ def main():
     ef[0] = 0
     L.append(f"static const u8 {p}_effect_frames[] = {{{', '.join(map(str, ef))}}};")
 
+    # Other levels run level 1's routines from other addresses (tools/match_routines.py,
+    # routines.json): level 1's address -> this level's (AT in level.c), and this level's
+    # routines -> level 1's (l1_routine), both sorted for a binary search
+    rj = ROOT / "game/levels" / name / "routines.json"
+    addr = lambda v: int(v.lstrip("$"), 16)
+    amap, rmap = {}, {}
+    if rj.exists():
+        r = json.loads(rj.read_text())
+        amap = {addr(k): addr(v) for k, v in r["addresses"].items() if addr(k) != addr(v)}
+        rmap = {addr(k): addr(v) for k, v in r["routines"].items()}
+    for tag, m in (("at", amap), ("rt", rmap)):
+        ks = sorted(m)
+        L.append(f"static const u16 {p}_{tag}_from[] = {{{', '.join(str(k) for k in ks) or '0'}}};")
+        L.append(f"static const u16 {p}_{tag}_to[] = {{{', '.join(str(m[k]) for k in ks) or '0'}}};")
+
+    # $8801 (level 1): LDY $13DC / BEQ / CPY #count: the level's closing explosions
+    # (actors.gd setup: the record, the x / 2 and y tables)
+    i = 0
+    while True:
+        i = mem.index(0xAC, i + 1)
+        if mem[i + 1] == 0xDC and mem[i + 2] == 0x13 and mem[i + 3] == 0xF0:
+            break
+    j = i + 0x22
+    blast = dict(count=mem[i + 6], rec=mem[j - 1] | mem[j + 3] << 8,
+                 x=mem[j + 7] | mem[j + 8] << 8, y=mem[j + 0x15] | mem[j + 0x16] << 8)
+
     t = level["tables"]
     L.append("")
     L.append(f"const LevelData {name}_data = {{")
+    L.append(f"    .at_from = {p}_at_from, .at_to = {p}_at_to, .at_count = {len(amap)},")
+    L.append(f"    .rt_from = {p}_rt_from, .rt_to = {p}_rt_to, .rt_count = {len(rmap)},")
+    L.append(f"    .blast_count = {blast['count']}, .blast_rec = {blast['rec']}, .blast_x = {blast['x']}, .blast_y = {blast['y']},")
+    L.append(f"    .last_exit = {mem[amap.get(0xAFF5, 0xAFF5) + 6]},")
     L.append(f"    .number = {n},")
     L.append(f"    .tile_chars = {p}_tile_chars, .tile_colours = {p}_tile_colours, .charsets = {p}_charsets,")
     L.append(f"    .screen_info = {p}_screen_info, .overrides = {p}_overrides, .handlers = {p}_handlers,")

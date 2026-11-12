@@ -14,6 +14,7 @@
 // drawing (capture_v2_tiles.py); those variants' tiles are loaded after the picture's.
 // The lamps' glows are part of the picture (owner's choice; no shadow/highlight).
 #include "display.h"
+#include "levels.h"
 #include "level.h"
 #include "player.h"
 #include "screens.h"
@@ -46,7 +47,7 @@ enum { SLOT_OUTLINE = 1, SLOT_MC0, SLOT_MC1, SLOT_TOP, SLOT_LEGS, SLOT_SPRITE };
 static const u8 SHOT_FRAMES[] = {0x65, 0x65, 0x3A, 0x3A, 0x64, 0x64};
 static const u32 *shown_shot;
 
-static const ScreenLooks *screens = level1_screens;
+#define screens (lv->screens)              // (the current level's: levels.h)
 static u16 v2_var_base, v2_cache_base;          // VRAM: the variants', the cached characters'
 static u16 shown_top = 0xFFFF, shown_legs = 0xFFFF;   // the player's halves' tiles loaded
 
@@ -837,9 +838,9 @@ static void build_foreground(void)
     if (look != 1)
         return;
     for (u16 ti = 0; ti < 50; ti++)
-        for (u16 i = 0; i < l1_foreground_count; i++)
+        for (u16 i = 0; i < *lv->foreground_count; i++)
         {
-            const Foreground *f = &l1_foreground[i];
+            const Foreground *f = &lv->foreground[i];
             if (map_tiles[ti] != f->tile)
                 continue;
             for (u16 cx = f->cx0; cx < f->cx1 && fg_count < MAX_FG; cx++)

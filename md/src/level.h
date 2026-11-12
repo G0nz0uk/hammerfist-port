@@ -69,6 +69,13 @@ typedef struct
     const u8 *lettered_slots;
     u8 pickup_frame;                // (which table A frame that is)
     Tables t;
+    // other levels run level 1's routines from other addresses (routines.json): level 1's
+    // address -> this level's (AT), this level's routine -> level 1's (l1_routine); sorted
+    const u16 *at_from, *at_to, *rt_from, *rt_to;
+    u16 at_count, rt_count;
+    u8 blast_count;                 // the closing explosions ($8801 in level 1)
+    u16 blast_rec, blast_x, blast_y;
+    u8 last_exit;                   // $AFF5: CMP #exit (level 1 $25)
 } LevelData;
 
 extern const LevelData level1_data;
@@ -94,6 +101,8 @@ extern u8 entrance;               // $79
 extern u8 ending;                 // $13DC: the level's closing explosions so far (0: not ending)
 extern bool level_over;           // $13DB: on to the level's end screen
 void level_finish(void);
+u16 AT(u16 a);                    // level 1's address a in this level
+u16 l1_routine(u16 a);            // the level 1 routine this level's routine a is (or a)
 void level_start_ending(void);     // test only: as switch 8 on screen 7 ($A19A)
 
 // The screen: the map's tiles (10 x 5, each 4 x 4 characters; changed ones listed in
@@ -157,5 +166,8 @@ bool state_terminal_door(u8 param);
 bool state_use_panel(s16 px, s16 py);
 void state_lifts_flip_start(void);
 void state_get_char(u16 cell, u8 *ch, u8 *col);
+void state_paint_row(u16 row, u16 col, u16 src);
+u8 level_group(u8 i);                       // $02C0: a tile animation group's state
+void level_set_group(u8 i, u8 v);
 
 #endif
