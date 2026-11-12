@@ -1,6 +1,8 @@
 """Play the same input in the Godot game and the Mega Drive ROM; compare the player frame by frame.
 
-    uv run tools/md/compare.py INPUT.json [--level=1] [--show=N] [--rom=md/out/rom.bin] [--actors]
+    uv run tools/md/compare.py INPUT.json [--level=1] [--show=N] [--rom=md/out/rom.bin] [--actors] [--poke=ADDR,VAL]
+
+(--poke=1208,ff with --entrance=31: switch 8 on, so the level ends on screen 7.)
 
 --actors: enemies on in both (without it, both play with none: Godot's --no-actors), and
 the four actors compared too (x, y, state, hp, facing, animation, pose), and the energy.
@@ -42,7 +44,8 @@ def joys(script):
     return out
 
 
-def godot_trace(script_path: Path, level: int, entrance: int = -1, with_actors: bool = False):
+def godot_trace(script_path: Path, level: int, entrance: int = -1, with_actors: bool = False, poke=None,
+                energy=None):
     out = Path(tempfile.mkdtemp()) / "trace.json"
     args = [str(GODOT), "--headless", "--path", str(ROOT / "game"), "res://game.tscn", "--",
             f"--level={level}", f"--input={script_path}", f"--trace={out}", "--smooth=0"]
@@ -50,6 +53,10 @@ def godot_trace(script_path: Path, level: int, entrance: int = -1, with_actors: 
         args.append("--no-actors")
     if entrance >= 0:
         args.append(f"--entrance={entrance}")
+    if poke:
+        args.append(f"--poke={poke}")
+    if energy is not None:
+        args.append(f"--energy={energy},{energy}")
     res = subprocess.run(args, capture_output=True, text=True, check=False)
     if not out.exists():                # (Godot failed: show the end of what it said)
         sys.exit("Godot wrote no trace:\n" + "\n".join((res.stdout + res.stderr).splitlines()[-25:]))
@@ -100,7 +107,7 @@ class Ram:
         self.put(a + 1, v)
 
 
-def rom_trace(rom: Path, frames: list, entrance: int = -1, with_actors: bool = False):
+def rom_trace(rom: Path, frames: list, entrance: int = -1, with_actors: bool = False, poke=None, energy=None):
     syms = symbols(rom)
     r = Runner(rom)
     ram = Ram(r)
@@ -114,6 +121,12 @@ def rom_trace(rom: Path, frames: list, entrance: int = -1, with_actors: bool = F
         ram.put_word(magic, 0x7E57)
         ram.put(syms["test_entrance"], entrance + 1)
         ram.put(syms["test_no_actors"], 0 if with_actors else 1)
+        if energy is not None:
+            ram.put(syms["test_energy"], energy + 1)
+        if poke:
+            pa, pv = (int(v, 16) for v in poke.split(","))
+            ram.put_word(syms["test_poke_addr"], pa)
+            ram.put(syms["test_poke_val"], pv)
         n = ram.word(syms["test_frame"])
         ram.put(syms["test_joy"], frames[n] if n < len(frames) else 0xFF)
         r.run("")
@@ -153,6 +166,8 @@ def main():
     ap.add_argument("--rom", type=Path, default=ROOT / "md/out/rom.bin")
     ap.add_argument("--show", type=int, default=6)
     ap.add_argument("--actors", action="store_true", help="enemies on; compare them too")
+    ap.add_argument("--energy", type=int, help="both characters' energy at the start (Godot's --energy)")
+    ap.add_argument("--poke", help="ADDR,VAL (hex): a byte of the level's memory set at the start in both (Godot's --poke)")
     a = ap.parse_args()
     if a.random:
         import random
@@ -169,8 +184,8 @@ def main():
     a.input = a.input.resolve()            # Godot reads it from its own folder
     script = json.loads(a.input.read_text())
     frames = joys(script)
-    g = godot_trace(a.input, a.level, a.entrance, a.actors)
-    m = rom_trace(a.rom, frames, a.entrance, a.actors)
+    g = godot_trace(a.input, a.level, a.entrance, a.actors, a.poke, a.energy)
+    m = rom_trace(a.rom, frames, a.entrance, a.actors, a.poke, a.energy)
     n = min(len(g), len(m))
     bad = [i for i in range(n) if g[i] != m[i]]
     print(f"Godot {len(g)} frames, ROM {len(m)} frames, compared {n}")

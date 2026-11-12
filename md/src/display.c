@@ -144,6 +144,7 @@ static u8 st_lines[ST_TILES];
 static bool st_full;
 static void draw_status(bool all);
 #define MASKS 64                             // behind the scenery: cells' foreground masks (at most)
+static u16 end_base, end_room;                // v2: the enemies' and masks' tiles (the level's end screen's room)
 static u16 mask_n = 32;                       // (as many as the screen's VRAM allows)
 static u16 test_vram_free_now(void);
 typedef struct { s16 x, y; u16 h, tile, line; } FgSprite;   // v2: a pillar in front (foreground)
@@ -549,10 +550,17 @@ void display_draw_screen(void)
             // cells; at least 3 (up to AC_MAX)
             u16 f = test_vram_free_now();
             u16 an = f > 120 + 64 + 9 * 3 ? (f - 120 - 64) / 9 : 3;
-            actors_tiles_reset(display_alloc_tiles(an * 9), an);
+            end_base = display_alloc_tiles(an * 9);
+            end_room = end_base ? an * 9 : 0;
+            actors_tiles_reset(end_base, an);
         }
         mask_n = test_vram_free_now() >= 64 + 80 ? 64 : 32;   // (leaving room for the characters)
-        masks_reset(display_alloc_tiles(mask_n));
+        {
+            u16 mb = display_alloc_tiles(mask_n);
+            masks_reset(mb);
+            if (mb && mb == end_base + end_room)
+                end_room += mask_n;               // (the level's end screen's room: both)
+        }
         st_vram = display_alloc_tiles(ST_TILES);
         st_used = 0;
         if (st_vram)
@@ -1334,15 +1342,30 @@ static void draw_sprites(void)
                 dy = (level->pose_dy[prev_pose] + dy) >> 1;
             }
         }
-        if (top != shown_top)
+        if (p->cut < 42)
         {
-            display_tiles(level->pose_tiles + top * 18 * 8, PLAYER_TILES, 9, DMA_QUEUE);
-            shown_top = top;
+            // dying ($8167): the figure's rows from `cut` down wiped (rows 0-23 the top
+            // sprite's, 24-47 the legs'; tiles column by column)
+            top = legs = p->pose;
+            memcpy(tile_buf, level->pose_tiles + top * 18 * 8, 18 * 32);
+            for (u16 y = p->cut; y < 48; y++)
+                for (u16 c = 0; c < 3; c++)
+                    tile_buf[((y / 24) * 9 + c * 3 + (y % 24) / 8) * 8 + (y & 7)] = 0;
+            display_tiles(tile_buf, PLAYER_TILES, 18, DMA_QUEUE_COPY);
+            shown_top = shown_legs = 0xFFFF;
         }
-        if (legs != shown_legs)
+        else
         {
-            display_tiles(level->pose_tiles + (legs * 18 + 9) * 8, PLAYER_TILES + 9, 9, DMA_QUEUE);
-            shown_legs = legs;
+            if (top != shown_top)
+            {
+                display_tiles(level->pose_tiles + top * 18 * 8, PLAYER_TILES, 9, DMA_QUEUE);
+                shown_top = top;
+            }
+            if (legs != shown_legs)
+            {
+                display_tiles(level->pose_tiles + (legs * 18 + 9) * 8, PLAYER_TILES + 9, 9, DMA_QUEUE);
+                shown_legs = legs;
+            }
         }
         PAL_setColor(PAL3_BASE + SLOT_OUTLINE, c64_palette[p->outline_colour]);
         PAL_setColor(PAL3_BASE + SLOT_TOP, c64_palette[p->flash_fill ? 7 : level->pose_top_colour[top]]);
@@ -1369,7 +1392,7 @@ static void draw_sprites(void)
         // the pose's effect sprite (the fist's flash, the uppercut's fist ...), behind him
         // (player_sprite.gd: the in-between shows the top's)
         u8 fxf = level->pose_fx_frame[top];
-        if (fxf != 255)
+        if (fxf != 255 && p->cut >= 42)
         {
             u16 line;
             u16 t = actor_tiles(fxf, level->pose_fx_colour[top], AC_TABLE_B, &line);
@@ -1473,8 +1496,85 @@ void display_check_plane(void)
     }
 }
 
+// The level's end screen ($1FDC): sprites off, the play area black, the closing lines'
+// characters (the status charset at $2000, hires) typed into it; the status bar stays.
+// Their tiles take the cached characters' room (the status bar's tiles made again there
+// first); palette line 3 (the player's and enemies', unused now) holds black and the
+// lines' colours.
+bool display_end;
+#define END_TILES 96
+static u16 end_vram, end_used, end_key[END_TILES], end_max;
+static u8 end_slot[16], end_slots;
+
+void display_end_begin(void)
+{
+    display_end = TRUE;
+    // (C64 look: the cached characters' room. v2: the enemies' and the masks', unused now;
+    // the cached characters' room also holds tiles the v2 status bar shows)
+    end_vram = look ? end_base : C64_CACHE;
+    end_max = look ? end_room : C64_CACHE_SIZE;
+    if (end_max > END_TILES)
+        end_max = END_TILES;
+    if (look)
+        cache_used = V2_END - v2_cache_base;      // (nothing else takes tiles now)
+    else
+    {
+        memset(cache, 0, sizeof(cache));
+        cache_used = C64_CACHE_SIZE;
+    }
+    end_used = 0;
+    memset(end_slot, 0, sizeof(end_slot));
+    end_slots = 2;
+    PAL_setColor(PAL3_BASE + 1, 0x000);           // slot 1: black (0 shows through)
+    for (u16 y = 0; y < 8; y++)
+        tile_buf[y] = 0x11111111;
+    display_tiles(tile_buf, end_vram, 1, DMA_QUEUE_COPY);
+    end_key[end_used++] = 0xFFFF;
+    for (u16 i = 200; i < 1000; i++)
+        put_entry(i, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, end_vram));
+}
+
+void display_end_char(u16 cell, u8 code, u8 colour)
+{
+    if (cell < 200 || cell >= 1000)
+        return;
+    u16 key = code | (colour & 15) << 8, k;
+    for (k = 0; k < end_used && end_key[k] != key; k++)
+        ;
+    if (k == end_used)
+    {
+        if (end_used >= end_max)
+            return;
+        u8 c = colour & 15;
+        if (!end_slot[c] && end_slots < 16)
+        {
+            end_slot[c] = end_slots++;
+            PAL_setColor(PAL3_BASE + end_slot[c], c64_palette[c]);
+        }
+        u32 on = end_slot[c] ? end_slot[c] : 1;
+        const u8 *cs = level_image() + 0x2000 + code * 8;
+        for (u16 y = 0; y < 8; y++)
+        {
+            u32 row = 0;
+            for (u16 x = 0; x < 8; x++)
+                row = (row << 4) | ((cs[y] >> (7 - x)) & 1 ? on : 1);
+            tile_buf[y] = row;
+        }
+        display_tiles(tile_buf, end_vram + k, 1, DMA_QUEUE_COPY);
+        end_key[end_used++] = key;
+    }
+    put_entry(cell, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, end_vram + k));
+}
+
 void display_update(void)
 {
+    if (display_end)
+    {
+        draw_status(FALSE);
+        VDP_setSpriteFull(0, -32, -32, SPRITE_SIZE(1, 1), 0, 0);
+        VDP_updateSprites(1, DMA_QUEUE);
+        return;
+    }
     PAL_setColor(PAL3_BASE + SLOT_MC0, c64_palette[level->mc0]);
     PAL_setColor(PAL3_BASE + SLOT_MC1, c64_palette[level->mc1]);
     if (look == 1 && !test_no_fx)

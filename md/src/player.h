@@ -57,6 +57,8 @@ typedef struct
     bool flash_fill;
     bool visible;
     bool behind;            // in one of the screen's boxes: behind the scenery
+    u8 cut;                 // dying ($8167): the figure's rows from this one down wiped (42: none)
+    bool spent;             // $8A79: both characters out of energy (main.c: the death)
 } Player;
 
 extern Player player;
@@ -64,6 +66,7 @@ extern bool unlimited_energy;
 
 void player_init(void);
 void player_tick(u8 input);
+void player_stand_to_die(void);     // $8A57: still, in the first walk pose
 // called (inside player_tick, as Godot's exit_zone signal) when the player leaves by an
 // exit zone or a door: the entrance to go to
 extern void (*player_on_exit)(u8 entrance);

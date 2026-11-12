@@ -15,7 +15,10 @@ void display_send_rows(void);       // right after the blank's transfers: the ch
 void display_check_plane(void);     // test: counts plane entries in VRAM unlike RAM's copy
 void display_status_base(void);     // the status bar as the captured pictures show it
 void display_player_show(void);     // a pose shown (v2: glide, in-betweens)
-void display_effect(u8 kind, s16 ex, s16 ey);   // something struck or broken (v2: a blast)
+void display_effect(u8 kind, s16 ex, s16 ey);
+extern bool display_end;            // the level's end screen: the play area cleared, no sprites
+void display_end_begin(void);
+void display_end_char(u16 cell, u8 code, u8 colour);   // a closing line's character (screen cell)   // something struck or broken (v2: a blast)
 
 u8 display_v2_pixel(s16 x, s16 y, u8 *line);   // v2: a pixel as shown (0: none)
 u16 display_alloc_tiles(u16 n);

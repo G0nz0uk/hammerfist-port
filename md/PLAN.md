@@ -431,3 +431,38 @@ Owner: "still dragging".
 - Checked: compare.py "same" (entrances 0, 10, 26 with enemies); the plane check 0 bad and
   no dropped transfers in paced fights, both looks, entrances 0, 10, 26; walking to screen 1
   in both looks draws it whole.
+
+### 2026-11-12 (night, owner testing the speed): the level's end, the death, GAME OVER (owner to check)
+Owner: "I'll test, carry on". The next item: the level's end (it did nothing but stop the
+enemies).
+- **The closing explosions** (actors.c blast, from Godot's actors.gd `_blast`, $8804):
+  once the boss is beaten (switch 8 on screen 7, $A19A) the music stops, the sound
+  switches to effects whatever the mode (sound.c `sound_forced_effects`, $13B3 = $80) and
+  every 8 frames an explosion goes off at the next place in the level's table ($7CC1 x / 2,
+  $7CCB y, record $7B06) with the siren. (The table's places are all near the screen's
+  left edge: that is what the level's data says, Godot the same.) After the 11th, or on
+  leaving by an exit while it ends, or by the level's last exit ($25, $AFF5), the level is
+  over (level.c `level_finish`).
+- **The end screen** (new `ending.c`, display.c `display_end_*`, Godot's game.gd
+  `_level_done` / `_end_tick`): sprites off, the play area black, the level's closing lines
+  found in its code (after JSR $1FDC) and typed a character every 2 frames ("EXITING COMPLEX
+  7 / ENTERING DOCKING AREA / NOW LOADING..."), 1000 points, the end tune ($81: plays
+  whatever the mode), the score caught up, held 250 frames. The status bar stays, in the
+  look chosen (pad C does nothing meanwhile).
+- **Then**: levels 2-4 aren't ported, so the game starts again from level 1 (a reset).
+- **The death and GAME OVER** (main.c death_tick, Godot's game.gd `_death_tick`, $8167):
+  once both characters are out of energy ($8A79, player.c `spent`) play stops; the player
+  stands in his first walk pose ($8A57), then sinks a line a frame while his figure is
+  wiped from the feet up (display.c: the rows from `player.cut` down cleared from his
+  tiles), the outline flashing ($8356) and the siren each line. Once the score has caught
+  up, GAME OVER ($A06F: its line found in the level's code as the closing lines) typed and
+  held 100 frames. The high scores aren't ported: the game starts again from level 1.
+- Checked: compare.py "same" with switch 8 set at the start on screen 7 (`--poke=1208,ff
+  --entrance=31 --actors`: the explosions frame by frame, up to the level's end) and on
+  entrances 0, 26, 30 with enemies; screenshots of the end screen, the death and GAME OVER
+  in both looks. (Godot's scripted runs don't quit once its level end or GAME OVER is
+  reached, so compare.py hangs there: its runs had to be stopped by hand. To fix in the
+  Godot side's test switches.)
+- Tests: `test_end` (main.c: the level ends at that frame), `test_energy` (both energies at
+  the start, Godot's --energy; compare.py `--energy=N`), `test_poke_addr/val` (a byte of
+  the level's memory at the start, Godot's --poke; compare.py `--poke=ADDR,VAL`).

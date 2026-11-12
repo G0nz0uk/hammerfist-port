@@ -18,7 +18,7 @@ bool actors_enabled = TRUE;            // tests can switch spawning off
 #define MAX_SLOTS 8
 #define SPRITE_BUDGET 5
 typedef struct { s8 actor; u16 rec; u8 delay; u8 param; u16 time; } Slot;
-static Slot slots[MAX_SLOTS];
+static Slot slots[MAX_SLOTS + 1];         // (the last: the closing explosions')
 static u8 slot_n;
 static u16 clock;                       // $3A/$3B
 static u16 here;
@@ -307,10 +307,58 @@ static void order_remove(u8 i)
         }
 }
 
+// $8804: while the level ends, every 8 frames an explosion goes off at the next place in the
+// level's table ($7CC1 / $7CCB in level 1: x / 2, y), with the siren ($9807: the screen's
+// flash clock, not drawn); after the last one ($0B) the level is over
+#define BLAST_COUNT 11
+#define BLAST_REC 0x7B06
+#define BLAST_X 0x7CC1
+#define BLAST_Y 0x7CCB
+static u16 blast_time = (u16)-8;           // $13BE
+
+static void blast(void)
+{
+    s16 free = -1;
+    for (u16 i = 0; i < MAX_ACTORS; i++)
+        if (!actors[i].used)
+        {
+            free = i;
+            break;
+        }
+    if (free < 0)
+        return;
+    u8 n = ending;
+    if (n >= BLAST_COUNT)
+    {
+        level_finish();
+        return;
+    }
+    if ((u16)(clock - blast_time) < 8)
+        return;
+    blast_time = clock;
+    sound_effect(SFX_SIREN);
+    // (its own slot, past the screen objects')
+    Slot *sl = &slots[MAX_SLOTS];
+    sl->actor = free; sl->rec = BLAST_REC; sl->delay = 0xFF; sl->param = 0; sl->time = clock;
+    Actor *a = &actors[free];
+    actor_from_record(a, free, MAX_SLOTS, BLAST_REC);
+    a->x = mem_byte(BLAST_X + n) * 2 + 256;
+    a->y = mem_byte(BLAST_Y + n);
+    a->deaths = 0;
+    a->state = 0xF0;
+    ending = n + 1;
+    order_add(free);
+}
+
 static void spawn(void)
 {
-    if (!actors_enabled || ending)              // (the level's end: not ported yet)
+    if (!actors_enabled || level_over)
         return;
+    if (ending)
+    {
+        blast();
+        return;
+    }
     u16 used = 0;
     for (u16 i = 0; i < MAX_ACTORS; i++)
         if (actors[i].used)

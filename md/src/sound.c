@@ -3,6 +3,7 @@
 #include "audio.h"
 
 u8 sound_mode = MODE_MUSIC;
+bool sound_forced_effects, sound_forced_music;
 
 typedef struct { const u8 *data; u32 len; u8 priority; } Sample;
 #define S(n, p) {n, sizeof(n), p}
@@ -34,7 +35,7 @@ static void start_music(void)
 #endif
     XGM2_stopPCM(SOUND_PCM_CH1);
     intro = FALSE;
-    if (tune == 0xFFFF || sound_mode != MODE_MUSIC)
+    if (tune == 0xFFFF || (sound_mode != MODE_MUSIC && !sound_forced_music))
         return;
     if (tune == 0)
     {
@@ -54,7 +55,7 @@ void sound_music(u16 t)
 // $32DA: a free voice (from the last), else the last whose effect has no higher priority
 void sound_effect(u8 n)
 {
-    if (sound_mode != MODE_EFFECTS || n >= sizeof(sfx) / sizeof(sfx[0]))
+    if ((sound_mode != MODE_EFFECTS && !sound_forced_effects) || n >= sizeof(sfx) / sizeof(sfx[0]))
         return;
     u8 p = sfx[n].priority;
     s16 v = -1;
@@ -94,7 +95,7 @@ void sound_tick(void)
     return;
 #endif
     // the game tune: its intro once, then its loop for ever
-    if (intro && sound_mode == MODE_MUSIC && !XGM2_isPlayingPCM(SOUND_PCM_CH1_MSK))
+    if (intro && (sound_mode == MODE_MUSIC || sound_forced_music) && !XGM2_isPlayingPCM(SOUND_PCM_CH1_MSK))
     {
         intro = FALSE;
         XGM2_playPCMEx(snd_game_loop, sizeof(snd_game_loop), SOUND_PCM_CH1, 15, FALSE, TRUE);

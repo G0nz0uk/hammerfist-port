@@ -171,6 +171,10 @@ static void energy(void)
     }
 }
 
+// the level's end: $1731 in a tight loop, the shown score catches up at once
+void status_catch_up(void) { shown_score = player.score; }
+bool status_caught_up(void) { return shown_score == player.score; }
+
 // $1731: the shown score counts towards the real one, two points a frame
 static void score(void)
 {

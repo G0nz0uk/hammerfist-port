@@ -13,6 +13,8 @@ extern u16 status_list[STATUS_CELLS], status_count;   // changed cells (display.
 
 void status_init(void);             // after the level and the player are set up
 void status_tick(void);
+void status_catch_up(void);
+bool status_caught_up(void);
 void status_message(u8 which, u8 count);
 
 #endif

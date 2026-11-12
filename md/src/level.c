@@ -847,11 +847,24 @@ void level_enter_screen(u16 n)
 
 static void start_ending(void)
 {
-    // $A19A: the actors go. TODO: music stops (Sound), the closing explosions
+    // $A19A: the actors go, the music stops and the sound is switched to effects ($13B3 =
+    // $80) for the closing explosions (actors.c blast) and their siren
     for (u16 i = 0; i < MAX_ACTORS; i++)
         if (actors[i].used)
             actors[i].state = 0xFF;
     ending = 1;
+    sound_music(0xFFFF);
+    sound_forced_effects = TRUE;
+}
+
+void level_start_ending(void) { if (!ending) start_ending(); }   // (tests)
+
+// $8852: the last explosion has gone off, or ($AFF5) the player left by an exit while the
+// level was ending (main.c then shows the level's end)
+bool level_over;                  // $13DB / $3E
+void level_finish(void)
+{
+    level_over = TRUE;
 }
 
 // $7F70 etc.: level 1's screen update routines

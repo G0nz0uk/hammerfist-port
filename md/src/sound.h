@@ -18,5 +18,8 @@ void sound_effect(u8 n);
 void sound_cycle_mode(void);
 void sound_tick(void);
 extern u8 sound_mode;
+// the level's end overrides the mode ($13B3): the closing explosions always sound ($80), and
+// the end screen's tune plays as well ($81)
+extern bool sound_forced_effects, sound_forced_music;
 
 #endif

@@ -91,7 +91,10 @@ extern const u8 cell_row[1000], cell_col[1000];   // a screen cell's row and col
 extern u16 walls_version;         // goes up each time the wall lists are made again
 extern u16 state_clock;
 extern u8 entrance;               // $79
-extern u8 ending;                 // $13DC
+extern u8 ending;                 // $13DC: the level's closing explosions so far (0: not ending)
+extern bool level_over;           // $13DB: on to the level's end screen
+void level_finish(void);
+void level_start_ending(void);     // test only: as switch 8 on screen 7 ($A19A)
 
 // The screen: the map's tiles (10 x 5, each 4 x 4 characters; changed ones listed in
 // tile_list), and the characters doors and lifts draw over them (cell_over set: their

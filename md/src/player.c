@@ -223,6 +223,7 @@ void player_init(void)
     player.ammo = 40;
     player.power = 40;
     player.visible = TRUE;
+    player.cut = 42;
     player.joy = 0xFF;
     last_joy = 0xFF;
     clock = 0;
@@ -1171,14 +1172,18 @@ static void hurt(u8 amount)
     *e = *e > amount ? *e - amount : 0;
 }
 
-// $8A79 (TODO: game over when both are spent)
+// $8A79: out of energy: swap to the other character if they can carry on (else the
+// death: main.c)
 static void check_energy(void)
 {
     Player *p = &player;
     if (p->morph || p->energy[p->character])
         return;
     if (p->energy[p->character ^ 1] < 0x20)
+    {
+        p->spent = TRUE;
         return;
+    }
     p->morph = 6;
     p->hold = TRUE;
     sound_effect(SFX_MORPH);
@@ -1504,6 +1509,19 @@ static Rect probe_box(u8 pr)
     probe = saved;
     Rect r = {b.x0 * 2 + 256, b.y0, b.x1 * 2 + 256, b.y1};
     return r;
+}
+
+// $8A57: both spent: the player stands still in the first walk pose to die
+void player_stand_to_die(void)
+{
+    Player *p = &player;
+    p->action = ACT_NONE;
+    p->morph = 0;
+    p->phase = 0;
+    p->standing = TRUE;
+    p->falling = FALSE;
+    p->shot_y = 0;                      // (Godot hides the shot)
+    show(WALK_POSES[p->character << 3], 0);
 }
 
 // $8D40: pose number of the player table and the delay before the next update

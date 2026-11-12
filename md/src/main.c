@@ -15,6 +15,7 @@
 #include "marks.h"
 #include "sound.h"
 #include "status.h"
+#include "ending.h"
 #include "actors.h"
 
 // Test mode (tools/md/compare.py): the test sets test_magic and puts each game frame's
@@ -61,6 +62,9 @@ void __attribute__((naked)) samp_hint(void)
         "rte");
 }
 volatile u16 test_vb_lines;
+volatile u16 test_poke_addr; volatile u8 test_poke_val;   // test: a byte of the level's memory set at the start (Godot's --poke)
+volatile u8 test_energy;             // test: both energies set to this - 1 at the start (Godot's --energy)
+volatile u16 test_end;                 // test: the level ends (as switch 8 on screen 7) at this frame
 volatile u8 test_pace;          // test: pace the game at 50 game frames a second as when played (test mode: off)
 volatile u8 test_check_plane;   // test: display_check_plane after each blank
 volatile u8 test_open_door;    // test: door n - 1 opened at test_wreck's frame (Godot's --open-door)
@@ -151,11 +155,15 @@ static void test_record(void)
     test_frame++;
 }
 
-// $AFF5 / _go_to_entrance (the level's end not done yet)
+// $AFF5 / _go_to_entrance
 static void go_to_entrance(u16 n)
 {
-    if (n >= level->entrance_count)
+    // leaving while the level ends, or by its last exit (CMP #$25 in level 1): its end
+    if (ending || n == level_image()[0xAFF5 + 6] || n >= level->entrance_count)
+    {
+        level_finish();
         return;
+    }
     const Entrance *e = &level->entrances[n];
     entrance = n;                                  // $A7A2
     level_enter_screen(e->screen);
@@ -171,6 +179,33 @@ static void on_exit(u8 n)
     go_to_entrance(n);
     player.action = keep;
     player.step = keep_step;
+}
+
+// $8167: both characters are spent. Play stops; the player sinks a line a frame while the
+// figure is wiped from the feet up (row $33, 42 down to 0), the outline flashing ($8356)
+// and the siren sounding each line. Once the score has caught up, GAME OVER ($A06F).
+static const u8 DEATH_FLASH[8] = {0, 0, 0x0B, 0x0C, 0x0F, 0x0C, 0x0B, 0};
+static s16 dying = -1;                             // $33
+
+static void death_tick(void)
+{
+    if (dying > 42)
+    {
+        dying--;
+        player_stand_to_die();
+    }
+    if (dying >= 0)
+    {
+        sound_effect(SFX_SIREN);
+        player.cut = dying;
+        player.y++;                                // INC $0315 / $0316
+        player.outline_colour = DEATH_FLASH[dying & 7];
+        dying--;
+        if (dying < 0)
+            dying = -2;                            // wiped: wait for the score
+    }
+    else if (status_caught_up())                   // $81E4
+        ending_start(TRUE);
 }
 
 // The pad as the C64's $DC00 joystick byte (active low): A or B is fire.
@@ -213,6 +248,10 @@ int main(bool hard)
     SYS_setVIntCallback(vint_send);
     go_to_entrance(0);
     player.riding = TRUE;                          // $69C7: beamed in at the level start
+    if (test_magic == 0x7E57 && test_energy)
+        player.energy[0] = player.energy[1] = test_energy - 1;
+    if (test_magic == 0x7E57 && test_poke_addr)
+        mem_put(test_poke_addr, test_poke_val);
     if (test_magic == 0x7E57 && test_entrance)
     {
         go_to_entrance(test_entrance - 1);         // as Godot's --entrance=N (after the start)
@@ -252,7 +291,7 @@ int main(bool hard)
     while (TRUE)
     {
         u16 pad = JOY_readJoypad(JOY_1);
-        if ((pad & BUTTON_C) && !(last & BUTTON_C))
+        if ((pad & BUTTON_C) && !(last & BUTTON_C) && !ending_on)
         {
             look ^= 1;
             redraw = TRUE;
@@ -260,7 +299,7 @@ int main(bool hard)
         if ((pad & BUTTON_START) && !(last & BUTTON_START))
             sound_cycle_mode();                    // the C64's F1: music, effects, silence
         last = pad;
-        if (test_magic == 0x7E57 && test_look && look != test_look - 1u)
+        if (test_magic == 0x7E57 && test_look && look != test_look - 1u && !ending_on)
         {
             look = test_look - 1;
             redraw = TRUE;
@@ -282,6 +321,23 @@ int main(bool hard)
             __asm__ volatile("1: nop\n\t dbra %0, 1b" : "+d"(c));   // 1000 x 14 cycles: 28.7 lines
             prof(29);
         }
+        if (ending_on)
+        {
+            // the level's end screen: only it and the status bar run. Levels 2-4 aren't
+            // ported: after it the game starts again from level 1 (its "NOW LOADING")
+            if (ending_tick())
+                SYS_hardReset();                   // (GAME OVER: the high scores not ported yet)
+            status_tick();
+            test_record();
+            goto drawn;
+        }
+        if (dying != -1)
+        {
+            death_tick();
+            status_tick();
+            test_record();
+            goto drawn;
+        }
         player_tick(test_magic == 0x7E57 ? test_joy : joystick(pad));
         prof(0);
         actors_enabled = !(test_magic == 0x7E57 && test_no_actors);
@@ -302,7 +358,14 @@ int main(bool hard)
             else
                 level_wreck_all();
         }
+        if (test_magic == 0x7E57 && test_end && test_frame == test_end)
+            level_start_ending();
+        if (player.spent && dying == -1)
+            dying = 43;                            // (the rest of this frame still ran)
+        else if (level_over)
+            ending_start(FALSE);                   // ($6660, as the frame ends)
         test_record();
+    drawn:
         prof(3);
         while (frame_ready)                        // (the last picture not sent yet: its map
             ;                                      // rows, tiles and sprites must go first)
@@ -310,7 +373,7 @@ int main(bool hard)
 
         if (screen_new)                            // a new screen
             redraw = TRUE;
-        if (redraw)
+        if (redraw && !display_end)
         {
             display_draw_screen();
             redraw = FALSE;
