@@ -315,6 +315,9 @@ static void mark_cells(const Mark *m, bool all)
     // the 68000 waited for each, ~100 lines a blow. The cells' new entries go out in the
     // same blank just after them (display_send_rows), so no cell shows an empty tile.
     // All queued first: setting an entry may use the scratch room)
+    // (ints off: a blow comes in the game logic, while the blank's interrupt may be sending
+    // the last picture: the tiles and the entries pointing at them go out together)
+    SYS_disableInts();
     for (u16 i = 0; i < n;)
     {
         u16 j = i + 1;
@@ -325,6 +328,7 @@ static void mark_cells(const Mark *m, bool all)
     }
     for (u16 i = 0; i < n; i++)
         display_set_picture_entry(cell_of[ks[i]], (orig[ks[i]] & 0xE000) | (cell_base + ks[i]));
+    SYS_enableInts();
     prof(31);
     mt(3);
 }

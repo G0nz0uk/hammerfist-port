@@ -61,6 +61,7 @@ void __attribute__((naked)) samp_hint(void)
         "rte");
 }
 volatile u16 test_vb_lines;
+volatile u8 test_pace;          // test: pace the game at 50 game frames a second as when played (test mode: off)
 volatile u8 test_check_plane;   // test: display_check_plane after each blank
 volatile u8 test_open_door;    // test: door n - 1 opened at test_wreck's frame (Godot's --open-door)
 volatile u8 test_calib;     // test: a loop of known length each frame (prof 29)
@@ -96,6 +97,25 @@ void prof(u16 k)
     }
 }
 volatile s16 test_mark_x, test_mark_y;  // test: from test_wreck's frame, a blow (or butt: test_smash 255) here each 20 frames          // test: at this frame every group on the screen is smashed (Godot's --wreck-all)
+
+// At the blank: the finished frame's picture out (queued tiles, palettes and the sprite
+// table, then the changed map rows), while the next frame's game logic runs (main loop)
+static volatile bool frame_ready;
+static void vint_send(void)
+{
+    if (!frame_ready)
+    {
+        JOY_update();
+        return;
+    }
+    SYS_doVBlankProcessEx(IMMEDIATELY);            // (DMA queue with the Z80 kept off the bus; pads)
+    display_send_rows();
+    if (test_magic == 0x7E57 && test_check_plane)
+        display_check_plane();
+    u16 v = GET_VCOUNTER;                          // test: lines into the blank when its work is done
+    test_vb_lines += v >= 0xE0 ? v - 0xE0 : v + 0x20;
+    frame_ready = FALSE;
+}
 
 static void test_record(void)
 {
@@ -190,6 +210,7 @@ int main(bool hard)
     player_on_wall = marks_wall;
     player_on_show = display_player_show;
     PAL_setColors(48 + 7, fx_palette, 7, DMA);     // the v2 effects' fire colours
+    SYS_setVIntCallback(vint_send);
     go_to_entrance(0);
     player.riding = TRUE;                          // $69C7: beamed in at the level start
     if (test_magic == 0x7E57 && test_entrance)
@@ -282,6 +303,10 @@ int main(bool hard)
                 level_wreck_all();
         }
         test_record();
+        prof(3);
+        while (frame_ready)                        // (the last picture not sent yet: its map
+            ;                                      // rows, tiles and sprites must go first)
+        prof(6);
 
         if (screen_new)                            // a new screen
             redraw = TRUE;
@@ -290,7 +315,7 @@ int main(bool hard)
             display_draw_screen();
             redraw = FALSE;
         }
-        prof(3);
+        prof(15);
         display_update();
         prof(4);
         sound_tick();
@@ -303,15 +328,36 @@ int main(bool hard)
             if (DMA_getQueueSize() > test_dma_n) test_dma_n = DMA_getQueueSize();
         }
         prof(5);
-        SYS_doVBlankProcess();
-        display_send_rows();
-        if (test_magic == 0x7E57 && test_check_plane)
-            display_check_plane();
+        frame_ready = TRUE;                        // the blank sends it (vint_send)
+        // The C64's speed: 50 game frames a second, on a 60 Hz TV too (5 TV frames' worth
+        // of credit for 6 game frames there). The next frame's game logic starts at once,
+        // and only its drawing waits for this picture to be sent: before, the 68000 sat
+        // waiting for the blank after each frame, and a frame a line over a TV frame took
+        // two (in a fight about half did, on 60 Hz at 60 a second: the game crawled).
+        if (test_magic == 0x7E57 && !test_pace)
         {
-            u16 v = GET_VCOUNTER;               // test: lines into the blank when its work is done
-            test_vb_lines += v >= 0xE0 ? v - 0xE0 : v + 0x20;
+            while (frame_ready)                    // (tests: as before, a frame a blank, its
+                ;                                  // input read after the blank)
         }
-        prof(6);
+        else
+        {
+            static u32 pace_vt;
+            static s16 credit;
+            u16 per = SYS_isPAL() ? 6 : 5;
+            credit += (s16)(vtimer - pace_vt) * per;
+            pace_vt = vtimer;
+            if (credit > 12)
+                credit = 12;                       // (a long stall, a screen drawn: no rush after)
+            credit -= 6;
+            while (credit < 0)                     // ahead: wait for the next blank
+            {
+                u32 t = vtimer;
+                while (vtimer == t)
+                    ;
+                credit += (s16)(vtimer - pace_vt) * per;
+                pace_vt = vtimer;
+            }
+        }
     }
     return 0;
 }

@@ -371,14 +371,20 @@ void display_send_rows(void)
 volatile u16 test_dma_drop, test_dma_qmax, test_dma_bmax;   // test: queued transfers that didn't fit; the most queued, bytes
 void display_tiles(const u32 *src, u16 index, u16 n, TransferMethod tm)
 {
+    // (ints off: the blank's interrupt sends the queue while the game logic runs, main.c)
+    SYS_disableInts();
     if (tm == DMA_QUEUE || tm == DMA_QUEUE_COPY)
     {
         if (DMA_transfer(tm, DMA_VRAM, (void *)src, index * 32, n * 16, 2))
+        {
+            SYS_enableInts();
             return;
+        }
         test_dma_drop++;
         tm = DMA;
     }
     VDP_loadTileData(src, index, n, tm);
+    SYS_enableInts();
 }
 
 // Each map tile's 16 map entries, made once per screen (and look): redrawing a tile that

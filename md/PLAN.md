@@ -405,3 +405,29 @@ punching) and "slow down again once I'd smash things up".
   parts (m cells, m draw, m send); main.c's per-part lines are 16 bits; marks.c test_mt
   times a blow's parts (lines, from the frame counter and the line counter).
 - NB for tests: main.c test_look is 1 for the C64 look, 2 for v2 (0: as the pad says, v2).
+
+### 2026-11-12 (late night): no more dragging: the C64's speed, the picture sent from the blank (owner to check)
+Owner: "still dragging".
+- **Why**: on a 60 Hz (NTSC) Mega Drive the game ran a game frame per TV frame, 60 a second
+  (20% faster than the C64), and the 68000 waited for the blank after each. In a fight a
+  frame's work is ~260 lines against a TV frame's 262, so about half the frames missed and
+  took two TV frames: the game lurched between full and half speed (~395 of 500 game frames
+  in 10 seconds on screen 0).
+- **Now** (main.c):
+  - The game runs at the C64's 50 game frames a second on both 50 and 60 Hz (on 60 Hz: 6
+    game frames to 5 TV frames' worth of credit; a frame over its time borrows from the
+    next). This settles the speed question: the C64's own speed, not 20% faster. (60 a
+    second would be `per = 6` always: owner to say if wanted.)
+  - The finished picture (queued tiles, palettes, the sprite table, then the changed map
+    rows) is sent by the blank's interrupt (vint_send, SGDK's SYS_doVBlankProcessEx
+    IMMEDIATELY there), while the 68000 already runs the next frame's game logic; only the
+    drawing waits for the last picture to be out. Every picture is shown. The two places the
+    game logic touches what the blank sends (a dent's tiles and map entries, marks.c; queued
+    uploads, display_tiles) do it with interrupts off.
+  - Tests (test_magic) run as before, a frame a blank, unless test_pace is set.
+- **Speed** (game frames in 600 TV frames, random play with enemies; ideal 500 on 60 Hz, 600
+  on 50 Hz): 60 Hz: screen 0 395 -> 492, screen 2 441 -> 498, screen 6 457 -> 483, standing
+  500, punching walls 490. 50 Hz: screen 0 594, screen 2 599, screen 6 570, punching 590.
+- Checked: compare.py "same" (entrances 0, 10, 26 with enemies); the plane check 0 bad and
+  no dropped transfers in paced fights, both looks, entrances 0, 10, 26; walking to screen 1
+  in both looks draws it whole.
