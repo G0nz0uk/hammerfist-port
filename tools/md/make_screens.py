@@ -4,7 +4,7 @@
 
 For each screen: the C64 look (capture_screens.py's screenS_c64.png) as a Mega Drive image
 (to_md_image.py); the v2 look's picture and animated tiles come from capture_v2_tiles.py
-(run it first). Writes md/res/levelN/sS_c64.png, md/res/levelN.res (rescomp) and
+(run it first: its C file holds the v2 picture too). Writes md/res/levelN/sS_c64.png, md/res/levelN.res (rescomp) and
 md/src/gen/lN_screens.c (the table of both looks, by screen).
 (The lamps' glows are drawn into the v2 picture: owner's choice, 2026-11-11. The
 highlight-sprite version, glow_sprites.py, is no longer used.)
@@ -30,8 +30,8 @@ def main():
     rc = [f"// level {n} screens, both looks (tools/md/make_screens.py)"]
     for s in screens:
         convert(Image.open(cap / f"screen{s}_c64.png")).save(res / f"s{s}_c64.png")
-        for look in ("c64", "v2"):
-            rc.append(f'IMAGE l{n}s{s}_{look} "level{n}/s{s}_{look}.png" NONE ALL')
+        rc.append(f'IMAGE l{n}s{s}_c64 "level{n}/s{s}_c64.png" NONE ALL')
+        # (the v2 picture: in lN_v2tiles_S.c, made by pack_v2tiles.py, its tiles shared)
         if not (res / f"s{s}_v2.png").exists() or not (gen / f"l{n}_v2tiles_{s}.c").exists():
             raise SystemExit(f"screen {s}: run capture_v2_tiles.py {n} first")
         print("screen", s, "done")
@@ -41,6 +41,7 @@ def main():
     c = ["// made by tools/md/make_screens.py: do not edit", "#include <genesis.h>",
          f'#include "level{n}.h"', '#include "../screens.h"', ""]
     for s in screens:
+        c.append(f"extern const Image l{n}s{s}_v2;")
         c.append(f"extern const V2Tiles l{n}s{s}_v2tiles;")
     c.append(f"const ScreenLooks level{n}_screens[] = {{")
     for s in screens:

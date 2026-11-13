@@ -5,7 +5,8 @@
 #include <genesis.h>
 
 // v2: the v2 drawing of one map tile in one place (an animation's frame): 16 map entries,
-// palette line << 13 | tile number from the start of the screen's variant tiles.
+// palette line << 13 | flips << 11 | tile number from the picture's first tile (the
+// picture's own tiles, then the variants'; tools/md/pack_v2tiles.py).
 typedef struct
 {
     u8 ti;                  // place: row * 10 + column

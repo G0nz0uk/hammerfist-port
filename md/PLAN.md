@@ -544,3 +544,43 @@ Mega Drive's own sound chips (FM + PSG) later (frees ~1.7 MB of samples).
   plant monster) shows big black blocks in the scenery (under the plant, the floor on the
   left). To reproduce: likely cells drawn black for lack of VRAM (display.c
   test_cache_full) or the smashed plant's tiles.
+
+### 2026-11-13: the plant screen's black blocks (owner to check)
+Owner's report (above): level 1's plant screen (screen 2 by the game's count, 3 by the
+owner's) showed big black blocks once the plant was smashed.
+- **Why**: in the v2 look that screen's picture (770 tiles) and the plant's captured
+  animation (605 tiles) filled video memory (1375 of the 1500 tiles there are), leaving 2.
+  So the smashed cells had no tile (drawn black, display.c cell_entry), and the enemies'
+  v2 frames, the masks and the status bar got no room either (the enemies were invisible
+  in v2 there, the status bar didn't change). Every other screen of all four levels has
+  room to spare (checked with everything smashed at once).
+- **Fix 1: tiles shared** (new `tools/md/pack_v2tiles.py`, run by capture_v2_tiles.py; it
+  repacked all 32 screens from what capture_v2_tiles.py had made). The v2 pictures are now
+  written as C by it (SGDK's Image: palette, tiles, map; the same tiles rescomp made, 540 on
+  level 1 screen 0, 770 on screen 2), no longer by rescomp, so an animation cell with the
+  same pixels as a picture tile (flipped or not, any palette line) uses that tile. Exact
+  matches only: nothing looks different (checked cell by cell, every screen). The
+  animations' own tiles: 5185 -> 3393 in all; the plant screen 605 -> 459. Their map
+  entries are now final (line, flips, tile from the picture's first), so drawing them is one
+  add, as before (display.c VAR_ADD).
+- **Fix 2: no masks without boxes**: a screen with no boxes to be behind (level 1 screens 0,
+  2, 4, 5, 7 and others) no longer keeps 32-64 tiles for the masks (display.c).
+  The plant screen now has 57 tiles for smashed cells (it needs ~38 with everything smashed
+  at once): no black, its enemies and status bar shown.
+- **Kept right**: the masks over sprites behind the scenery are kept by map entry; a shared
+  tile could give one place two looks with one entry while the C64 characters under them
+  (which say what is in front) differ, and then the player showed in front of level 1
+  screen 3's capsules. On screens with boxes the packer gives such a cell a tile of its own
+  (only where the front pixels differ: a few dozen tiles). The mask code is as it was.
+- Checked: compare.py "same" (levels 1-4, with enemies); old and new ROMs' frames the same
+  on every screen of every level (160 idle frames each), except the plant screen (now with
+  its enemies and status bar), level 2 screen 7 (a one-frame brown block on the sea
+  monster's eye every 16 frames is gone: an enemy frame drawn from a slot already reused;
+  that screen now has room for 6 enemy frames, was 3) and level 4 screen 7 (an enemy behind
+  the machine hidden as in the C64 look); one-line flickers on single frames. Speed (paced,
+  random play with enemies, game frames in 600 TV frames, old -> new): level 1 screen 0
+  492 -> 493, screen 3 413 -> 415, screen 6 450 -> 449, level 2 screen 7 469 -> 467,
+  level 4 screen 7 451 -> 476; the plant screen 497 -> 483 (it now draws its enemies and
+  status bar).
+- Tools: capture_wrecks.py reads the tagged files again (its pattern missed the section
+  attribute).

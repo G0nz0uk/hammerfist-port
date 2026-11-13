@@ -133,7 +133,7 @@ def bolt_tiles(path, colours, rng):
 def screen_tiles(n, s):
     """the map tiles screen s shows: its picture's and its captured animations'"""
     t = (ROOT / "md/src/gen" / f"l{n}_v2tiles_{s}.c").read_text()
-    base = [int(v) for v in re.search(r"base\[50\] = \{([^}]*)\}", t).group(1).split(",")]
+    base = [int(v) for v in re.search(r"base\[50\][^{]*\{([^}]*)\}", t).group(1).split(",")]
     var = [int(m) for m in re.findall(r"^\s*\{\d+, (\d+), \{", t, re.M)]
     return set(base) | set(var)
 TOP = 40            # the playfield's top on screen (arcs.gd's coordinates are below it)

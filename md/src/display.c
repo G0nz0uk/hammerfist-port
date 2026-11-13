@@ -284,6 +284,10 @@ static const V2Variant *v2_variant(u16 ti, u16 tile)
     return NULL;
 }
 
+// v2: a variant's map entries are line << 13 | flips << 11 | tile from the picture's first
+// (its own tiles follow the picture's: tools/md/pack_v2tiles.py shares the picture's)
+#define VAR_ADD TILE_ATTR_FULL(0, TRUE, FALSE, FALSE, IMG_TILES)   // (high priority, as all the scenery)
+
 // The map entry a cell shows now: a door's or lift's character, or its map tile's; in the
 // v2 look the picture's own entry where the cell is as the picture shows it.
 static u16 entry_at(u16 cell, u16 ti)
@@ -312,7 +316,7 @@ static u16 entry_at(u16 cell, u16 ti)
                 return v2_map[cell];
             const V2Variant *v = v2_variant(ti, tile);
             if (v)
-                return (v->e[k] + v2_var_base) | 0x8000;     // (high priority, as all the scenery)
+                return v->e[k] + VAR_ADD;
         }
         ch = level->tile_chars[(tile << 4) + k];
         co = level->tile_colours[(tile << 4) + k];
@@ -442,7 +446,7 @@ static void draw_tile(u16 ti)
         src = v->e;                              // captured from Godot's v2
         stride = 4;
         test_tile_kind[1]++;
-        add = v2_var_base | 0x8000;              // (high priority, as all the scenery)
+        add = VAR_ADD;
     }
     else
     {
@@ -535,7 +539,8 @@ void display_draw_screen(void)
         v2_colour_maps(s->v2);
         v2_var_base = IMG_TILES + s->v2->tileset->numTile;
         v2_cache_base = v2_var_base + s->v2tiles->tile_count;
-        VDP_loadTileData(s->v2tiles->tiles, v2_var_base, s->v2tiles->tile_count, DMA);
+        if (s->v2tiles->tile_count)
+            VDP_loadTileData(s->v2tiles->tiles, v2_var_base, s->v2tiles->tile_count, DMA);
         arcs_screen(screen, s->v2->palette->data);
         if (arcs_wrecked(screen))
             display_wreck(arcs_engine(screen));   // (its tiles into v2_map; drawn below)
@@ -557,7 +562,10 @@ void display_draw_screen(void)
         }
         mask_n = test_vram_free_now() >= 64 + 80 ? 64 : 32;   // (leaving room for the characters)
         {
-            u16 mb = display_alloc_tiles(mask_n);
+            // (none if the screen has no boxes to be behind: level 1's plant screen needs
+            // their room for its smashed cells)
+            bool boxes = level->box_first[screen + 1] > level->box_first[screen];
+            u16 mb = boxes ? display_alloc_tiles(mask_n) : 0;
             masks_reset(mb);
             if (mb && mb == end_base + end_room)
                 end_room += mask_n;               // (the level's end screen's room: both)

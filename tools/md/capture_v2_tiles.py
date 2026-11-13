@@ -10,9 +10,9 @@ base is cut out of the last frame of its longest step (Godot's in-betweens show 
 first half of a step) as a 32x32 square and turned into Mega Drive tiles in the picture's own
 palette lines (no new colours).
 
-Writes md/res/levelN/sS_v2.png (the picture, for rescomp) and md/src/gen/lN_v2tiles_S.c:
-the base tiles, the variant tiles' pixels and, per variant, its place, tile and 16 map
-entries (palette line << 13 | tile index from 0).
+Writes md/res/levelN/sS_v2.png (the picture) and md/src/gen/lN_v2tiles_S.c: the picture as
+tiles (SGDK's Image), the base tiles, the variant tiles' pixels and, per variant, its place,
+tile and 16 map entries (pack_v2tiles.py: tiles shared with the picture's).
 """
 import argparse
 import json
@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).parent))
 from capture_screens import park, GODOT  # noqa: E402
 from to_md_image import convert, dist, md  # noqa: E402
+from pack_v2tiles import front_of, pack, write_c  # noqa: E402
 
 START = 120
 
@@ -138,24 +139,9 @@ def main():
                         tiles.append(idx)
                     entries.append((li << 13) | index[key])
             variants.append((ti, tile, entries))
-        c = ["// made by tools/md/capture_v2_tiles.py: do not edit", "#include <genesis.h>", '#include "../screens.h"', ""]
-        c.append(f"static const u16 base[50] = {{{', '.join(map(str, base))}}};")
-        c.append(f"static const u32 tiles[] = {{")
-        for idx in tiles:
-            words = [sum(idx[y * 8 + x] << (28 - 4 * x) for x in range(8)) for y in range(8)]
-            c.append("    " + ", ".join(f"0x{w:08X}" for w in words) + ",")
-        if not tiles:
-            c.append("    0")
-        c.append("};")
-        c.append("static const V2Variant variants[] = {")
-        for ti, tile, entries in variants:
-            c.append(f"    {{{ti}, {tile}, {{{', '.join(map(str, entries))}}}}},")
-        if not variants:
-            c.append("    {0}")
-        c.append("};")
-        c.append(f"const V2Tiles l{n}s{s}_v2tiles = {{base, tiles, {len(tiles)}, variants, {len(variants)}}};")
-        (gen / f"l{n}_v2tiles_{s}.c").write_text("\n".join(c) + "\n")
-        print(f"screen {s}: {len(variants)} variants, {len(tiles)} tiles")
+        packed = pack(tiles, variants, pimg, base, front_of(n, s))   # (the picture's own tiles shared)
+        write_c(gen / f"l{n}_v2tiles_{s}.c", n, s, base, pimg, packed)
+        print(f"screen {s}: {len(variants)} variants, {len(packed[2])} tiles of their own (of {len(tiles)})")
         shutil.rmtree(tmp, ignore_errors=True)
 
 
