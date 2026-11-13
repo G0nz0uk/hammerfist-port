@@ -33,6 +33,7 @@ enum { WHITE = 7 };
 #define engine_count (lv->engine_count)
 
 volatile u8 test_arcs_off;              // test: 1 no bolts, 2 no flash, 4 no arcs at all
+volatile u16 test_engine_at;            // test: the screen's engine wrecked at this arcs clock (v2)
 static u16 here = 0xFFFF;
 static u16 clock;
 static u8 arc_of[512];                  // map tile -> its ArcTile + 1 (0: not an arc frame)
@@ -62,7 +63,7 @@ static u16 last_dent;
 static u16 pops[5];                     // clock when each later blast goes off (0: done)
 static s16 pop_x[5], pop_y[5];
 
-static u16 rnd(u16 n) { return n ? random() % n : 0; }
+static u16 rnd(u16 n) { return n ? modu(random(), n) : 0; }   // (the 68000's divide)
 static s16 rrange(s16 a, s16 b) { return a + (s16)rnd(b - a + 1); }
 
 static u16 lum8(u16 c)                  // 0-255
@@ -330,6 +331,8 @@ void arcs_tick(void)
         shot_dented = FALSE;
     if (here == 0xFFFF)
         return;
+    if (test_engine_at && clock == test_engine_at && look == 1 && engine && here < SCREENS && !wrecked[here])
+        wreck();
     // (only the arc frames matter: the screen's other animations change tiles all the time)
     if (!(test_arcs_off & 1))
     {
@@ -374,11 +377,11 @@ void arcs_tick(void)
                 burst_area(pop_x[k] - 6, pop_y[k] - 6, pop_x[k] + 6, pop_y[k] + 6, 4);
             }
         const Engine *e = engine;
-        if (clock % 50 == 0 && rnd(10) < 7)
+        if (modu(clock, 50) == 0 && rnd(10) < 7)
             for (u16 k = 0; k < 4; k++)
                 fx_spark(FP(rrange(e->box[0], e->box[2])), FP(e->box[1] + (e->box[3] - e->box[1]) * rrange(50, 90) / 100),
                          rrange(-FP(1.2), FP(1.2)), rrange(-FP(1.6), FP(0.2)), 22);
-        if (clock % 12 == 0)                                   // smoke from its top
+        if (modu(clock, 12) == 0)                                   // smoke from its top
             fx_smoke(rrange(e->box[0] + 8, e->box[2] - 8), e->box[1] + 4);
     }
 }

@@ -60,7 +60,9 @@ static u16 here;
 static u16 clock;
 
 static void ember_life(Bit *b, u8 life);
-static u16 rnd(u16 n) { return n ? random() % n : 0; }
+// (modu/divs/muls: the 68000's own 16-bit divide and multiply; C's would call 32-bit
+// library routines, hundreds of cycles each, the same results)
+static u16 rnd(u16 n) { return n ? modu(random(), n) : 0; }
 static s16 rrange(s16 a, s16 b) { return a + (s16)rnd(b - a + 1); }
 
 void fx_init(void)
@@ -100,8 +102,8 @@ static Bit *add_bit(u8 kind)
 // a direction (0-1023) and speed (fix16): velocity
 static void aim(Bit *b, u16 angle, s16 speed)
 {
-    b->vx = (s16)(((s32)icos(angle) * speed) >> 6);
-    b->vy = (s16)(((s32)isin(angle) * speed) >> 6);
+    b->vx = (s16)(muls(icos(angle), speed) >> 6);
+    b->vy = (s16)(muls(isin(angle), speed) >> 6);
 }
 
 static void sparks(s16 x, s16 y, u16 count)
@@ -314,6 +316,7 @@ void fx_smoulder(s16 x, s16 y)
 // The floors by screen line (made again when the walls change): the first floor on each
 // line (+1; 0 = none), the next on the same line, each one's ends in screen pixels.
 static u8 floor_first[200], floor_next[MAX_WALLS];
+static u8 floor_from[201];          // the first line from this one down with a floor (200: none)
 static s16 floor_x0[MAX_WALLS], floor_x1[MAX_WALLS];
 static u16 floors_made = 0xFFFF;
 
@@ -332,6 +335,9 @@ static void make_floors(void)
         floor_next[i] = floor_first[fy];
         floor_first[fy] = i + 1;
     }
+    floor_from[200] = 200;
+    for (s16 y = 199; y >= 0; y--)
+        floor_from[y] = floor_first[y] ? y : floor_from[y + 1];
     floors_made = walls_version;
 }
 
@@ -343,7 +349,9 @@ static s16 floor_between(s16 x, s16 y0, s16 y1)
         return -1;
     if (b > 199)
         b = 199;
-    for (s16 y = a; y <= b; y++)
+    if (a > b)
+        return -1;
+    for (s16 y = floor_from[a]; y <= b; y = floor_from[y + 1])
         for (u16 f = floor_first[y]; f; f = floor_next[f - 1])
             if (px >= floor_x0[f - 1] && px < floor_x1[f - 1])
                 return y;
@@ -378,71 +386,81 @@ void fx_tick(void)
         }
         i++;
     }
-    for (u16 i = 0; i < bit_count;)
+    // (a pointer, the velocities in registers: the 68000 does each bit's step in about one
+    // raster line, and there can be 44)
+    Bit *b = bits, *end = bits + bit_count;
+    while (b < end)
     {
-        Bit *b = &bits[i];
-        if (b->kind == SMOKEPUFF && b->colour)
+        u8 kind = b->kind;
+        if (kind == SMOKEPUFF && b->colour)
         {
             b->colour--;                          // still to come
-            i++;
+            b++;
             continue;
         }
         if (++b->age >= b->life)
         {
-            if (b->kind != SHARD)
+            if (kind != SHARD)
                 spark_count--;
-            bits[i] = bits[--bit_count];
+            *b = *--end;
             continue;
         }
-        s16 before = b->y;
-        switch (b->kind)
+        s16 vx = b->vx, vy = b->vy;
+        switch (kind)
         {
         case EMBER:                               // light, slowing, rising a little
-            b->vx -= b->vx >> 4;
-            b->vy -= b->vy >> 4;
-            b->vy -= 1;
+            vx -= vx >> 4;
+            vy -= vy >> 4;
+            vy -= 1;
             break;
         case SPARK:
-            b->vy += GRAVITY * 4 / 5;
-            b->vx -= b->vx >> 5;
-            b->vy -= b->vy >> 5;
+            vy += GRAVITY * 4 / 5;
+            vx -= vx >> 5;
+            vy -= vy >> 5;
             break;
         case SHARD:
-            if (b->vx == 0 && b->vy == 0)
-                goto next;                        // lying on the floor
-            b->vy += GRAVITY;
+            if (vx == 0 && vy == 0)
+            {
+                b++;                              // lying on the floor
+                continue;
+            }
+            vy += GRAVITY;
             break;
         case SMOKEPUFF:
-            b->vx -= b->vx >> 6;
+            vx -= vx >> 6;
             break;
         }
-        b->x += b->vx;
-        b->y += b->vy;
-        if ((b->kind == SPARK || b->kind == SHARD) && b->vy > 0)
+        s16 before = b->y;
+        s16 x = b->x + vx, y = before + vy;
+        if ((kind == SPARK || kind == SHARD) && vy > 0)
         {
-            s16 land = floor_between(b->x, before, b->y);
+            s16 land = floor_between(x, before, y);
             if (land >= 0)
             {
-                b->y = (land - 2) << 6;
-                if (b->kind == SPARK)              // skitter along the floor
+                y = (land - 2) << 6;
+                if (kind == SPARK)                 // skitter along the floor
                 {
-                    b->vx = b->vx * 3 / 5;
-                    b->vy = -(b->vy * 7 / 20);
+                    vx = divs(muls(vx, 3), 5);
+                    vy = -divs(muls(vy, 7), 20);
                 }
-                else if (b->vy > FP(1.2))          // a piece bounces once, then lies
+                else if (vy > FP(1.2))             // a piece bounces once, then lies
                 {
-                    b->vy = -b->vy / 4;
-                    b->vx /= 2;
+                    vy = -vy / 4;
+                    vx /= 2;
                 }
                 else
-                    b->vx = b->vy = 0;
+                    vx = vy = 0;
             }
-            if (b->y > FP(200) || b->x < FP(-8) || b->x > FP(328))
+            if (y > FP(200) || x < FP(-8) || x > FP(328))
                 b->age = b->life - 1;
         }
-    next:
-        i++;
+        b->x = x;
+        b->y = y;
+        b->vx = vx;
+        b->vy = vy;
+        b++;
     }
+    bit_count = end - bits;
     // fires left burning: now and then a crackle of sparks, or an ember and smoke off a fire
     for (u16 k = 0; here < SCREENS && k < spot_count[here]; k++)
     {
@@ -450,7 +468,7 @@ void fx_tick(void)
         if (s->age >= s->life)
             continue;
         s->age++;
-        u16 t = (s->age + s->seed) % 60;
+        u16 t = modu((u32)s->age + s->seed, 60);
         if (!s->fire && t == 0 && rnd(10) < 8)
             sparks(FP(s->x), FP(s->y), rrange(3, 6));
         else if (s->fire && t % 20 == 0 && rnd(3) == 0)
@@ -482,7 +500,7 @@ static inline u16 sprite(u16 n, s16 x, s16 y, u8 size, u16 attr)
 
 static u8 ember_colour(const Bit *b)
 {
-    u16 f = (b->age * b->colour) >> 8;            // white-hot, cooling to dark red
+    u16 f = mulu(b->age, b->colour) >> 8;           // white-hot, cooling to dark red
     return HOT + (f > 5 ? 5 : f);                 // white, yellow, orange, red, dark, soot
 }
 
@@ -523,12 +541,12 @@ u16 fx_draw(u16 n, u16 max)
             n = sprite(n, b->x - 8, b->y - 8 + TOP_BORDER, SPRITE_SIZE(2, 2),
                               TILE_ATTR_FULL(PAL3, TRUE, FALSE, (i & 1), FX_SMALL + f * 4));
     }
-    u16 k = bit_count ? clock % bit_count : 0;
-    for (u16 j = 0; j < bit_count && n < max; j++, k++)
+    Bit *end = bits + bit_count;
+    Bit *b = bits + (bit_count ? modu(clock, bit_count) : 0);
+    for (u16 j = bit_count; j && n < max; j--, b++)
     {
-        if (k >= bit_count)
-            k = 0;
-        Bit *b = &bits[k];
+        if (b >= end)
+            b = bits;
         s16 x = b->x >> 6, y = (b->y >> 6) + TOP_BORDER;
         u16 attr;
         switch (b->kind)

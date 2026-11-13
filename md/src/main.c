@@ -430,6 +430,8 @@ int main(bool hard)
         test_record();
     drawn:
         prof(3);
+        display_fx_tick();                         // (v2's effects: in the wait below's time)
+        prof(10);
         while (frame_ready)                        // (the last picture not sent yet: its map
             ;                                      // rows, tiles and sprites must go first)
         prof(6);

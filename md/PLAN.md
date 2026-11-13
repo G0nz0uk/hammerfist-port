@@ -641,3 +641,34 @@ Owner: "title and high scores" next.
   title); title -> A -> level 1; GAME OVER with 2500 -> name entry (D D fire U fire fire:
   "CBB") -> the title with CBB fifth; level 1's end -> level 2 with the score; compare.py
   "same" (levels 1, 2, 4, with enemies).
+
+### 2026-11-13: no more slowing down after the engine is wrecked (owner to check)
+Owner: "still slows down in retroarch ... the first screen smash these 2" (screen 0's
+engine, top left, and the monitor below it).
+- **Why**: the wrecked engine leaves 4 fires and crackles burning (up to 30 seconds), smoke
+  from its top and sparks now and then, and its burst throws up to 44 sparks, embers and
+  pieces. On the 68000 each one's step costs about a raster line a frame, and drawing it
+  half a line more; the frame had about 30 lines to spare. Measured (paced, game frames in
+  150 TV frames, ideal 125; tools in the scratchpad, `test_engine_at` below): standing
+  102-116 for 15 seconds, fighting 101-111.
+- **Now** (the same look, the same paths):
+  - fx.c, arcs.c: the 68000's own 16-bit divide and multiply (SGDK modu/divs/muls/mulu)
+    where C called 32-bit library routines (hundreds of cycles each): the random numbers'
+    range, a spark's skitter, the fires' timing, the drawing's starting bit;
+  - fx.c: the bits' step loop on a pointer with the velocities in registers; the draw loop
+    likewise; the floor check jumps straight to the next line with a floor (floor_from)
+    instead of trying each line a spark crosses;
+  - main.c / display.c `display_fx_tick`: the effects' step runs while the last picture
+    waits to be sent (the 68000 sat idle 50-75 lines a frame there), not in the drawing.
+    It touches only memory. (What the drawing starts first moves a frame later: the same
+    path, shown 1/50 s later.)
+- **Speed** with the engine wrecked: standing 120-123, fighting 116-123; engine and monitor
+  both: 103-107 for the first 2-3 seconds of the burst, then 120-126. Random play (seed 7,
+  game frames in 600 TV frames, last commit -> now): level 1 screen 0 491 -> 492, screen 3
+  458 -> 464 (other seeds 444 -> 468, 416 -> 440, 414 -> 462), screen 6 459 -> 448 (other
+  seeds +2, 0, -15: noise, nothing there got slower), levels 2-4 the same.
+- Checked: compare.py "same" (entrances 0, 10, 26, with enemies); screenshots of the wreck
+  (blast, fires, sparks, smoke) as before.
+- Test: arcs.c `test_engine_at` (16 bits): the screen's engine wrecked at that arcs clock.
+- Left: the burst's first 2-3 seconds still lose a few frames. Fewer sparks at once would
+  cure it but changes the look: owner to say.

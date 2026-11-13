@@ -1648,8 +1648,6 @@ void display_update(void)
         prof(8);
         displays_tick();
         prof(9);
-        fx_tick();
-        prof(10);
     }
     broken_count = 0;
     broken_batches = 0;
@@ -1657,6 +1655,17 @@ void display_update(void)
     { extern void prof(u16 k); prof(11); }
     draw_sprites();
     { extern void prof(u16 k); prof(12); }
+}
+
+// v2: the effects' sparks, smoke and fires moved on a step (fx.c). Only memory, nothing the
+// blank sends: main.c runs it while the last picture waits to be sent, time the 68000
+// otherwise sat idle (50-75 lines a frame), not in the drawing after. (What the drawing
+// starts, a smash's or the wrecked engine's, so first moves the next frame: shown a frame
+// later, the same path.)
+void display_fx_tick(void)
+{
+    if (!display_end && look == 1 && !test_no_fx)
+        fx_tick();
 }
 
 // v2: one pixel of the screen as shown (colour index, palette line), for pieces flying off

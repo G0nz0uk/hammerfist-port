@@ -34,5 +34,6 @@ void display_entry_rows(u16 e, u32 *rows);         // v2: a picture cell's pixel
 u8 display_entry_pixel(u16 e, u16 x, u16 y, u8 *line);
 u16 display_picture_entry(u16 cell);                 // v2: VRAM of this screen's own (0: none left)
 void display_set_picture_entry(u16 cell, u16 e);
+void display_fx_tick(void);                    // v2: the effects' step (while waiting for the blank)
 void display_wreck(const Engine *e);            // v2: a wrecked engine's tiles in place
 #endif
