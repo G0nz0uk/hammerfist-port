@@ -488,6 +488,10 @@ void display_draw_screen(void)
     // (All the scenery is high priority, so the mode leaves it as it is.)
     VDP_setHilightShadow(look == 1);
     PAL_setColors(0, palette_black, 48, DMA);
+    // (and no sprites while it is drawn: their palette line stays lit, so the last screen's
+    // sparks, fires and the like showed on the black)
+    VDP_setSpriteFull(0, -32, -32, SPRITE_SIZE(1, 1), 0, 0);
+    VDP_updateSprites(1, DMA);
     SYS_doVBlankProcess();
     memset(cache, 0, sizeof(cache));
     memset(tslot, 0, sizeof(tslot));

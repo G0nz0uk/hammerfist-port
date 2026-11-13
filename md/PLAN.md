@@ -701,3 +701,22 @@ Godot's v2 extras for enemies (none were in the ROM on any level). First, how th
   0; speed in random fights (seeds 7, 2, 3) as the last commit's or better.
 - To do next on this item: sea creatures' bubbles and blood, the diver's air, green gunge
   (levels 2-3); then the hit flare, the arrival portal, pickups' bubbles, glows.
+
+### 2026-11-13: screen 0's door; a new screen's black with no stray sprites (owner to check)
+Owner: "level 1 screen 1 door not working" (the owner counts from 1: the game's screen 0)
+and "odd movement in water screen 2" (screen 1's window).
+- **The door** works as on the C64 (and Godot: compare.py "same" on a run that shoots the
+  capsules): it opens when the player walks up to it once the screen's progress reaches 21
+  ($BC30, "SECURITY SYSTEM BREACHED"). Progress: each capsule 10, the monitor (bottom left)
+  10, the desk (right) 10, each kill 1; the v2 engine nothing. The capsules break only from
+  below at their top: the gun (crouch, fire twice) and an uppercut under one shoots up into
+  it. Punches don't reach it. Checked: three capsules shot -> the message -> walking right
+  goes through the door to screen 1.
+- **Fixed**: while a new screen is drawn (about 30 frames of black) the last screen's
+  sprites stayed on (their palette line isn't blacked out): sparks, fires and the like
+  showed on the black. Now the sprites are hidden then (display_draw_screen). It was so
+  before today's changes too.
+- **The water**: the dot circled is one of the window's bubbles. Not changed yet: the ROM's
+  are bright white rings rising in a column and popping out of sight near the window's
+  frame (a sprite can't be cut to the frame pixel by pixel); Godot's are faint pale blue,
+  fading in as they rise. Owner to say which is the odd movement.
