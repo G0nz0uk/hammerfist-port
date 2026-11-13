@@ -732,3 +732,6 @@ The owner counts screens from 1, so their screen 3 is the game's screen 2, and s
    way the owner tries.
 3. **The ocean water has a weird wobble.** Compare the ROM's water movement with
    Godot's water.gd, frame by frame.
+4. **Check every screen of every level for slowdown in RetroArch** (owner, 2026-11-13),
+   not only in the scripted runs. Note each screen's speed when idle and while fighting.
+   Fix the slow ones, worst first.
