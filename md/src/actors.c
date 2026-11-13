@@ -1699,3 +1699,41 @@ u16 actors_pieces(const Actor *a, ActorPiece *out, u16 max)
     }
     return n;
 }
+
+// --- v2: how an enemy dies (Godot's actors.gd _v2_death and its lists, by this level's
+// addresses). Machines blow up (a fireball, pieces of them); fireballs burst in their
+// fire only; people (the soldier's routine, $9566, and PEOPLE) in blood; creatures (SEA_LIFE,
+// SEA_ROUTINES) in bubbles under water, green gunge out of it; the diver his air and blood
+// too; snakes and the gunge monster in gunge.
+static bool among(u16 v, const u16 *list, u16 n)
+{
+    for (u16 i = 0; i < n; i++)
+        if (list[i] == v)
+            return TRUE;
+    return FALSE;
+}
+
+u8 actors_v2_death(const Actor *a)
+{
+    static const u16 FIREBALLS3[] = {0x7819, 0x7825, 0x783D}, FIREBALLS4[] = {0x7BB9, 0x7BBF};
+    static const u16 SEA2[] = {0x72EA, 0x7302, 0x730E, 0x731A, 0x7323, 0x732F, 0x72AE};
+    static const u16 SEA3[] = {0x7834, 0x784C, 0x7864, 0x787C, 0x7888, 0x7894, 0x78A0};
+    static const u16 SEA_ROUT2[] = {0x753C, 0x7560, 0x7BAD}, SEA_NOT2[] = {0x7296, 0x734D};
+    u16 lv = level->number, anim = a->anim, ai = a->ai_routine;
+    if (lv == 3 && ai == 0x8147)
+        return DIES_GOO;                                       // GOO_MONSTERS: the big beetle
+    if ((lv == 3 && among(anim, FIREBALLS3, 3)) || (lv == 4 && among(anim, FIREBALLS4, 2)))
+        return DIES_FIREBALL;
+    if (lv == 3 && ai == 0x9E4B)
+        return DIES_INSECT;                                    // SNAKES: a small spat of gunge
+    bool sea = (lv == 2 && among(anim, SEA2, 7)) || (lv == 3 && among(anim, SEA3, 7))
+        || (lv == 2 && among(ai, SEA_ROUT2, 3) && screen >= 4 && screen <= 7 && !among(anim, SEA_NOT2, 2))
+        || (lv == 3 && ai == 0x7B21 && anim != 0x780D);
+    if (lv == 2 && anim == 0x730E)
+        return DIES_DIVER;                                     // DIVERS (in the water; else as sea life)
+    if (sea)
+        return DIES_SEA;
+    if (l1_routine(ai) == 0x9566 || (lv == 2 && anim == 0x728D) || (lv == 3 && anim == 0x77BF))
+        return DIES_PEOPLE;
+    return DIES_MACHINE;
+}

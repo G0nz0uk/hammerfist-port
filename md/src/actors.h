@@ -64,5 +64,8 @@ bool actors_slot_busy(u8 k);                        // the screen's object k has
 // letter: item + 1 ($A01D); behind: in one of the screen's boxes ($9925)
 typedef struct { s16 x, y; u8 frame, colour; bool mirror; s8 below; u8 letter; bool behind; } ActorPiece;
 u16 actors_pieces(const Actor *a, ActorPiece *out, u16 max);
+// v2: how an enemy dies (Godot's actors.gd _v2_death)
+enum { DIES_MACHINE, DIES_FIREBALL, DIES_PEOPLE, DIES_SEA, DIES_DIVER, DIES_GOO, DIES_INSECT };
+u8 actors_v2_death(const Actor *a);
 
 #endif

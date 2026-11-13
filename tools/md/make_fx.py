@@ -107,6 +107,35 @@ def flame(rng):
     return px
 
 
+SPLASH_LIFE = 16
+SPLASH_TIMES = [1, 4, 8, 12]                # the ages drawn (fx.c: a frame each 4 game frames)
+
+
+def splash(size, s, t, seed):
+    """blasts.gd's splash (people's blood, gore()): a lumpy dithered blob swelling and tearing
+    into holes as it thins, its edge darker, wet glints. Blood: DARK, its edge SOOT, glints
+    RED (the nearest of the effects' colours to Godot's GORE)."""
+    px = [[0] * size for _ in range(size)]
+    c = size / 2 - 0.5
+    r = s * (0.4 + 0.8 * (1.0 - math.exp(-t / 3.0)))
+    life = t / SPLASH_LIFE
+    for y in range(size):
+        for x in range(size):
+            dx, dy = round(x - c), round(y - c)
+            n = noise(dx + seed, dy + (t >> 2))
+            d = math.hypot(dx, dy) / (r * (0.6 + 0.6 * n))
+            if d > 1.0:
+                continue
+            thick = (1.0 - life) * (1.1 - d * 0.5) + 0.15 * n
+            if thick < 0.15 + bayer(x, y) * 0.3:
+                continue
+            k = DARK if d < 0.7 else SOOT
+            if n > 0.94 and d < 0.5:
+                k = RED
+            px[y][x] = k
+    return px
+
+
 def puff(dense):
     px = [[0] * 8 for _ in range(8)]
     for y in range(8):
@@ -164,6 +193,7 @@ def main():
     groups.append(("puff", [puff(True), puff(False)], 1, 1))
     groups.append(("star", [star(True), star(False)], 1, 1))
     groups.append(("flame", [flame(rng) for _ in range(4)], 1, 2))
+    groups.append(("splash", [splash(32, 11.0, t, 331) for t in SPLASH_TIMES], 4, 4))
     c = ["// made by tools/md/make_fx.py: do not edit", "#include <genesis.h>", ""]
     c.append(f"const u16 fx_palette[{len(FIRE)}] = {{" + ", ".join(f"0x{nine_bit(col):03X}" for col in FIRE) + "};")
     for name, frames, w, h in groups:
@@ -181,7 +211,7 @@ def main():
     (ROOT / "md/src/gen/fx_tiles.c").write_text("\n".join(c) + "\n")
     if a.sheet:
         pal = [(0, 0, 0)] * 7 + [tuple(int(v * 255) for v in col) for col in FIRE]
-        sheet = Image.new("RGB", (8 * 34, 7 * 34), (40, 60, 90))
+        sheet = Image.new("RGB", (8 * 34, len(groups) * 34), (40, 60, 90))
         for gi, (name, frames, w, h) in enumerate(groups):
             for fi, f in enumerate(frames[:8]):
                 for y in range(len(f)):

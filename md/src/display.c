@@ -1254,6 +1254,71 @@ static u16 actor_masks(u16 n, u16 i, s16 x0, s16 y0, s16 x1, s16 y1, u16 *budget
 extern void prof(u16 k);
 #define PROF(k) prof(k)
 bool display_hide_actors;                 // the game's end: Hammerfist and Metalisis alone
+
+// v2: each enemy's body as last drawn (its sprites' tiles in VRAM), for its death: Godot's
+// _v2_death works from a picture of how it looked as it died (a.picture())
+typedef struct { s16 x, y; u16 t; u8 line; bool mirror; } BodyPart;
+typedef struct { s16 x0, y0, x1, y1; u8 n; BodyPart p[3]; } Body;
+static Body bodies[MAX_ACTORS];
+#define MACHINE_PIECES 4                  // (8 cost up to 3% of the speed in a fight with drones)
+#define FLESH_PIECES 8
+
+// a pixel of the body (screen x, y; palette line, colour), or FALSE if the try hit nothing
+static bool body_pixel(const Body *b, s16 *x, s16 *y, u8 *line, u8 *colour)
+{
+    const BodyPart *p = &b->p[b->n > 1 ? random() % b->n : 0];
+    u16 px = random() % 24, py = random() % 21;
+    u32 rows[8];
+    display_read_tile(p->t + (px >> 3) * 3 + (py >> 3), rows);
+    u8 c = (rows[py & 7] >> (28 - 4 * (px & 7))) & 15;
+    if (!c)
+        return FALSE;
+    *x = p->x + (p->mirror ? 23 - px : px);
+    *y = p->y + py;
+    *line = p->line;
+    *colour = c;
+    return TRUE;
+}
+
+// v2: an enemy dying (Godot's _v2_death, blasts.gd): `x0`-`y1` its explosion's box
+static void v2_death(Actor *a, Body *b, s16 x0, s16 y0, s16 x1, s16 y1)
+{
+    u8 kind = actors_v2_death(a);
+    if (b->n)
+        x0 = b->x0, y0 = b->y0, x1 = b->x1, y1 = b->y1;
+    s16 mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    if (kind == DIES_PEOPLE)
+    {
+        // blood and flesh: the body torn into chunks of its own pixels, soaked red (gore())
+        fx_gore(x0, y0, x1, y1);
+        for (u16 k = 0, tries = 0; b->n && k < FLESH_PIECES && tries < 20; tries++)
+        {
+            s16 x, y;
+            u8 line, colour;
+            if (!body_pixel(b, &x, &y, &line, &colour))
+                continue;
+            if (random() & 1)
+                line = 3, colour = (random() & 3) ? 11 : 10;    // (fx.c DARK, RED)
+            fx_shard(x, y, mx, my, line, colour);
+            k++;
+        }
+        return;
+    }
+    fx_blast(x0, y0, x1, y1);
+    if (kind == DIES_MACHINE)
+        // and it breaks up: pieces of it flying (debris.body)
+        for (u16 k = 0, tries = 0; b->n && k < MACHINE_PIECES && tries < 20; tries++)
+        {
+            s16 x, y;
+            u8 line, colour;
+            if (body_pixel(b, &x, &y, &line, &colour))
+            {
+                fx_shard(x, y, mx, my, line, colour);
+                k++;
+            }
+        }
+    // (creatures' bubbles and gunge: to come; till then they blow up as before)
+}
 static u16 draw_actors(u16 n, u16 max)
 {
     if (display_hide_actors)
@@ -1282,8 +1347,9 @@ static u16 draw_actors(u16 n, u16 max)
                     if (pc[i].x + 24 > x1) x1 = pc[i].x + 24;
                     if (pc[i].y + 21 > y1) y1 = pc[i].y + 21;
                 }
-                fx_blast(x0, y0, x1, y1);
+                v2_death(a, &bodies[actor_order[o]], x0, y0, x1, y1);
             }
+            bodies[actor_order[o]].n = 0;
             continue;
         }
         // behind the scenery ($9925): its foreground pixels over the pieces in a box, as the
@@ -1306,6 +1372,10 @@ static u16 draw_actors(u16 n, u16 max)
                 am[actor_order[o]].ok = FALSE;
         }
         PROF(17);
+        Body *body = &bodies[actor_order[o]];
+        body->n = 0;
+        body->x0 = body->y0 = 999;
+        body->x1 = body->y1 = -999;
         for (u16 i = 0; i < np && n < max; i++)
         {
             for (u16 h = 0; h < 2 && n < max; h++)
@@ -1320,6 +1390,19 @@ static u16 draw_actors(u16 n, u16 max)
                 VDP_setSpriteFull(n, pc[i].x, pc[i].y + h * 21 + TOP_BORDER, SPRITE_SIZE(3, 3),
                                   TILE_ATTR_FULL(line, TRUE, FALSE, pc[i].mirror, t), n + 1);
                 n++;
+                if (body->n < 3)
+                {
+                    BodyPart *bp = &body->p[body->n++];
+                    bp->x = pc[i].x;
+                    bp->y = pc[i].y + h * 21;
+                    bp->t = t;
+                    bp->line = line;
+                    bp->mirror = pc[i].mirror;
+                    if (bp->x < body->x0) body->x0 = bp->x;
+                    if (bp->y < body->y0) body->y0 = bp->y;
+                    if (bp->x + 24 > body->x1) body->x1 = bp->x + 24;
+                    if (bp->y + 21 > body->y1) body->y1 = bp->y + 21;
+                }
             }
         }
     }

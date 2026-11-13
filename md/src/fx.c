@@ -15,7 +15,7 @@
 #include "display.h"
 #include "level.h"
 
-extern const u32 fx_big[], fx_small[], fx_dot2[], fx_dot1[], fx_puff[], fx_star[], fx_flame[];
+extern const u32 fx_big[], fx_small[], fx_dot2[], fx_dot1[], fx_puff[], fx_star[], fx_flame[], fx_splash[];
 
 // VRAM (display.c moves plane B and the window onto plane A's map to free this)
 #define FX_BIG 1536                 // 7 x 16
@@ -25,6 +25,7 @@ extern const u32 fx_big[], fx_small[], fx_dot2[], fx_dot1[], fx_puff[], fx_star[
 #define FX_PUFF (FX_DOT1 + 7)       // dense, thin
 #define FX_STAR (FX_PUFF + 2)       // big, small
 #define FX_FLAME (FX_STAR + 2)      // 4 x 2
+#define FX_SPLASH 1976              // 4 x 16 (past the sprite table: free VRAM up to 2047)
 
 enum { WHITE = 7, YELLOW, ORANGE, RED, DARK, SOOT, SMOKE };    // line 3 (14, 15: shadow/highlight)
 #define HOT WHITE
@@ -33,7 +34,10 @@ enum { WHITE = 7, YELLOW, ORANGE, RED, DARK, SOOT, SMOKE };    // line 3 (14, 15
 #define FP(v) ((s16)((v) * 64))
 
 typedef struct { s16 x, y, vx, vy; u8 kind, age, life, colour; } Bit;
-enum { EMBER, SPARK, SHARD, SMOKEPUFF, STAR };
+enum { EMBER, SPARK, SHARD, SMOKEPUFF, STAR, DROP };
+// a DROP's colour: its slot (line 3), DROP_STUCK on a wall oozing down, DROP_LYING a pool
+#define DROP_STUCK 0x80
+#define DROP_LYING 0x40
 
 #define MAX_BITS 44                 // 16 of them kept for the pieces (sprites and time:
 #define MAX_SPARKS 28               // Godot throws hundreds of pixels; the 68000 can't)
@@ -49,6 +53,13 @@ typedef struct { s16 x0, y0, x1, y1; s8 delay; } Pending;
 #define MAX_PENDING 6
 static Pending pending[MAX_PENDING];
 static u16 pending_count;
+
+// people's blood bursting (blasts.gd _splashes): a lumpy blob swelling and tearing
+typedef struct { s16 x, y; s8 delay; u8 age; } Splash;
+#define MAX_SPLASHES 4
+#define SPLASH_LIFE 16
+static Splash splashes[MAX_SPLASHES];
+static u16 splash_count;
 
 // fires left burning: per screen
 typedef struct { s16 x, y; u16 age, life; u8 seed; bool fire; } Spot;
@@ -74,11 +85,12 @@ void fx_init(void)
     VDP_loadTileData(fx_puff, FX_PUFF, 2, DMA);
     VDP_loadTileData(fx_star, FX_STAR, 2, DMA);
     VDP_loadTileData(fx_flame, FX_FLAME, 8, DMA);
+    VDP_loadTileData(fx_splash, FX_SPLASH, 64, DMA);
 }
 
 void fx_clear(void)
 {
-    bit_count = spark_count = ball_count = pending_count = 0;
+    bit_count = spark_count = ball_count = pending_count = splash_count = 0;
 }
 
 void fx_screen(u16 s)
@@ -91,7 +103,7 @@ static Bit *add_bit(u8 kind)
 {
     if (bit_count >= MAX_BITS || (kind != SHARD && spark_count >= MAX_SPARKS))
         return NULL;
-    if (kind != SHARD)
+    if (kind != SHARD && kind != DROP)
         spark_count++;
     Bit *b = &bits[bit_count++];
     b->kind = kind;
@@ -256,6 +268,39 @@ void fx_shard(s16 x, s16 y, s16 mx, s16 my, u8 line, u8 colour)
     b->age = rnd(12);
 }
 
+// blasts.gd gore(): a person dying (`box`, screen pixels): no fire, a splash of blood (and
+// a smaller one just after, goo()'s second) and drops of it thrown up and out, falling,
+// sticking to the walls and oozing, or lying in pools a while. (Godot throws ~80 globs; 12
+// here, the 68000's time and sprites. Its chunks of the body: display.c, fx_shard.) The
+// blood is the effects' dark red (DARK), its edge soot, as near as palette line 3 has to
+// Godot's GORE.
+void fx_gore(s16 x0, s16 y0, s16 x1, s16 y1)
+{
+    s16 w = x1 - x0, h = y1 - y0;
+    s16 cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    for (u16 k = 0; k < 2 && splash_count < MAX_SPLASHES; k++)
+    {
+        Splash *s = &splashes[splash_count++];
+        s->x = cx + (k ? rrange(-4, 4) : 0);
+        s->y = cy + (k ? rrange(-3, 3) : 0);
+        s->delay = k * 2;
+        s->age = 0;
+    }
+    for (u16 k = 0; k < 12; k++)
+    {
+        Bit *b = add_bit(DROP);
+        if (!b)
+            break;
+        b->x = FP(cx + divs(muls(w, rrange(-40, 40)), 100));
+        b->y = FP(cy + divs(muls(h, rrange(-40, 40)), 100));
+        aim(b, 538 + rnd(460), rrange(FP(0.8), FP(3.0)));   // up and out
+        if (rnd(10) < 3)
+            b->vy = (b->vy < 0 ? -b->vy : b->vy) >> 1;      // some thrown down and out
+        b->colour = rnd(4) ? DARK : SOOT;
+        b->life = rrange(120, 200);
+    }
+}
+
 // blasts.gd start(): an explosion where `box` is (screen pixels): an enemy dying
 void fx_blast(s16 x0, s16 y0, s16 x1, s16 y1)
 {
@@ -400,7 +445,7 @@ void fx_tick(void)
         }
         if (++b->age >= b->life)
         {
-            if (kind != SHARD)
+            if (kind != SHARD && kind != DROP)
                 spark_count--;
             *b = *--end;
             continue;
@@ -429,16 +474,56 @@ void fx_tick(void)
         case SMOKEPUFF:
             vx -= vx >> 6;
             break;
+        case DROP:                                // blood (blasts.gd goo's globs)
+            if (b->colour & DROP_LYING)
+            {
+                b++;                              // a pool on the floor
+                continue;
+            }
+            if (b->colour & DROP_STUCK)
+            {
+                // on the wall: oozing down, now and then letting go (a drop falls off)
+                vy = 3;
+                if (b->vx > 6 * 64 && rnd(50) == 0)     // (6 px down, then 2% a frame)
+                {
+                    b->colour &= ~DROP_STUCK;
+                    vx = vy = 0;
+                }
+                else
+                {
+                    b->vx += vy;                  // (vx keeps how far it has oozed)
+                    b->y += vy;
+                    b++;
+                    continue;
+                }
+            }
+            vy += 10;                             // heavy (0.16 px a frame a frame)
+            vx -= vx >> 6;
+            vy -= vy >> 6;
+            if (b->age > 6 && rnd(29) == 0)
+            {
+                b->colour |= DROP_STUCK;          // it sticks to the wall
+                b->vx = 0;
+                b->vy = 0;
+                b++;
+                continue;
+            }
+            break;
         }
         s16 before = b->y;
         s16 x = b->x + vx, y = before + vy;
-        if ((kind == SPARK || kind == SHARD) && vy > 0)
+        if ((kind == SPARK || kind == SHARD || kind == DROP) && vy > 0)
         {
             s16 land = floor_between(x, before, y);
             if (land >= 0)
             {
                 y = (land - 2) << 6;
-                if (kind == SPARK)                 // skitter along the floor
+                if (kind == DROP)                  // splat: a pool, lying a while
+                {
+                    b->colour |= DROP_LYING;
+                    vx = vy = 0;
+                }
+                else if (kind == SPARK)            // skitter along the floor
                 {
                     vx = divs(muls(vx, 3), 5);
                     vy = -divs(muls(vy, 7), 20);
@@ -461,6 +546,18 @@ void fx_tick(void)
         b++;
     }
     bit_count = end - bits;
+    for (u16 i = 0; i < splash_count;)
+    {
+        Splash *s = &splashes[i];
+        if (s->delay > 0)
+            s->delay--;
+        else if (++s->age >= SPLASH_LIFE)
+        {
+            splashes[i] = splashes[--splash_count];
+            continue;
+        }
+        i++;
+    }
     // fires left burning: now and then a crackle of sparks, or an ember and smoke off a fire
     for (u16 k = 0; here < SCREENS && k < spot_count[here]; k++)
     {
@@ -526,6 +623,14 @@ u16 fx_draw(u16 n, u16 max)
         n = sprite(n, s->x - 3, s->y - 16 + TOP_BORDER, SPRITE_SIZE(1, 2),
                           TILE_ATTR_FULL(PAL3, TRUE, FALSE, (s->seed & 1), FX_FLAME + f * 2));
     }
+    for (u16 i = 0; i < splash_count && n < max; i++)
+    {
+        Splash *s = &splashes[i];
+        if (s->delay > 0)
+            continue;
+        n = sprite(n, s->x - 16, s->y - 16 + TOP_BORDER, SPRITE_SIZE(4, 4),
+                   TILE_ATTR_FULL(PAL3, TRUE, FALSE, (i & 1), FX_SPLASH + (s->age >> 2) * 16));
+    }
     for (u16 i = 0; i < ball_count && n < max; i++)
     {
         Ball *b = &balls[i];
@@ -561,6 +666,14 @@ u16 fx_draw(u16 n, u16 max)
             if (b->life - b->age < 16 && (clock & 2))
                 continue;                         // blinking out
             attr = TILE_ATTR_FULL(b->colour >> 4, TRUE, FALSE, FALSE, FX_DOT2 + (b->colour & 15) - 1);
+            break;
+        case DROP:
+            if (b->life - b->age < 16 && (clock & 2))
+                continue;                         // drying out
+            if (b->colour & DROP_LYING)           // a pool: 2 pixels
+                attr = TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, FX_DOT2 + (b->colour & 15) - 1);
+            else
+                attr = TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, FX_DOT1 + (b->colour & 15) - 7);
             break;
         case SMOKEPUFF:
             if (b->colour)

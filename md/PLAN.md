@@ -672,3 +672,32 @@ engine, top left, and the monitor below it).
 - Test: arcs.c `test_engine_at` (16 bits): the screen's engine wrecked at that arcs clock.
 - Left: the burst's first 2-3 seconds still lose a few frames. Fewer sparks at once would
   cure it but changes the look: owner to say.
+
+### 2026-11-13: v2: people die in blood, machines break up (owner to check)
+Owner: "carry on with the list". The next item without a look decision of the owner's:
+Godot's v2 extras for enemies (none were in the ROM on any level). First, how they die
+(Godot's actors.gd `_v2_death`, blasts.gd).
+- **Who dies how** (actors.c `actors_v2_death`, Godot's lists by this level's addresses):
+  machines (the default) a fireball and pieces of them; FIREBALLS (levels 3-4) their fire
+  only; people (the soldier's routine $9566, PEOPLE: level 2 $728D, level 3 $77BF) in blood;
+  sea life (SEA_LIFE, SEA_ROUTINES), the diver, snakes and the gunge monster: their kinds
+  are named, but until their bubbles and gunge are done they blow up as before.
+- **People** (fx.c `fx_gore`, display.c `v2_death`): no fireball. A splash of blood (a
+  lumpy blob swelling and tearing into holes over 16 frames, a second just after:
+  make_fx.py `splash`, 4 frames of 32x32 at VRAM 1976-2039, free room past the sprite
+  table), 12 drops thrown up and out that fall, stick to the walls and ooze (now and then
+  letting go), or land and lie in pools, and 8 chunks of the body's own pixels (read back
+  from its sprites' tiles in VRAM: display.c remembers each enemy's body as last drawn),
+  half of them soaked red. Colours: the effects' dark red (DARK) with a soot edge and a
+  few red glints; palette line 3 has no room for Godot's purer reds (owner: say if the
+  blood should be redder; a picture palette's red could be borrowed).
+- **Machines**: the fireball as before plus 4 pieces of their own pixels flying (Godot's
+  debris.body throws many; 8 cost up to 3% of the speed in a fight with drones, 4 nothing
+  measurable). Godot's stain on the wall is not done.
+- Godot: ~80 globs and a body torn into hundreds of chunks; here 12 + 8 (sprites and the
+  68000's time).
+- Checked: compare.py "same" (entrances 0, 10, 26, with enemies); screenshots of a soldier
+  dying on screen 3 (splash, drops, pools on the floor and the desk) and a drone on screen
+  0; speed in random fights (seeds 7, 2, 3) as the last commit's or better.
+- To do next on this item: sea creatures' bubbles and blood, the diver's air, green gunge
+  (levels 2-3); then the hit flare, the arrival portal, pickups' bubbles, glows.
