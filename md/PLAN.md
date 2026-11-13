@@ -720,3 +720,15 @@ and "odd movement in water screen 2" (screen 1's window).
   are bright white rings rising in a column and popping out of sight near the window's
   frame (a sprite can't be cut to the frame pixel by pixel); Godot's are faint pale blue,
   fading in as they rise. Owner to say which is the odd movement.
+
+### To do next (owner, 2026-11-13: "for tomorrow")
+The owner counts screens from 1, so their screen 3 is the game's screen 2, and so on.
+1. **Extreme slowdown on level 1's screen 3** (the game's screen 2). Measure it with the
+   profiler first, then find which part costs the time.
+2. **Screen 1's door "never works"** (the game's screen 0), even after the explanation
+   above. Play it the way the owner does (punching, no gun) in RetroArch as well as
+   in the scripted runs. Find out why the progress doesn't reach 21 for them: the
+   monitor, the desk or the kills may not count, or the capsules may not break the
+   way the owner tries.
+3. **The ocean water has a weird wobble.** Compare the ROM's water movement with
+   Godot's water.gd, frame by frame.
