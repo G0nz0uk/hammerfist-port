@@ -232,7 +232,9 @@ int main(bool hard)
     // is nearly all the game's (what is copied in one frame stays well under this)
     // the level: after the game's own restart (levels_restart: a hard reset, `hard`) the
     // one whose banks are mapped; at power on that is level 1; the console's Reset: level 1
-    u16 start = hard ? levels_mapped() : 1;
+    bool carried;
+    u32 carry = levels_carried(&carried);          // (on to the next level: its score kept)
+    u16 start = hard || carried ? levels_mapped() : 1;
     DMA_initEx(0, 0xFFFF, 5 * 1024);
     setRandomSeed(1);
     rng_seed(1);                                   // as Godot's replays: seed(1)
@@ -256,6 +258,7 @@ int main(bool hard)
     SYS_setVIntCallback(vint_send);
     go_to_entrance(0);
     player.riding = TRUE;                          // $69C7: beamed in at the level start
+    player.score = carry;                          // $6388: the last level's ($08-$0A)
     if (test_magic == 0x7E57 && test_energy)
         player.energy[0] = player.energy[1] = test_energy - 1;
     if (test_magic == 0x7E57 && test_poke_addr)
@@ -292,6 +295,7 @@ int main(bool hard)
     }
 #endif
     status_init();
+    status_catch_up();                             // ($638E: the shown score too, $11-$13)
     display_status_base();                         // (the captured pictures' bar)
     sound_music(0);                                // the game's tune
     u16 last = 0;
@@ -332,10 +336,15 @@ int main(bool hard)
         if (ending_on)
         {
             // the level's end screen: only it and the status bar run
-            // then the next level (Godot: a fresh start there; after the last, or GAME OVER:
-            // the high scores and the title, not ported yet: level 1 again)
+            // then the next level, the score kept; after the last, or GAME OVER: the high
+            // scores and the title, not ported yet: level 1 again, fresh
             if (ending_tick(test_magic == 0x7E57 ? test_joy : joystick(pad)))
-                levels_restart(ending_game_over() ? 1 : level->number + 1);
+            {
+                if (ending_game_over() || level->number >= LEVEL_COUNT)
+                    levels_restart(1);
+                else
+                    levels_next(level->number + 1, player.score);
+            }
             status_tick();
             test_record();
             goto drawn;

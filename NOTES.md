@@ -728,6 +728,9 @@ Godot actor and level code reads tables from by address).
   game's last screen tune 2), score +1000, the level's closing lines typed a character
   every 2 frames (read from the code after JSR $1FDC: LDA #colour / JSR $1CF0 /
   offset / text / 0, title charset $2000), then 250 frames, then the next level.
+  The score goes on to the next level (2026-11-13, md branch's game.gd: `carried_score`):
+  $6676 copies $0B-$0D to $08-$0A, the next level's start ($6388 on level 2) copies it
+  back; both energies start full ($C0). Not yet in v1-dev / v2.
   The same code holds GAME OVER (100 frames, then on); not used yet: running out of
   energy still restarts the level.
 

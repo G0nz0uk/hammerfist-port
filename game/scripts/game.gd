@@ -16,6 +16,17 @@ static var start_screen := -1
 ## The name YCY in the high scores pokes BNE into $98C1: F3 then also goes on to the
 ## next entrance (the game's own skip key). Kept until the game is closed.
 static var cheat_f3 := false
+## The score a level ends with, for the next ($6676 copies $0B-$0D to $08-$0A; the next
+## level's start copies it back, $6388 on level 2). The energies start full ($C0) again.
+static var carried_score := 0
+## Test switches that set up where a run starts apply to its first level only: a scripted
+## run goes on into the next level as the game does (its input, shots and trace carry on).
+static var _first_load := true
+static var _carried_frame := 0
+static var _carried_trace: Array = []
+const FIRST_ONLY := ["level", "start", "screen", "entrance", "destroy", "smash", "fire", "weapon",
+	"md-park", "wreck-engine", "open-door", "energy", "score", "kill-at", "hurt-at", "wreck-all",
+	"goto", "dump-mem", "poke"]
 
 var level: LevelData
 var screen := 0
@@ -48,7 +59,7 @@ var lights := Lights.new()             # v2: shadows under the sprites, glows ov
 func _ready() -> void:
 	Engine.physics_ticks_per_second = 50
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--level="):
+		if arg.begins_with("--level=") and _first_load:
 			start_level = int(arg.get_slice("=", 1)) - 1
 	var name: String = LevelData.names()[start_level]
 	level = LevelData.load_level(name)
@@ -234,6 +245,9 @@ func _ready() -> void:
 	Sound.forced_effects = false
 	Sound.forced_music = false
 	Sound.music("game")
+	player.score = carried_score            # $6388: the last level's (0 from the title)
+	status.shown_score = carried_score      # ($11-$13 too: no counting up)
+	carried_score = 0
 	_parse_test_args()
 	# v2: the screens and arcs go over LevelState's copy of the C64's foreground pixels
 	# (added deferred, for sprites behind the scenery), or it covers them with the C64's
@@ -320,8 +334,15 @@ func _print_profile() -> void:
 
 
 func _parse_test_args() -> void:
+	var first := _first_load
+	_first_load = false
+	if not first:
+		_frame = _carried_frame
+		_trace = _carried_trace
 	for arg in OS.get_cmdline_user_args():
 		var kv: PackedStringArray = arg.trim_prefix("--").split("=", true, 1)
+		if not first and kv[0] in FIRST_ONLY:
+			continue
 		match kv[0]:
 			"input":
 				_script = JSON.parse_string(FileAccess.get_file_as_string(kv[1]))
@@ -789,6 +810,9 @@ func _end_tick(joy: int) -> void:
 func _next_level() -> void:
 	if start_level + 1 < LevelData.names().size():
 		start_level += 1
+		carried_score = player.score          # $6676 (the 1000 points already added)
+		_carried_frame = _frame
+		_carried_trace = _trace
 		start_screen = -1
 		get_tree().reload_current_scene.call_deferred()
 	else:

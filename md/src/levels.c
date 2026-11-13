@@ -120,3 +120,58 @@ void levels_restart(u16 n)
     cart_map_level(n);
     SYS_hardReset();
 }
+
+// The next level keeps the score (the C64: $6676 copies it, $0B-$0D, to $08-$0A at the
+// level's end; the next level's start copies it back, $6388 on level 2). SGDK's hard reset
+// clears all the work RAM, so restart_keep does what it does itself (sys_a.s SYS_hardReset,
+// sys.c _start_entry: RAM cleared, initialised data copied, intCB as it was), the score kept in a
+// register meanwhile and left in levels_carry_score, then SGDK's reset (main(FALSE)).
+__attribute__((used, externally_visible)) u32 levels_carry_score;
+__attribute__((used, externally_visible)) u16 levels_carry_magic;   // CARRY: the score is there
+extern void restart_keep(u32 score);
+// (each line: "instruction\n"; RAM cleared, the data copied, the score left, SGDK's reset)
+__asm__(
+    "    .globl restart_keep\n"
+    "restart_keep:\n"
+    "    move.l  4(%sp), %d7\n"
+    "    move.l  intCB, %d6\n"
+    "    move    #0x2700, %sr\n"
+    "    lea     0xFF0000, %a0\n"
+    "    move.w  #0x3FFF, %d0\n"
+    "1:  clr.l   (%a0)+\n"
+    "    dbra    %d0, 1b\n"
+    "    lea     _stext, %a0\n"
+    "    lea     0xFF0000, %a1\n"
+    "    move.l  #_sdata, %d0\n"
+    "    addq.l  #1, %d0\n"
+    "    lsr.l   #1, %d0\n"
+    "    bra.s   3f\n"
+    "2:  move.w  (%a0)+, (%a1)+\n"
+    "3:  dbra    %d0, 2b\n"
+    "    move.l  %d6, intCB\n"
+    "    move.l  %d7, levels_carry_score\n"
+    "    move.w  #0xCA77, levels_carry_magic\n"
+    "    move.l  (0), %a7\n"
+    "    move    %sp, %usp\n"
+    "    sub     #512, %sp\n"
+    "    move.l  #0xA11100, %a0\n"
+    "    move.w  #0x0100, %d0\n"
+    "    move.w  %d0, (%a0)\n"
+    "    move.w  %d0, 0x0100(%a0)\n"
+    "    jmp     _reset_entry\n");
+
+void levels_next(u16 n, u32 score)
+{
+    if (n < 1 || n > LEVEL_COUNT)
+        n = 1;
+    cart_map_level(n);
+    restart_keep(score);
+}
+
+// at the start: the score the last level left (0: none), once
+u32 levels_carried(bool *carried)
+{
+    *carried = levels_carry_magic == 0xCA77;
+    levels_carry_magic = 0;                     // (the console's Reset: level 1, fresh)
+    return *carried ? levels_carry_score : 0;
+}

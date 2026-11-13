@@ -37,5 +37,7 @@ extern const LevelSet *lv;                  // the current level's
 void levels_select(u16 n);                  // level n (1-4): its banks mapped, lv set
 u16 levels_mapped(void);                    // which level's data the window shows (0: none)
 void levels_restart(u16 n);                 // start the game again at level n (a hard reset)
+void levels_next(u16 n, u32 score);         // on to level n, the score kept (levels_carried)
+u32 levels_carried(bool *carried);          // at the start: the score kept, and if there was one
 
 #endif

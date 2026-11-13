@@ -584,3 +584,27 @@ owner's) showed big black blocks once the plant was smashed.
   status bar).
 - Tools: capture_wrecks.py reads the tagged files again (its pattern missed the section
   attribute).
+
+### 2026-11-13: the score goes on to the next level (owner to check)
+Owner: "check the 6502 code" (does the C64 carry the score on?). It does:
+- At the game's start (level 1 $2951) $08-$0A are cleared. At each level's end ($6676 on
+  level 1, $60A7 level 2, $634D level 3) the 1000 points are added ($178F) and the score
+  $0B-$0D copied to $08-$0A; the next level's start ($6388 level 2, $664F level 3, $6AFC
+  level 4) copies them back into the score and the shown score ($11-$13), and sets both
+  energies to $C0 (full). So: the score carries on, the energies start full.
+- **ROM**: levels.c `levels_next`: the next level's banks mapped, then `restart_keep`
+  (assembly): the work RAM cleared and SGDK's initialised data copied as SGDK's own start
+  does (sys.c _start_entry, sys_a.s SYS_hardReset; intCB kept), the score held in a
+  register meanwhile and left in `levels_carry_score`, then SGDK's reset entry. main.c
+  reads it once (`levels_carried`: the console's Reset still starts level 1 afresh) and
+  gives the player and the status bar's counter that score. After GAME OVER or the game's
+  end: level 1 afresh (high scores not ported yet). (The clear takes ~2.6 TV frames:
+  test scripts must not write RAM meanwhile.)
+- **Godot** (game.gd): `carried_score` taken at `_next_level`, given to the next level's
+  player and counter. Its test switches that set a run's start (`FIRST_ONLY`: --level,
+  --entrance, --poke, --score ...) now apply to the first level only, and a scripted run's
+  frame count and trace carry on, so a run goes from one level into the next (before,
+  --level sent it back to that level).
+- Checked: ROM, level 1 ended early (test_end) -> level 2 starts with 001000 shown and both
+  energies 40; Godot the same (--poke=1208,ff --entrance=31, 1400 idle frames); compare.py
+  "same" (level 1 entrances 0 and 10, level 3 entrance 15, with enemies).
