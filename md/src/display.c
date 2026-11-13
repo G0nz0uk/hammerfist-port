@@ -1514,7 +1514,7 @@ void display_check_plane(void)
 // first); palette line 3 (the player's and enemies', unused now) holds black and the
 // lines' colours.
 bool display_end;
-#define END_TILES 96
+#define END_TILES 256                       // (the high scores' lines in their colours)
 static u16 end_vram, end_used, end_key[END_TILES], end_max;
 static u8 end_slot[16], end_slots;
 
@@ -1576,6 +1576,55 @@ void display_end_char(u16 cell, u8 code, u8 colour)
         end_key[end_used++] = key;
     }
     put_entry(cell, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, end_vram + k));
+}
+
+// a cell of the end screen black (a space, or a letter rubbed out)
+void display_end_blank(u16 cell)
+{
+    if (cell >= 200 && cell < 1000)
+        put_entry(cell, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, end_vram));
+}
+
+// The title's page (title.c) after display_end_begin: its tiles' C64 colours turned into
+// the end screen's palette slots (black: slot 1), loaded after its own tiles
+static u16 page_base;
+void display_title_page(const TitlePage *pg)
+{
+    u16 n = pg->tile_count;
+    if (end_used + n > end_max)
+        n = end_max - end_used;
+    page_base = end_vram + end_used;
+    for (u16 i = 0; i < n; i++)
+    {
+        const u32 *src = pg->tiles + i * 8;
+        for (u16 y = 0; y < 8; y++)
+        {
+            u32 v = src[y], out = 0;
+            for (u16 x = 0; x < 8; x++)
+            {
+                u8 c = (v >> (28 - 4 * x)) & 15;
+                if (c && !end_slot[c] && end_slots < 16)
+                {
+                    end_slot[c] = end_slots++;
+                    PAL_setColor(PAL3_BASE + end_slot[c], c64_palette[c]);
+                }
+                out = (out << 4) | (c ? (end_slot[c] ? end_slot[c] : 1) : 1);
+            }
+            tile_buf[(i % 40) * 8 + y] = out;
+        }
+        if (i % 40 == 39 || i == n - 1)
+            display_tiles(tile_buf, page_base + i - i % 40, i % 40 + 1, DMA_QUEUE_COPY);
+        end_key[end_used++] = 0xFFFE;            // (no character's)
+    }
+}
+
+// a cell of the title's page as it shows (`e`: the page's map entry; 0xFFFF black)
+void display_title_cell(u16 cell, u16 e)
+{
+    if (e == 0xFFFF)
+        display_end_blank(cell);
+    else if (cell >= 200 && cell < 1000)
+        put_entry(cell, TILE_ATTR_FULL(PAL3, TRUE, (e >> 12) & 1, (e >> 11) & 1, page_base + (e & 0x7FF)));
 }
 
 void display_update(void)

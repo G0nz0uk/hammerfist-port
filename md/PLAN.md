@@ -608,3 +608,36 @@ Owner: "check the 6502 code" (does the C64 carry the score on?). It does:
 - Checked: ROM, level 1 ended early (test_end) -> level 2 starts with 001000 shown and both
   energies 40; Godot the same (--poke=1208,ff --entrance=31, 1400 idle frames); compare.py
   "same" (level 1 entrances 0 and 10, level 3 entrance 15, with enemies).
+
+### 2026-11-13: the title and the high scores (owner to check)
+Owner: "title and high scores" next.
+- **The title** (new `title.c`, from Godot's title.gd; `tools/md/make_title.py` turns
+  game/title/credits.png and scores.png into md/src/gen/title.c): switched on, or the
+  console's Reset, shows it on level 1's first screen, the status bar live, everything
+  under it as on the level's end screen. The logo stays; each page's text is typed, a
+  character every 2 frames; after the credits the energies trade places every 64 frames,
+  four times; then "HIGHEST SCORES" and the table, 192 steps of 2 frames, its lines cycling
+  colours ($32CA), and round again. Any button (pad or d-pad) starts the game. In both
+  looks the pages are the C64's (as Godot's title); the status bar is the look's.
+  **No title tune** (its samples would need ~1.5 MB): it comes with the FM music.
+- **The high scores** (title.c, from game.gd `_high_scores`, $8204): after GAME OVER or the
+  game's end, a score that beats an entry goes in: "O.K." / "MAKE YOUR MARK..." /
+  "HIGHEST SCORES" typed, the table, the line being named flashing; three letters, up/left
+  the one before, down/right the one after (A-Z and the dot, round), fire the next; then
+  32 steps (fire cuts it short) and the title. A score that doesn't go in: the title at
+  once. The table (JAT 35000 ... JAS 2000 at the start) lasts till the console is switched
+  off, as on the C64 (in memory only). The name YCY (the C64's F3 skip) does nothing: the
+  ROM has no F3.
+- **How it carries on**: every restart (levels.c `levels_go`) keeps a 48-byte block
+  (`Carry`: what to show next, the score, energies, ammo, power, the table) in 12 registers
+  while the RAM is cleared (restart_keep). GAME OVER and the game's end go to level 1 with
+  `GO_SCORES`; a new game from the title to level 1 with `GO_PLAY`; the next level with
+  `GO_PLAY` and the score. Tests (test_magic) skip the title.
+- Fix on the way: the status bar's ammo and power counters were taken as the captured
+  picture's from the level's memory (00) while the picture shows the game's start (40): a
+  00 showed as 40. main.c now sets them from the start values before taking the bar's
+  "picture" cells (status_counters).
+- Checked: the title through both pages and the table (screenshots, against Godot's
+  title); title -> A -> level 1; GAME OVER with 2500 -> name entry (D D fire U fire fire:
+  "CBB") -> the title with CBB fifth; level 1's end -> level 2 with the score; compare.py
+  "same" (levels 1, 2, 4, with enemies).

@@ -193,6 +193,8 @@ static void score(void)
 }
 
 // $B5B4 / $1779: two-digit counters for ammo (left) and power (right)
+static void counters(void);
+void status_counters(void) { counters(); }
 static void counters(void)
 {
     put(0x79, player.ammo / 10 % 10 + 1, -1);

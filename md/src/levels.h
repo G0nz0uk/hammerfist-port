@@ -36,8 +36,22 @@ extern const LevelSet *lv;                  // the current level's
 #define LEVEL_COUNT 4
 void levels_select(u16 n);                  // level n (1-4): its banks mapped, lv set
 u16 levels_mapped(void);                    // which level's data the window shows (0: none)
-void levels_restart(u16 n);                 // start the game again at level n (a hard reset)
-void levels_next(u16 n, u32 score);         // on to level n, the score kept (levels_carried)
-u32 levels_carried(bool *carried);          // at the start: the score kept, and if there was one
+// what goes on through a restart (levels_go), 48 bytes (restart_keep moves 12 longs)
+#define CARRY_MAGIC 0xCA77
+enum { GO_TITLE, GO_PLAY, GO_SCORES };     // what the restart shows: the title, a level, the high scores
+typedef struct
+{
+    u16 magic;
+    u8 mode;                                // GO_*
+    u8 energy[2], ammo, power;              // (the high scores' status bar: as the game left it)
+    u8 pad;
+    u32 score;
+    u32 hs_score[5];                        // the high scores ($3203), best first
+    char hs_name[5][3];
+    u8 pad2;
+} Carry;
+extern Carry levels_carry;
+void levels_go(u16 n, u8 mode);             // restart at level n showing `mode`, levels_carry kept
+bool levels_carried(void);                  // at the start: TRUE if a restart left levels_carry
 
 #endif

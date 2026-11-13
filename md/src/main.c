@@ -19,6 +19,7 @@
 #include "ending.h"
 #include "cart.h"
 #include "actors.h"
+#include "title.h"
 
 // Test mode (tools/md/compare.py): the test sets test_magic and puts each game frame's
 // joystick byte in test_joy; the game writes its state to test_rec after every frame and
@@ -230,10 +231,11 @@ int main(bool hard)
 {
     // SGDK's DMA copy buffer: 5 KB, not its 8 KB (14 KB on PAL machines): the work RAM
     // is nearly all the game's (what is copied in one frame stays well under this)
-    // the level: after the game's own restart (levels_restart: a hard reset, `hard`) the
-    // one whose banks are mapped; at power on that is level 1; the console's Reset: level 1
-    bool carried;
-    u32 carry = levels_carried(&carried);          // (on to the next level: its score kept)
+    // the level: after the game's own restart (levels_go) the one whose banks are mapped,
+    // and what it shows (the title, play, the high scores); switched on or the console's
+    // Reset: level 1, the title
+    bool carried = levels_carried();
+    u8 mode = carried ? levels_carry.mode : GO_TITLE;
     u16 start = hard || carried ? levels_mapped() : 1;
     DMA_initEx(0, 0xFFFF, 5 * 1024);
     setRandomSeed(1);
@@ -243,6 +245,8 @@ int main(bool hard)
         SYS_doVBlankProcess();
     if (test_magic == 0x7E57 && test_level)
         start = test_level;
+    if (test_magic == 0x7E57 && !carried)
+        mode = GO_PLAY;                            // (tests play at once)
     levels_select(start ? start : 1);              // (its data into the level window)
     display_init();
     sound_init();
@@ -258,7 +262,10 @@ int main(bool hard)
     SYS_setVIntCallback(vint_send);
     go_to_entrance(0);
     player.riding = TRUE;                          // $69C7: beamed in at the level start
-    player.score = carry;                          // $6388: the last level's ($08-$0A)
+    if (carried)
+    {
+        player.score = levels_carry.score;         // $6388: the last level's ($08-$0A)
+    }
     if (test_magic == 0x7E57 && test_energy)
         player.energy[0] = player.energy[1] = test_energy - 1;
     if (test_magic == 0x7E57 && test_poke_addr)
@@ -296,19 +303,33 @@ int main(bool hard)
 #endif
     status_init();
     status_catch_up();                             // ($638E: the shown score too, $11-$13)
+    status_counters();                             // (the counters as the captured bar has them)
     display_status_base();                         // (the captured pictures' bar)
+    if (mode == GO_SCORES)                         // (the status bar as the game left it)
+    {
+        player.energy[0] = levels_carry.energy[0];
+        player.energy[1] = levels_carry.energy[1];
+        player.ammo = levels_carry.ammo;
+        player.power = levels_carry.power;
+    }
     sound_music(0);                                // the game's tune
+    if (mode == GO_TITLE)
+        title_start();
+    else if (mode == GO_SCORES)
+        scores_start();
     u16 last = 0;
     bool redraw = TRUE;
     while (TRUE)
     {
         u16 pad = JOY_readJoypad(JOY_1);
-        if ((pad & BUTTON_C) && !(last & BUTTON_C) && !ending_on)
+        u16 before = last;
+        bool menu = title_on || scores_on;
+        if ((pad & BUTTON_C) && !(last & BUTTON_C) && !ending_on && !menu)
         {
             look ^= 1;
             redraw = TRUE;
         }
-        if ((pad & BUTTON_START) && !(last & BUTTON_START))
+        if ((pad & BUTTON_START) && !(last & BUTTON_START) && !menu)
             sound_cycle_mode();                    // the C64's F1: music, effects, silence
         last = pad;
         if (test_magic == 0x7E57 && test_look && look != test_look - 1u && !ending_on)
@@ -333,17 +354,41 @@ int main(bool hard)
             __asm__ volatile("1: nop\n\t dbra %0, 1b" : "+d"(c));   // 1000 x 14 cycles: 28.7 lines
             prof(29);
         }
+        if (title_on)
+        {
+            if (title_tick(pad, before))
+            {
+                levels_carry.score = 0;            // a new game
+                levels_go(1, GO_PLAY);
+            }
+            status_tick();
+            test_record();
+            goto drawn;
+        }
+        if (scores_on)
+        {
+            if (scores_tick(test_magic == 0x7E57 ? test_joy : joystick(pad)))
+                title_start();                     // ($651B: the title again)
+            status_tick();
+            test_record();
+            goto drawn;
+        }
         if (ending_on)
         {
             // the level's end screen: only it and the status bar run
             // then the next level, the score kept; after the last, or GAME OVER: the high
-            // scores and the title, not ported yet: level 1 again, fresh
+            // scores ($8204), on level 1's first screen, then the title
             if (ending_tick(test_magic == 0x7E57 ? test_joy : joystick(pad)))
             {
+                levels_carry.score = player.score;
+                levels_carry.energy[0] = player.energy[0];
+                levels_carry.energy[1] = player.energy[1];
+                levels_carry.ammo = player.ammo;
+                levels_carry.power = player.power;
                 if (ending_game_over() || level->number >= LEVEL_COUNT)
-                    levels_restart(1);
+                    levels_go(1, GO_SCORES);
                 else
-                    levels_next(level->number + 1, player.score);
+                    levels_go(level->number + 1, GO_PLAY);
             }
             status_tick();
             test_record();
